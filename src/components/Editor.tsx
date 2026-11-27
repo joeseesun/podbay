@@ -513,6 +513,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				stage={stage}
 				locked={recLocked}
 				status={bar.status}
+				detail={bar.detail}
 				primary={bar.primary}
 				canUndo={handle.canUndo}
 				canRedo={handle.canRedo}

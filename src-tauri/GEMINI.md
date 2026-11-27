@@ -16,8 +16,8 @@ src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包
 src/store.rs: 节目目录原子读写与列表摘要扫描；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
 src/pipeline/mod.rs: 一键成片流水线（PRODUCT.md §2.1、§2.2）的模块入口与六个 IPC 命令（status/start/resume/rerun/cancel/decide_likely）
-src/pipeline/plan.rs: 纯状态机与节目目录 pipeline.json 原子落盘：步骤顺序、开始/重跑/取消/失败/续跑规则；残留的「运行中」= 进程被杀，重开时回到待运行
-src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；对齐只核对，转写复用 commands 的三条转写路径，声音修复与包装是空步骤
+src/pipeline/plan.rs: 纯状态机与节目目录 pipeline.json 原子落盘：步骤顺序、开始/重跑/取消/失败/续跑规则与每步的修复方法；残留的「运行中」= 进程被杀，重开时回到待运行；两步之间取消 = 下一步记为已取消
+src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；失败消息 = 原因 + 修复方法；不调用 LLM；对齐只核对，转写复用 commands 的三条转写路径，声音修复与包装是空步骤
 src/pipeline/edits.rs: 每处修改的形状（三级置信度、一句话理由、字词或区间落点）与非破坏执行/收回；字词落点核对原文，重新转写后不误删
 src/pipeline/trim.rs: 规则精简分级：独立「呃」「嗯」、≥2 秒静音、对上前缀的重录 = 确定；口吃与说一半重说 = 较确定；口头禅与 AI 标记 = 需判断。重跑先收回上次修改，用户恢复过的不再自动剪
 src/pipeline/retake.rs: 口误重录识别，前端 lib/retakes.ts 的 Rust 移植（两边算法必须一致）

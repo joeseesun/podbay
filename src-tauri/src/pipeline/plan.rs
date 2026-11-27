@@ -6,7 +6,8 @@
  *        状态规则：
  *        - 开始：全部步骤回到待运行，active 置真。已有修改记录保留，由精简步骤重跑时自己收回
  *        - 重跑某步：该步与其后的步骤回到待运行，该步打 rerun 标记，然后从该步继续推进
- *        - 取消或失败：停在该步，active 置假，已完成的步骤保留
+ *        - 取消或失败：停在该步，active 置假，已完成的步骤保留；失败消息 = 原因 + StepId::fix_hint 的修复方法
+ *        - 两步之间取消（cancel_between）：下一步记为已取消，不再推进
  *        - 重开应用：残留的「运行中」就是被杀掉的进程，回到待运行；active 为真则从该步继续
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -50,6 +51,15 @@ impl StepId {
             StepId::Transcribe => "转写",
             StepId::Trim => "精简",
             StepId::Package => "包装",
+        }
+    }
+
+    /// 失败时接在原因后面的修复方法（PRODUCT.md §2.2：停在哪一步，就说明原因与修复方法）
+    pub fn fix_hint(self) -> &'static str {
+        match self {
+            StepId::Align => "先录音或导入音频，再点「重试」",
+            StepId::Transcribe => "到设置 › 转写检查引擎与模型（本机模型要先下载，豆包要填密钥），再点「重试」",
+            StepId::Repair | StepId::Trim | StepId::Package => "点「重试」再跑这一步，已完成的步骤不会重做",
         }
     }
 
@@ -241,6 +251,19 @@ impl PipelineRecord {
         self.halt(id, StepStatus::Cancelled, "已取消".into());
     }
 
+    /// 两步之间按下取消：上一步已结束、下一步还没起任务。把下一步记为已取消，不再推进。
+    /// 返回是否有改动；没有在推进或已有一步在跑时不动
+    pub fn cancel_between(&mut self) -> bool {
+        if !self.active || self.running().is_some() {
+            return false;
+        }
+        match self.next() {
+            Some(id) => self.cancel(id),
+            None => self.active = false,
+        }
+        true
+    }
+
     fn halt(&mut self, id: StepId, status: StepStatus, message: String) {
         let step = self.step_mut(id);
         step.status = status;
@@ -333,6 +356,23 @@ mod tests {
         assert!(record.active);
         assert_eq!(record.next(), Some(StepId::Repair));
         assert_eq!(record.step(StepId::Align).status, StepStatus::Done);
+    }
+
+    #[test]
+    fn cancel_between_steps_stops_before_the_next_one() {
+        let mut record = PipelineRecord::default();
+        record.start();
+        done(&mut record, StepId::Align);
+        assert!(record.cancel_between());
+        assert!(!record.active);
+        assert_eq!(record.step(StepId::Repair).status, StepStatus::Cancelled);
+        assert_eq!(record.next(), Some(StepId::Repair));
+
+        // 已有一步在跑：交给后台任务的取消标志，这里不动
+        record.resume();
+        record.begin(StepId::Repair);
+        assert!(!record.cancel_between());
+        assert_eq!(record.step(StepId::Repair).status, StepStatus::Running);
     }
 
     #[test]

@@ -44,9 +44,9 @@ pub fn pipeline_rerun(app: AppHandle, project_id: String, step: StepId) -> CmdRe
     run::rerun(&app, &project_id, step).map_err(fail)
 }
 
-#[tauri::command]
-pub fn pipeline_cancel(app: AppHandle, project_id: String) {
-    run::cancel(&app, &project_id);
+#[tauri::command(async)]
+pub fn pipeline_cancel(app: AppHandle, project_id: String) -> CmdResult<()> {
+    run::cancel(&app, &project_id).map_err(fail)
 }
 
 #[tauri::command(async)]

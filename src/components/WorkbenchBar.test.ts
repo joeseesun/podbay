@@ -42,8 +42,9 @@ describe("deriveBar", () => {
 			primary: { label: "取消" },
 		});
 		expect(deriveBar({ ...base, pipeline: { ...step, state: "running", progress: null } }, actions).status).toBe("流水线 3/5 · 转写");
-		expect(deriveBar({ ...base, pipeline: { ...step, state: "failed", progress: null } }, actions)).toMatchObject({
+		expect(deriveBar({ ...base, pipeline: { ...step, state: "failed", progress: null, message: "转写失败：缺模型。到设置下载" } }, actions)).toMatchObject({
 			status: "「转写」没跑通",
+			detail: "转写失败：缺模型。到设置下载",
 			primary: { label: "重试" },
 		});
 		expect(deriveBar({ ...base, pipeline: { ...step, state: "cancelled", progress: null } }, actions).primary?.label).toBe("继续");

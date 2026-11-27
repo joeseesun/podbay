@@ -40,7 +40,7 @@ components/Icons.tsx: 零依赖线性 SVG 图标集
 components/Home.tsx: 节目库：筛选侧栏、新建四卡、继续上次、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（目录 + 文稿 + 检查器）、发布台与概览条；推导标题栏状态并注册菜单命令；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
-components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先）
+components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台：三模态舞台、试音、口误重录、补录；录音态收敛控件并局部强制深色，「放弃这条」在 ⋯ 菜单里且需确认

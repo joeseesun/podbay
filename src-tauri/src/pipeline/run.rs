@@ -5,6 +5,9 @@
  * [POS]: 流水线的执行层。一步 = 一个 kind 为 "pipeline" 的后台任务，所以 cancel_task 与吐司天然可用。
  *        一步结束 → 写 pipeline.json → 发 "pipeline" 事件 → advance 起下一步。
  *        Runs 的锁同时保护 pipeline.json 的读改写，锁序固定为 Runs → AppState.projects，不反向
+ *        取消：有任务就置它的取消标志；两步之间没有任务，就在同一把锁下把下一步记为已取消
+ *        失败：消息 = 原因 + 该步的修复方法（StepId::fix_hint），流水线停在该步
+ *        无 LLM 依赖：五步都不调用 LLM，未配置模型时照常跑完（PRODUCT.md §11 通用规则）
  *        步骤实现：对齐多轨只核对（时钟漂移已在停止录音时校准）；声音修复与包装是空步骤；
  *        转写只转没有文稿的人声轨，重跑时转全部；精简见 trim.rs
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -91,10 +94,28 @@ pub fn rerun(app: &AppHandle, project_id: &str, step: StepId) -> anyhow::Result<
     })
 }
 
-/// 取消正在跑的那一步。流水线停在这一步，已完成的步骤保留
-pub fn cancel(app: &AppHandle, project_id: &str) {
-    if let Some(task) = runs(app).get(project_id) {
+/// 取消正在跑的那一步。流水线停在这一步，已完成的步骤保留。
+/// 恰在两步之间（上一步刚结束、下一步还没起任务）时，直接把下一步记为已取消，advance 随之停下
+pub fn cancel(app: &AppHandle, project_id: &str) -> anyhow::Result<()> {
+    let active = runs(app);
+    if let Some(task) = active.get(project_id) {
         app.state::<AppState>().tasks.cancel(task);
+        return Ok(());
+    }
+    let mut record = load(app, project_id)?;
+    if record.cancel_between() {
+        persist(app, project_id, &mut record)?;
+    }
+    Ok(())
+}
+
+/// 失败消息：原因 + 修复方法。原因里已经说了怎么办（含「重试」）就不再重复
+fn failure(step: StepId, error: &anyhow::Error) -> String {
+    let reason = format!("{error:#}");
+    if reason.contains("重试") {
+        format!("{}失败：{reason}", step.label())
+    } else {
+        format!("{}失败：{reason}。{}", step.label(), step.fix_hint())
     }
 }
 
@@ -207,25 +228,28 @@ fn run_step(ctx: Arc<TaskCtx>, project_id: String, step: StepId, rerun: bool) ->
             Ok(outcome) => {
                 let message = outcome.message.clone();
                 record.finish(step, outcome.clone());
-                // 取消按下时这一步恰好跑完：结果保留，但不再往下走
+                // 取消按下时这一步恰好跑完：结果保留，下一步记为已取消，标题栏给出「继续」
                 if ctx.cancelled() {
-                    record.active = false;
+                    record.cancel_between();
                 }
-                message
+                Ok(message)
             }
             Err(_) if ctx.cancelled() => {
                 record.cancel(step);
-                String::new()
+                Ok(String::new())
             }
             Err(error) => {
-                record.fail(step, format!("{}失败：{error:#}", step.label()));
-                String::new()
+                let reason = failure(step, error);
+                record.fail(step, reason.clone());
+                Err(reason)
             }
         };
         persist(&app, &project_id, &mut record)?;
         message
     };
     advance(&app, &project_id)?;
+    // 失败吐司与标题栏显示同一句「原因 + 修复方法」
+    let message = message.map_err(anyhow::Error::msg)?;
     result.map(|_| json!({ "step": step, "label": step.label(), "message": message }))
 }
 
@@ -345,4 +369,19 @@ fn trim_step(ctx: &Arc<TaskCtx>, project_id: &str) -> anyhow::Result<Outcome> {
         ask_likely,
         ..Outcome::default()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_message_names_the_step_reason_and_fix() {
+        let message = failure(StepId::Transcribe, &anyhow::anyhow!("找不到转写模型"));
+        assert!(message.starts_with("转写失败：找不到转写模型。"));
+        assert!(message.ends_with(StepId::Transcribe.fix_hint()));
+        // 原因里已经说了怎么办，就不再重复修复方法
+        let message = failure(StepId::Align, &anyhow::anyhow!("没有人声轨。先录音，再点「重试」"));
+        assert_eq!(message, "对齐多轨失败：没有人声轨。先录音，再点「重试」");
+    }
 }
