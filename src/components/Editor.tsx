@@ -28,7 +28,7 @@ import { newId, useClipEdits } from "../lib/useClipEdits";
 import { useProject } from "../lib/useProject";
 import { EditEmptyState } from "./EditEmptyState";
 import { EditorTimeline } from "./EditorTimeline";
-import { IconScissors, IconUpload, IconWand } from "./Icons";
+import { IconUpload } from "./Icons";
 import { OutlinePane } from "./OutlinePane";
 import { OverviewStrip } from "./OverviewStrip";
 import { EnhancePanel } from "./Panels";
@@ -457,16 +457,14 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
-	const inspectorTabs: Array<{ id: Tab; label: string; title: string; icon: React.ReactNode; count?: number }> = [
-		{ id: "clean", label: "审阅", title: "审阅与精简", icon: <IconScissors size={16} /> },
-		{ id: "enhance", label: "声音", title: "声音美化与降噪", icon: <IconWand size={16} /> },
-	];
-	const activeInspector = inspectorTabs.find((item) => item.id === tab) ?? inspectorTabs[0];
-
 	const pending = useMemo(
 		() => voiceTracks.reduce((sum, track) => sum + track.words.filter((word) => word.filler && !word.deleted).length, 0),
 		[voiceTracks],
 	);
+	const inspectorTabs: Array<{ id: Tab; label: string; title: string; count?: number }> = [
+		{ id: "clean", label: "审阅", title: "审阅与精简", count: pending },
+		{ id: "enhance", label: "声音", title: "声音美化与降噪" },
+	];
 	const transcribeTask = running.find((task) => task.kind === "transcribe");
 	// 流水线正在转写时，它就是这次转写：进度与取消都走流水线
 	const pipelineTranscribing = pipeline.facts?.state === "running" && pipeline.facts.step === "transcribe";
@@ -591,7 +589,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			{stage === "edit" && (
 				<>
 			<div className="workspace">
-				{outlineOpen && voiceTracks.length > 0 && (
+				{outlineOpen && transcribed && (
 					<OutlinePane project={project} timeline={timeline} commit={commit} onSeek={seek} onAdd={(kind) => addMarker(kind)} onInfo={say} />
 				)}
 				<section className="main-column">
@@ -654,11 +652,26 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					)}
 				</section>
 
-				{sideOpen && voiceTracks.length > 0 && (
+				{sideOpen && (transcribed || (voiceTracks.length > 0 && tab === "enhance")) && (
 					<aside className="side-panel">
 						<div className="inspector-pane">
 							<div className="inspector-head">
-								<h3>{activeInspector.title}</h3>
+								<div className="segmented small inspector-tabs" role="tablist" aria-label="检查器工具">
+									{inspectorTabs.map((item) => (
+										<button
+											key={item.id}
+											type="button"
+											role="tab"
+											aria-selected={tab === item.id}
+											className={tab === item.id ? "active" : ""}
+											onClick={() => setTab(item.id)}
+											title={item.title}
+										>
+											<span>{item.label}</span>
+											{item.count !== undefined && item.count > 0 && <span className="inspector-tab-count">{item.count}</span>}
+										</button>
+									))}
+								</div>
 							</div>
 							<div className="tab-body">
 								{tab === "clean" && !transcribed && <p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>}
@@ -677,23 +690,6 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 								{tab === "enhance" && <EnhancePanel project={project} commit={commit} onError={fail} />}
 							</div>
 						</div>
-						<nav className="inspector-rail" role="tablist" aria-label="检查器工具">
-							{inspectorTabs.map((item) => (
-								<button
-									key={item.id}
-									type="button"
-									role="tab"
-									aria-selected={tab === item.id}
-									className={`rail-btn ${tab === item.id ? "active" : ""}`}
-									onClick={() => setTab(item.id)}
-									title={item.title}
-								>
-									{item.icon}
-									<span>{item.label}</span>
-									{item.count !== undefined && item.count > 0 && <span className="rail-badge">{item.count}</span>}
-								</button>
-							))}
-						</nav>
 					</aside>
 				)}
 			</div>

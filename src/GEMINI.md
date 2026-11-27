@@ -11,9 +11,9 @@ fonts.ts: 本地打包字体的唯一来源（文楷、思源宋体/黑体、Jet
 styles.css: 样式入口，按 tokens / modals / home / workbench / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
 styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" 切碳黑（也可加在任意容器上局部强制深色）；data-accent 切强调色（墨色默认）；--rec 朱红只给录音与爆音
 styles/modals.css: 弹窗骨架、预设行、右下角吐司（任务进度与 notify 结果）、快捷键速查与声纹画预览弹窗
-styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、声纹画缩略图与节目列表行
-styles/workbench.css: 工作台标题栏（居中三台切换、状态文字、唯一主动作）与发布台三栏版式
-styles/workspace.css: 剪辑台：文稿 680px 版心、墨迹跟随高亮与滑动底色块（.ink-pill）、唯一空状态卡片、选区浮条、检查器与图标轨
+styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行
+styles/workbench.css: 工作台标题栏（返回与节目名间轻分隔、居中三台切换、状态文字、唯一主动作）与发布台三栏版式
+styles/workspace.css: 剪辑台：文稿 680px 版心、墨迹跟随高亮与滑动底色块（.ink-pill）、唯一空状态卡片、选区浮条与顶部切换检查器（308px，无竖轨）
 styles/edit-panels.css: 审阅队列卡片（琥珀虚下划线标出待剪字）、左侧目录与全片概览条
 styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平表，以及录制台骨架、录音态大号计时器与提词器墨迹样式
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
@@ -42,14 +42,14 @@ lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNig
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
-components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、声纹画作品墙缩略图与画风切换、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
+components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
-components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（目录 + 文稿 + 检查器）、发布台与概览条；推导标题栏状态并注册菜单命令；录音停止后自动启动流水线
+components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（未转写时收起左右栏只留空状态卡片，转写后展开目录 + 文稿 + 顶部切换检查器）、发布台与概览条；推导标题栏状态并注册菜单命令；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
-components/RecordStudio.tsx: 录制台：三模态舞台、60 秒回溯（「把刚才那段也带上」）、自动设增益与削波降 3 dB、每 5 秒同步「已安全写入 MM:SS」、23 点后深夜问候；录音态局部强制深色，「放弃这条」在 ⋯ 菜单里且需确认
+components/RecordStudio.tsx: 录制台：准备态去噪（按需展开音效垫、严格居中「开始录音」、右侧回溯开关）与录音态全宽舞台（28px 计时器 + 顶部迷你电平表 + 每 5 秒安全写入），提示走 notify 吐司
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词
 components/TranscriptToolbar.tsx: 文稿视图工具条（统计、显示删改/纯享终稿、字体字号、查找、加标记），仅在有文稿时出现
@@ -66,15 +66,15 @@ components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑与可�
 components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片、J/K/Enter/X/Space/O 键盘流、进入即试听剪后效果、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
-components/PosterStudio.tsx: 封面与金句海报工坊（支持声纹画底图 + 本地霞鹜文楷等字体 + 高清 PNG 导出），装在发布台；导出 THEMES，主题 id 即播客的封面风格
+components/PosterStudio.tsx: 封面与金句海报工坊（自动联动当前播客名/主播/封面风格 + 声纹画底图 + 本地霞鹜文楷等字体 + 高清 PNG 导出），装在发布台；导出 THEMES
 components/LiveWaveformStage.tsx: 实时多轨滚动波形画布，按画布所在局部主题取色
-components/OutlineStage.tsx: 访谈提纲卡片舞台，切换话题自动打章节标记
-components/OutlineStage.test.ts: 访谈提纲 Markdown 解析单测
-components/Prompter.tsx: 跟读/匀速/手动提词器渲染核心（沿用 §8.1 墨迹跟随高亮语言）
+components/OutlineStage.tsx: 访谈提纲卡片舞台：准备态只预览与编辑；录音态开启进度计数、话题计时与切话题自动打章节标记
+components/OutlineStage.test.ts: 访谈提纲 Markdown 解析与准备态/录音态切题单测
+components/Prompter.tsx: 跟读/匀速/手动提词器渲染核心（沿用 §8.1 墨色跟随高亮语言）
 components/Prompter.test.ts: 提词器分句单测
-components/StudioMeter.tsx: 广电级黄金区电平表（5 秒无声告警）与 4 秒试音体检回放卡（展示自动设增益结果）
-components/StudioSourcesPane.tsx: 录制台音源侧栏：设备、单轨静音、-24~+18 dB 增益、多轨试音选择、补录与对齐选项
-components/SoundboardBar.tsx: 录制台 6 键音效垫，快捷键 1–6
+components/StudioMeter.tsx: 广电级黄金区电平表（按真实 dB 百分比对齐刻度、5 秒无声告警）与去套框 4 秒试音体检回放卡
+components/StudioSourcesPane.tsx: 录制台准备态音源侧栏：设备、单轨静音、-24~+18 dB 增益、多轨试音选择、折叠「录制选项」（录完自动整理/补录对齐）
+components/SoundboardBar.tsx: 录制台 6 键音效垫，支持按需展开（收起时快捷键 1–6 仍可用）
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）

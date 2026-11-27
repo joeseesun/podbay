@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTopics } from "./OutlineStage";
+import { parseTopics, stepTopicState } from "./OutlineStage";
 
 describe("parseTopics", () => {
 	it("parses markdown headings and bullet points into topic cards", () => {
@@ -12,5 +12,20 @@ describe("parseTopics", () => {
 
 	it("returns empty list for blank text", () => {
 		expect(parseTopics("   \n\n ")).toEqual([]);
+	});
+});
+
+describe("stepTopicState", () => {
+	it("never marks topics done while in setup preview", () => {
+		const next = stepTopicState({ activeIndex: 0, done: [], topicStartedAt: 0 }, 1, 4, 0, false, true);
+		expect(next.activeIndex).toBe(1);
+		expect(next.done).toEqual([]);
+	});
+
+	it("marks previous topic done only when recording", () => {
+		const next = stepTopicState({ activeIndex: 0, done: [], topicStartedAt: 0 }, 1, 4, 42, true, true);
+		expect(next.activeIndex).toBe(1);
+		expect(next.done).toEqual([0]);
+		expect(next.topicStartedAt).toBe(42);
 	});
 });

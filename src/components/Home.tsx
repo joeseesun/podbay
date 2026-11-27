@@ -13,7 +13,7 @@ import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type
 import { useCommand } from "../lib/commands";
 import { clock, friendlyDate } from "../lib/format";
 import { notify } from "../lib/notify";
-import { saveVoiceprintStyle, storedVoiceprintStyle, VOICEPRINT_STYLES, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
+import { saveVoiceprintStyle, storedVoiceprintStyle, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
 import { IconBookmark, IconFileText, IconFolder, IconMic, IconPlus, IconSearch, IconSettings, IconUpload, IconWaveform } from "./Icons";
 import { llmReady } from "./SettingsAi";
 import { asrReady } from "./SettingsAsr";
@@ -392,19 +392,6 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						<option value="name">按名称</option>
 						<option value="duration">按时长</option>
 					</select>
-					<select
-						className="home-sort"
-						value={vpStyle}
-						onChange={(event) => updateVpStyle(event.target.value as VoiceprintStyle)}
-						aria-label="声纹画风"
-						title="切换声纹画风格"
-					>
-						{VOICEPRINT_STYLES.map((item) => (
-							<option key={item.id} value={item.id}>
-								{item.label}
-							</option>
-						))}
-					</select>
 					{info && (
 						<button type="button" className="ghost icon" onClick={() => void revealItemInDir(info.projectsDir)} title="在访达中打开节目目录" aria-label="打开节目目录">
 							<IconFolder size={15} />
@@ -508,7 +495,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 															void openVoiceprint(project);
 														}}
 													>
-														<VoiceprintThumb projectId={project.id} updatedAt={project.updatedAt} active style={vpStyle} width={34} height={26} />
+														<VoiceprintThumb projectId={project.id} updatedAt={project.updatedAt} active style={vpStyle} width={48} height={34} />
 													</button>
 												) : (
 													<span className="vp-thumb-empty" aria-hidden="true" />

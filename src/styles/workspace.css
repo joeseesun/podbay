@@ -451,12 +451,12 @@
 	background: var(--panel-elev);
 }
 
-/* Xcode / Logic Pro Style Right Inspector (Content Pane + Vertical Icon Rail) */
+/* 右侧检查器：顶部「审阅 | 声音」分段切换，省去多余竖向图标轨 */
 .side-panel {
-	width: 364px;
+	width: 308px;
 	flex: none;
 	display: flex;
-	flex-direction: row;
+	flex-direction: column;
 	border-left: 1px solid var(--line);
 	background: var(--panel);
 }
@@ -464,6 +464,7 @@
 .inspector-pane {
 	flex: 1;
 	min-width: 0;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
 }
@@ -473,69 +474,28 @@
 	align-items: center;
 	height: 40px;
 	flex: none;
-	padding: 0 15px;
+	padding: 0 12px;
 	border-bottom: 1px solid var(--line);
 }
 
-.inspector-head h3 {
-	font-size: 12.5px;
-	font-weight: 600;
-	color: var(--text-strong);
+.inspector-tabs {
+	width: 100%;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
 }
 
-.inspector-rail {
-	width: 52px;
-	flex: none;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 4px;
-	padding: 8px 5px;
-	border-left: 1px solid var(--line);
-	background: var(--bg-deep);
-}
-
-.rail-btn {
-	position: relative;
-	width: 42px;
-	padding: 7px 2px 6px;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 3px;
-	border-radius: 7px;
-	color: var(--muted);
-	font-size: 10px;
-	font-weight: 500;
-}
-
-.rail-btn:hover {
-	background: var(--panel-2);
-	color: var(--text-strong);
-}
-
-.rail-btn.active {
-	background: var(--raise);
-	color: var(--text-strong);
-}
-
-.rail-badge {
-	position: absolute;
-	top: 3px;
-	right: 3px;
-	min-width: 14px;
-	height: 14px;
-	padding: 0 3px;
-	border-radius: 999px;
-	background: var(--accent);
-	color: #ffffff;
-	font-family: var(--font-mono);
-	font-size: 9px;
-	font-weight: 600;
+.inspector-tabs button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	gap: 5px;
+}
+
+.inspector-tab-count {
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
 }
 
 .tab-body {

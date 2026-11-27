@@ -20,8 +20,15 @@
 .wb-right {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 6px;
 	min-width: 0;
+}
+
+.wb-sep {
+	width: 1px;
+	height: 14px;
+	flex: none;
+	background: var(--line-2);
 }
 
 .wb-right {

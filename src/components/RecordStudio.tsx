@@ -1,9 +1,9 @@
 /**
- * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、StudioSourcesPane
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
- * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态支持 60 秒回溯缓冲（「把刚才那段也带上」）、
+ * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态支持 60 秒回溯开关、按需展开音效垫、
  *        自动设增益试音体检、三模态舞台与 23 点后深夜问候；录音态收敛为 28px 计时器 + 每 5 秒更新的「已安全写入 MM:SS」、
- *        连续削波自动降 3 dB 提示与局部深色令牌（data-theme="dark"）
+ *        顶部迷你实时电平表与局部深色令牌（data-theme="dark"），提示与报错统一走右下角 notify 吐司
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -25,10 +25,10 @@ import {
 	type SourceSpec,
 	type Timeline,
 } from "../lib/api";
-import { clock, duration, studioGreeting } from "../lib/format";
+import { clock, db, duration, studioGreeting } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
-import { IconBookmark, IconMore, IconStop } from "./Icons";
+import { IconBookmark, IconMore, IconMusic, IconStop } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
@@ -110,13 +110,12 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [silentSeconds, setSilentSeconds] = useState<number[]>([]);
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [takeNotice, setTakeNotice] = useState<string | null>(null);
 	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.asset);
 	const [position, setPosition] = useState<"start" | "playhead">(hasVoice ? "playhead" : "start");
 	const [playAlong, setPlayAlong] = useState(false);
 	const [preroll, setPreroll] = useState(true);
 	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => stored("studio.autoTranscribe", true));
+	const [soundboardOpen, setSoundboardOpenState] = useState<boolean>(() => stored("studio.soundboardOpen", false));
 	const [countdown, setCountdown] = useState<number | null>(null);
 	const [prerollActive, setPrerollActive] = useState(false);
 
@@ -195,9 +194,14 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		setAutoTranscribeState(value);
 		store("studio.autoTranscribe", value);
 	};
+	const toggleSoundboard = () => {
+		const next = !soundboardOpen;
+		setSoundboardOpenState(next);
+		store("studio.soundboardOpen", next);
+	};
 
 	const enqueue = useCallback((work: () => Promise<unknown>) => {
-		chain.current = chain.current.then(work).catch((failure) => setError(errorText(failure)));
+		chain.current = chain.current.then(work).catch((failure) => notify(errorText(failure), { kind: "error" }));
 		return chain.current;
 	}, []);
 
@@ -214,10 +218,10 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				if (initDefault) {
 					const first = list.find((device) => device.isDefault) ?? list[0];
 					if (first) setSources([{ device: first.name, channel: null, name: "主持人", gainDb: 0, muted: false }]);
-					else setError("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。");
+					else notify("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。", { kind: "error" });
 				}
 			})
-			.catch((failure) => setError(errorText(failure)));
+			.catch((failure) => notify(errorText(failure), { kind: "error" }));
 	}, []);
 
 	useEffect(() => {
@@ -252,7 +256,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			}
 		});
 		const errOff = listen<RecordErrorEvent>("record-error", (event) => {
-			setError(event.payload.message);
+			notify(event.payload.message, { kind: "error" });
 		});
 		const gainOff = listen<RecordGainEvent>("record-gain", (event) => {
 			const { index, gainDb, message } = event.payload;
@@ -323,7 +327,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					promptSource: promptSourceRef.current,
 				});
 				monitoring.current = true;
-				setError(null);
 			});
 		}, 220);
 		return () => clearTimeout(timer);
@@ -421,7 +424,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		if (sources.length === 0 || checkingSc) return;
 		const idx = Math.min(scSource, sources.length - 1);
 		setCheckingSc(true);
-		setError(null);
 		try {
 			const report = await api.runSoundcheck(project.id, idx, sources[idx].name, 4.0);
 			setScReport(report);
@@ -431,7 +433,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				notify(report.advice);
 			}
 		} catch (failure) {
-			setError(errorText(failure));
+			notify(errorText(failure), { kind: "error" });
 		} finally {
 			setCheckingSc(false);
 		}
@@ -443,7 +445,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		try {
 			await api.playSoundcheck(project.id);
 		} catch (failure) {
-			setError(errorText(failure));
+			notify(errorText(failure), { kind: "error" });
 		} finally {
 			setPlayingSc(false);
 		}
@@ -497,7 +499,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				setElapsed(retroSecs);
 				setPaused(false);
 				setRehearsing(false);
-				setTakeNotice(null);
 				setPhase("recording");
 			}),
 		[buffered, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id],
@@ -549,7 +550,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				if (keepOpen) {
 					setPhase("setup");
 					setElapsed(0);
-					setTakeNotice("上一条已安全保存到时间线，可以继续录制下一段。");
+					notify("上一条已安全保存到时间线，可以继续录制下一段。");
 				} else {
 					onClose();
 				}
@@ -598,7 +599,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		(padId: string) => {
 			const at = phase === "recording" ? elapsed : null;
 			if (at !== null) setCueCount((n) => n + 1);
-			api.triggerSoundboard(project.id, padId, at).catch((failure) => setError(errorText(failure)));
+			api.triggerSoundboard(project.id, padId, at).catch((failure) => notify(errorText(failure), { kind: "error" }));
 		},
 		[elapsed, phase, project.id],
 	);
@@ -657,87 +658,129 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	return (
 		<div className={`studio ${recordingNow ? "live" : ""}`} data-theme={recordingNow ? "dark" : undefined} aria-label="录制台">
 			<header className="studio-top">
-				{recordingNow && (
-					<div className="rec-timer-group">
-						<span className={`rec-timer ${paused ? "paused" : ""}`} aria-live="off">
-							<span className="dot" />
-							{clock(elapsed, true)}
-							{paused && <em>已暂停</em>}
-						</span>
-						<span className="rec-safe mono" title="录音写入线程每 2 秒真实落盘（fsync），界面每 5 秒同步一次">
-							<span className="safe-dot" aria-hidden />
-							已安全写入 {clock(safeWritten)}
-						</span>
-					</div>
-				)}
-				{!recordingNow && (
-				<div className="segmented" role="tablist" aria-label="录音舞台模式">
-					<button type="button" className={stageTab === "wave" ? "active" : ""} onClick={() => setStageTab("wave")}>
-						实时波形
-					</button>
-					<button type="button" className={stageTab === "outline" ? "active" : ""} onClick={() => setStageTab("outline")}>
-						提纲卡片{topicCount > 0 ? ` (${topicCount})` : ""}
-					</button>
-					<button type="button" className={stageTab === "prompter" ? "active" : ""} onClick={() => setStageTab("prompter")}>
-						跟读提词
-					</button>
-				</div>
-				)}
-				<div className="spacer" />
-				<span className={`studio-greeting${greeting === "夜深了，慢慢说" ? " night" : ""}`}>{greeting}</span>
-				{stageTab === "prompter" && hasScript && !editing && (
-					<div className="menu-anchor">
-						<button type="button" className={`ghost small ${displayOpen ? "active" : ""}`} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
-							Aa 显示
-						</button>
-						{displayOpen && (
-						<div className="menu right display-pop" role="dialog" aria-label="提词显示">
-						<div className="segmented small" role="group" aria-label="提词方式">
-							{(
-								[
-									["follow", "跟读", "听你的声音，读到哪里亮到哪里"],
-									["steady", "匀速", "按固定语速滚动"],
-									["manual", "手动", "点字或按 ↑↓ 切换句子"],
-								] as Array<[PrompterMode, string, string]>
-							).map(([id, label, title]) => (
-								<button key={id} type="button" title={title} className={mode === id ? "active" : ""} onClick={() => setMode(id)}>
-									{label}
-								</button>
-							))}
-						</div>
-						{mode === "steady" && (
-							<label className="inline small-text">
-								语速
-								<input type="range" min={100} max={400} step={10} value={cpm} onChange={(e) => setCpm(Number(e.target.value))} />
-								<span className="value">{cpm}</span>
-							</label>
-						)}
-						<button type="button" className={`ghost small ${fontStyle === "wenkai" ? "active" : ""}`} onClick={toggleFontStyle}>
-							{fontStyle === "wenkai" ? "文楷" : "黑体"}
-						</button>
-						<button type="button" className={`ghost small ${mirrored ? "active" : ""}`} onClick={toggleMirrored}>
-							镜像
-						</button>
-						<div className="font-size" role="group" aria-label="字号">
-							<button type="button" className="ghost small" onClick={() => setFontSize(Math.max(18, fontSize - 4))}>
-								A−
-							</button>
-							<button type="button" className="ghost small" onClick={() => setFontSize(Math.min(72, fontSize + 4))}>
-								A+
-							</button>
-						</div>
-						</div>
-						)}
-					</div>
-				)}
-				{stageTab !== "wave" && !recordingNow && (
+				{recordingNow ? (
 					<>
-						<button type="button" className="secondary small" onClick={() => (editing ? finishEditing() : setEditing(true))}>
-							{editing ? "完成编辑" : "编辑稿/提纲"}
-						</button>
-						<button type="button" className="ghost small" onClick={() => fileInput.current?.click()}>
-							导入文稿
-						</button>
+						<div className="rec-timer-group">
+							<span className={`rec-timer ${paused ? "paused" : ""}`} aria-live="off">
+								<span className="dot" />
+								{clock(elapsed, true)}
+								{paused && <em>已暂停</em>}
+							</span>
+							<span className="rec-safe mono" title="录音写入线程每 2 秒真实落盘（fsync），界面每 5 秒同步一次">
+								<span className="safe-dot" aria-hidden />
+								已安全写入 {clock(safeWritten)}
+							</span>
+						</div>
+						<div className="spacer" />
+						<div className="live-mini-meters" aria-label="实时监听电平">
+							{sources.map((source, index) => {
+								const value = db(levels[index] ?? 0);
+								const pct = Math.max(0, Math.min(100, ((value + 54) / 54) * 100));
+								const tone = value > -1.5 ? "clip" : value > -9 ? "hot" : "ok";
+								const clips = clipCounts[index] ?? 0;
+								const silent = !source.muted && (silentSeconds[index] ?? 0) >= 5;
+								return (
+									<div key={`${index}-${source.device}`} className="live-mini-meter">
+										<span className="live-mini-name">{source.name}</span>
+										<div className="live-mini-bar" title={source.muted ? "已静音" : `${Math.round(value)} dB`}>
+											<div className={`live-mini-fill ${tone}`} style={{ width: `${source.muted ? 0 : pct}%` }} />
+										</div>
+										<button
+											type="button"
+											className={`toggle live-mini-mute ${source.muted ? "on mute" : ""}`}
+											onClick={() => toggleMute(index)}
+											title={source.muted ? "取消静音" : "临时闭麦"}
+										>
+											M
+										</button>
+										{(clips > 0 || silent) && (
+											<span className="live-mini-warn">{clips > 0 ? `爆×${clips}` : "无声"}</span>
+										)}
+									</div>
+								);
+							})}
+						</div>
+					</>
+				) : (
+					<>
+						<div className="segmented" role="tablist" aria-label="录音舞台模式">
+							<button type="button" className={stageTab === "wave" ? "active" : ""} onClick={() => setStageTab("wave")}>
+								实时波形
+							</button>
+							<button type="button" className={stageTab === "outline" ? "active" : ""} onClick={() => setStageTab("outline")}>
+								提纲卡片{topicCount > 0 ? ` (${topicCount})` : ""}
+							</button>
+							<button type="button" className={stageTab === "prompter" ? "active" : ""} onClick={() => setStageTab("prompter")}>
+								跟读提词
+							</button>
+						</div>
+						<div className="spacer" />
+						{greeting === "夜深了，慢慢说" && <span className="studio-greeting night">{greeting}</span>}
+						{stageTab === "prompter" && hasScript && !editing && mode === "steady" && (
+							<button type="button" className="ghost small" onClick={() => setRehearsing(!rehearsing)}>
+								{rehearsing ? "停止试滚" : "试滚"}
+							</button>
+						)}
+						{stageTab === "prompter" && hasScript && !editing && (
+							<button type="button" className="ghost small" onClick={() => jump(0)}>
+								回到开头
+							</button>
+						)}
+						{stageTab === "prompter" && hasScript && !editing && (
+							<div className="menu-anchor">
+								<button type="button" className={`ghost small ${displayOpen ? "active" : ""}`} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
+									Aa 显示
+								</button>
+								{displayOpen && (
+									<div className="menu right display-pop" role="dialog" aria-label="提词显示">
+										<div className="segmented small" role="group" aria-label="提词方式">
+											{(
+												[
+													["follow", "跟读", "听你的声音，读到哪里亮到哪里"],
+													["steady", "匀速", "按固定语速滚动"],
+													["manual", "手动", "点字或按 ↑↓ 切换句子"],
+												] as Array<[PrompterMode, string, string]>
+											).map(([id, label, title]) => (
+												<button key={id} type="button" title={title} className={mode === id ? "active" : ""} onClick={() => setMode(id)}>
+													{label}
+												</button>
+											))}
+										</div>
+										{mode === "steady" && (
+											<label className="inline small-text">
+												语速
+												<input type="range" min={100} max={400} step={10} value={cpm} onChange={(e) => setCpm(Number(e.target.value))} />
+												<span className="value">{cpm}</span>
+											</label>
+										)}
+										<button type="button" className={`ghost small ${fontStyle === "wenkai" ? "active" : ""}`} onClick={toggleFontStyle}>
+											{fontStyle === "wenkai" ? "文楷" : "黑体"}
+										</button>
+										<button type="button" className={`ghost small ${mirrored ? "active" : ""}`} onClick={toggleMirrored}>
+											镜像
+										</button>
+										<div className="font-size" role="group" aria-label="字号">
+											<button type="button" className="ghost small" onClick={() => setFontSize(Math.max(18, fontSize - 4))}>
+												A−
+											</button>
+											<button type="button" className="ghost small" onClick={() => setFontSize(Math.min(72, fontSize + 4))}>
+												A+
+											</button>
+										</div>
+									</div>
+								)}
+							</div>
+						)}
+						{stageTab !== "wave" && (
+							<>
+								<button type="button" className="secondary small" onClick={() => (editing ? finishEditing() : setEditing(true))}>
+									{editing ? "完成编辑" : "编辑稿/提纲"}
+								</button>
+								<button type="button" className="ghost small" onClick={() => fileInput.current?.click()}>
+									导入文稿
+								</button>
+							</>
+						)}
 					</>
 				)}
 				<input
@@ -748,7 +791,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					onChange={(event) => {
 						const file = event.target.files?.[0];
 						event.target.value = "";
-						if (file) importScript(file).catch((failure) => setError(errorText(failure)));
+						if (file) importScript(file).catch((failure) => notify(errorText(failure), { kind: "error" }));
 					}}
 				/>
 			</header>
@@ -836,113 +879,92 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					)}
 				</section>
 
-				<StudioSourcesPane
-					devices={devices}
-					sources={sources}
-					levels={levels}
-					clipCounts={clipCounts}
-					silentSeconds={silentSeconds}
-					recordingNow={recordingNow}
-					hasVoice={hasVoice}
-					hasScript={hasScript && stageTab === "prompter"}
-					timeline={timeline}
-					position={position}
-					playAlong={playAlong}
-					preroll={preroll}
-					autoTranscribe={autoTranscribe}
-					promptSource={promptSource}
-					mode={mode}
-					editing={editing}
-					follow={follow}
-					checkingSc={checkingSc}
-					playingSc={playingSc}
-					scSource={scSource}
-					scReport={scReport}
-					onRefreshDevices={() => loadDevices(false)}
-					onAddSource={addSource}
-					onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
-					onUpdateSource={updateSource}
-					onToggleMute={toggleMute}
-					onGainChange={changeGain}
-					onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
-					onChoosePromptSource={choosePromptSource}
-					onSelectSoundcheckSource={setScSource}
-					onRunSoundcheck={() => void runSoundcheck()}
-					onPlaySoundcheck={() => void playSoundcheck()}
-					onPosition={setPosition}
-					onPlayAlong={setPlayAlong}
-					onPreroll={setPreroll}
-					onAutoTranscribe={setAutoTranscribe}
-					onSettings={onSettings}
-					onRetryFollow={() => setRetry((r) => r + 1)}
-					onManualMode={() => setMode("manual")}
-				/>
+				{!recordingNow && (
+					<StudioSourcesPane
+						devices={devices}
+						sources={sources}
+						levels={levels}
+						clipCounts={clipCounts}
+						silentSeconds={silentSeconds}
+						recordingNow={recordingNow}
+						hasVoice={hasVoice}
+						hasScript={hasScript && stageTab === "prompter"}
+						timeline={timeline}
+						position={position}
+						playAlong={playAlong}
+						preroll={preroll}
+						autoTranscribe={autoTranscribe}
+						promptSource={promptSource}
+						mode={mode}
+						editing={editing}
+						follow={follow}
+						checkingSc={checkingSc}
+						playingSc={playingSc}
+						scSource={scSource}
+						scReport={scReport}
+						onRefreshDevices={() => loadDevices(false)}
+						onAddSource={addSource}
+						onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
+						onUpdateSource={updateSource}
+						onToggleMute={toggleMute}
+						onGainChange={changeGain}
+						onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
+						onChoosePromptSource={choosePromptSource}
+						onSelectSoundcheckSource={setScSource}
+						onRunSoundcheck={() => void runSoundcheck()}
+						onPlaySoundcheck={() => void playSoundcheck()}
+						onPosition={setPosition}
+						onPlayAlong={setPlayAlong}
+						onPreroll={setPreroll}
+						onAutoTranscribe={setAutoTranscribe}
+						onSettings={onSettings}
+						onRetryFollow={() => setRetry((r) => r + 1)}
+						onManualMode={() => setMode("manual")}
+					/>
+				)}
 			</div>
 
-			{(error || takeNotice) && (
-				<div className={`banner ${error ? "error" : "info"}`} role="alert">
-					<span>{error ?? takeNotice}</span>
-					<button
-						type="button"
-						className="link"
-						onClick={() => {
-							setError(null);
-							setTakeNotice(null);
-						}}
-					>
-						关闭
-					</button>
-				</div>
-			)}
-
 			<SoundboardBar
+				open={soundboardOpen}
 				recording={phase === "recording"}
 				cueCount={cueCount}
 				onTrigger={triggerSoundboard}
-				onNotice={(msg) => setTakeNotice(msg)}
+				onNotice={(msg) => notify(msg)}
 			/>
 
 			<footer className="studio-controls">
-				<div className="heard" aria-live="off">
-					{stageTab === "prompter" && mode === "follow" && followOn && heard ? (
-						<>
-							<span className="muted">听到</span> {heard.length > 36 ? `…${heard.slice(-36)}` : heard}
-						</>
-					) : liveMarkers.length > 0 && phase === "recording" ? (
-						<span className="muted small-text">已打点 {liveMarkers.length} 处</span>
-					) : null}
+				<div className="studio-foot-left">
+					<button
+						type="button"
+						className={`ghost small icon-btn soundboard-toggle ${soundboardOpen ? "active" : ""}`}
+						aria-expanded={soundboardOpen}
+						onClick={toggleSoundboard}
+						title="展开或收起快捷音效垫（快捷键 1–6 随时可用）"
+					>
+						<IconMusic size={13} />
+						音效垫
+						{phase === "recording" && cueCount > 0 && <span className="sb-count">{cueCount}</span>}
+					</button>
+					<div className="heard" aria-live="off">
+						{stageTab === "prompter" && mode === "follow" && followOn && heard ? (
+							<>
+								<span className="muted">听到</span> {heard.length > 28 ? `…${heard.slice(-28)}` : heard}
+							</>
+						) : liveMarkers.length > 0 && phase === "recording" ? (
+							<span className="muted small-text">已打点 {liveMarkers.length} 处</span>
+						) : null}
+					</div>
 				</div>
 				<div className="studio-buttons">
 					{phase === "setup" && (
-						<>
-							{stageTab === "prompter" && hasScript && !editing && mode === "steady" && (
-								<button type="button" className="secondary" onClick={() => setRehearsing(!rehearsing)}>
-									{rehearsing ? "停止试滚" : "试滚"}
-								</button>
-							)}
-							{stageTab === "prompter" && hasScript && !editing && (
-								<button type="button" className="ghost" onClick={() => jump(0)}>
-									回到开头
-								</button>
-							)}
-							{buffered >= 1.5 && (!hasVoice || position === "start") && (
-								<label
-									className={`retro-toggle inline small-text ${includeRetro ? "active" : ""}`}
-									title="试音监听时内存已自动缓存最近 60 秒；勾选后开录会把这段写到录音开头并保持多轨对齐"
-								>
-									<input type="checkbox" checked={includeRetro} onChange={(event) => setIncludeRetro(event.target.checked)} />
-									<span>把刚才那段也带上（{Math.min(60, Math.round(buffered))} 秒）</span>
-								</label>
-							)}
-							<button
-								type="button"
-								className="record-button big"
-								disabled={sources.length === 0 || countdown !== null || checkingSc}
-								onClick={start}
-							>
-								<span className="dot" /> 开始录音
-							</button>
-						</>
+						<button
+							type="button"
+							className="record-button big"
+							disabled={sources.length === 0 || countdown !== null || checkingSc}
+							onClick={start}
+						>
+							<span className="dot" /> 开始录音
+						</button>
 					)}
 					{phase === "recording" && (
 						<>
@@ -993,14 +1015,32 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					)}
 					{phase === "stopping" && <span className="muted">正在写入并对齐音轨…</span>}
 				</div>
-				<div className="studio-hint muted small-text">
-					{phase === "recording"
-						? "Space 暂停 · R 口误重录 · M 章节 · H 金句"
-						: stageTab === "outline"
-							? "N 下一话题并打标"
-							: stageTab === "prompter"
-								? "点字跳转 · ↑↓ 切句"
-								: "防丢档已开启 · 实时落盘"}
+				<div className="studio-foot-right">
+					{phase === "setup" && buffered >= 1.5 && (!hasVoice || position === "start") ? (
+						<label
+							className={`retro-switch small-text ${includeRetro ? "active" : ""}`}
+							title="试音监听时内存已自动缓存最近 60 秒；开启后开录会把这段写到录音开头并保持多轨对齐"
+						>
+							<input
+								type="checkbox"
+								className="sr-only"
+								checked={includeRetro}
+								onChange={(event) => setIncludeRetro(event.target.checked)}
+							/>
+							<span className="retro-switch-track" aria-hidden="true">
+								<span className="retro-switch-thumb" />
+							</span>
+							<span>带上刚才 {Math.min(60, Math.round(buffered))} 秒</span>
+						</label>
+					) : (
+						<span className="studio-hint muted small-text">
+							{phase === "recording"
+								? "Space 暂停 · R 重录 · M 章节 · H 金句"
+								: stageTab === "prompter"
+									? "点字跳转 · ↑↓ 切句"
+									: "准备就绪 · 防丢档已开"}
+						</span>
+					)}
 				</div>
 			</footer>
 		</div>

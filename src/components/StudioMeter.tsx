@@ -41,6 +41,7 @@ export function StudioMeter({ level, clips, silentSeconds, recording, muted, onR
 	const tone = value > -1.5 ? "clip" : value > -9 ? "hot" : "ok";
 	const sweetStart = dbToPct(-18);
 	const sweetWidth = dbToPct(-12) - sweetStart;
+	const sweetCenter = sweetStart + sweetWidth / 2;
 	const silentAlert = recording && !muted && silentSeconds >= 5;
 
 	return (
@@ -59,11 +60,11 @@ export function StudioMeter({ level, clips, silentSeconds, recording, muted, onR
 				<span className="meter-label">{muted ? "已静音" : value <= MIN_DB ? "—" : `${Math.round(value)} dB`}</span>
 			</div>
 			<div className="meter-scale">
-				<span>-48</span>
-				<span>-24</span>
-				<span className="sweet-label">-18~-12 黄金区</span>
-				<span>-6</span>
-				<span>0</span>
+				<span style={{ left: `${dbToPct(-48)}%` }}>-48</span>
+				<span style={{ left: `${dbToPct(-30)}%` }}>-30</span>
+				<span className="sweet-label" style={{ left: `${sweetCenter}%` }}>黄金区</span>
+				<span style={{ left: `${dbToPct(-6)}%` }}>-6</span>
+				<span className="scale-end" style={{ left: "100%" }}>0</span>
 			</div>
 			{(clips > 0 || silentAlert) && (
 				<div className="meter-alerts">
@@ -111,8 +112,9 @@ export function SoundcheckCard({
 	onPlay,
 }: SoundcheckProps) {
 	const meta = report ? VERDICT_LABEL[report.verdict] : null;
+	const flat = !report && sources.length <= 1;
 	return (
-		<div className="soundcheck-card">
+		<div className={flat ? "soundcheck-flat" : "soundcheck-card"}>
 			{sources.length > 1 && (
 				<select
 					aria-label="选择试音音轨"

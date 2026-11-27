@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks,voiceprint}（含 CoverStyle 类型）与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks,voiceprint}（含 Show / CoverStyle）与 Icons
  * [OUTPUT]: 导出 PosterStudio 播客封面与金句宣发海报工坊组件；导出 THEMES 主题表（节目设置页的封面风格复用它）
- * [POS]: 发布台（PublishStage）宽版心封面与金句海报工作区，支持声纹画底图与霞鹜文楷/思源宋体/思源黑体精准分片加载及高清 PNG 导出
+ * [POS]: 发布台（PublishStage）宽版心封面与金句海报工作区，自动带入当前播客（Show）的栏目名、主播与封面风格，支持声纹画底图与本地字体高清 PNG 导出
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -151,10 +151,31 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 	const [quote, setQuote] = useState(
 		quotes[0] ?? "把真实的声音留下来，让每一次真诚对谈都值得被反复回听。",
 	);
-	const [showName, setShowName] = useState("乔木播客");
+	const [showName, setShowName] = useState("我的播客");
+	const [showHosts, setShowHosts] = useState<string>("");
+	const editedShowNameRef = useRef(false);
+	const editedThemeRef = useRef(false);
 	const [exporting, setExporting] = useState(false);
 	const [lastPath, setLastPath] = useState<string | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		api
+			.listShows()
+			.then((lib) => {
+				if (cancelled) return;
+				const show = lib.shows.find((s) => s.id === project.showId) ?? lib.shows.find((s) => s.id === lib.currentId) ?? lib.shows[0];
+				if (!show) return;
+				if (!editedShowNameRef.current && show.name.trim()) setShowName(show.name);
+				if (!editedThemeRef.current && show.coverStyle && show.coverStyle in THEMES) setThemeId(show.coverStyle as ThemeId);
+				if (show.hosts.length > 0) setShowHosts(show.hosts.join(" × "));
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [project.showId]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -171,13 +192,15 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		};
 	}, [project.id, project.updatedAt]);
 
+	const resolvedSpeakers = speakers !== "播客主理人" ? speakers : showHosts || "播客主理人";
+
 	const renderPoster = useCallback(async () => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
 		const { w, h } = RATIOS[ratio];
 		const theme = THEMES[themeId];
 		const font = FONTS[fontId];
-		const metaLine = `${showName} · ${speakers} · ${clock(timeline.outputDuration)}`;
+		const metaLine = `${showName} · ${resolvedSpeakers} · ${clock(timeline.outputDuration)}`;
 		const fullText = `${episodeTag}${title}${quote}${metaLine}`;
 
 		// Load exact CJK glyph shards for the active WebFont before painting Canvas.
@@ -312,7 +335,7 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		const durText = timeline.outputDuration > 0 ? `DURATION ${clock(timeline.outputDuration)}` : "PODCAST STUDIO";
 		ctx.fillText(durText, w - innerX, footY);
 		ctx.textAlign = "left";
-	}, [episodeTag, fontId, project, quote, ratio, showName, speakers, themeId, timeline.outputDuration, title, vpFeatures, vpStyle]);
+	}, [episodeTag, fontId, project, quote, ratio, resolvedSpeakers, showName, themeId, timeline.outputDuration, title, vpFeatures, vpStyle]);
 
 	useEffect(() => {
 		void renderPoster();
@@ -357,7 +380,15 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 
 			<div className="preset-row">
 				{(Object.keys(THEMES) as ThemeId[]).map((id) => (
-					<button key={id} type="button" className={`chip ${themeId === id ? "active" : ""}`} onClick={() => setThemeId(id)}>
+					<button
+						key={id}
+						type="button"
+						className={`chip ${themeId === id ? "active" : ""}`}
+						onClick={() => {
+							editedThemeRef.current = true;
+							setThemeId(id);
+						}}
+					>
 						{THEMES[id].label}
 					</button>
 				))}
@@ -391,7 +422,13 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 				</label>
 				<label className="field grow">
 					<span>播客栏目名</span>
-					<input value={showName} onChange={(e) => setShowName(e.target.value)} />
+					<input
+						value={showName}
+						onChange={(e) => {
+							editedShowNameRef.current = true;
+							setShowName(e.target.value);
+						}}
+					/>
 				</label>
 			</div>
 

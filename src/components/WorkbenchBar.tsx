@@ -115,6 +115,7 @@ export function WorkbenchBar({ name, stage, locked, status, detail, primary, can
 				<button type="button" className="ghost icon-btn wb-back" disabled={locked} onClick={onBack} title="返回节目库">
 					<IconChevronLeft size={15} /> 节目库
 				</button>
+				<span className="wb-sep" aria-hidden="true" />
 				<input
 					className="title-input"
 					value={name}

@@ -21,13 +21,14 @@ export const SOUNDBOARD_PADS: Array<{ id: string; key: string; label: string }> 
 const SFX_EXTS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "aiff"];
 
 interface Props {
+	open?: boolean;
 	recording: boolean;
 	cueCount: number;
 	onTrigger: (padId: string, label: string) => void;
 	onNotice?: (message: string) => void;
 }
 
-export function SoundboardBar({ recording, cueCount, onTrigger, onNotice }: Props) {
+export function SoundboardBar({ open: visible = true, recording, cueCount, onTrigger, onNotice }: Props) {
 	const [flashing, setFlashing] = useState<string | null>(null);
 	const [customMap, setCustomMap] = useState<Record<string, boolean>>({});
 
@@ -84,6 +85,8 @@ export function SoundboardBar({ recording, cueCount, onTrigger, onNotice }: Prop
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	});
+
+	if (!visible) return null;
 
 	return (
 		<div className="soundboard-bar" role="toolbar" aria-label="快捷音效垫">

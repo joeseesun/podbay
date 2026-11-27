@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/format（clock）与 Icons
- * [OUTPUT]: 导出 OutlineStage 访谈提纲卡片舞台及 parseTopics 解析器
- * [POS]: 录音室主舞台的「提纲」视图，支持按话题推进、单话题计时与切话题自动打章节标记
+ * [OUTPUT]: 导出 OutlineStage 访谈提纲卡片舞台及 parseTopics / stepTopicState 纯函数
+ * [POS]: 录音室主舞台的「提纲」视图：准备态只预览与编辑；录音态开启进度计数、话题计时与切话题自动打章节标记
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useMemo, useState } from "react";
@@ -61,6 +61,22 @@ interface Props {
 	onTopicActivate: (title: string) => void;
 }
 
+/** 计算提纲话题切换后的纯状态：未开录时只浏览不记完成 */
+export function stepTopicState(
+	state: { activeIndex: number; done: number[]; topicStartedAt: number },
+	nextIndex: number,
+	total: number,
+	elapsed: number,
+	recording: boolean,
+	markPrevDone: boolean,
+): { activeIndex: number; done: number[]; topicStartedAt: number } {
+	if (nextIndex < 0 || nextIndex >= total) return state;
+	const done = recording && markPrevDone && !state.done.includes(state.activeIndex)
+		? [...state.done, state.activeIndex]
+		: state.done;
+	return { activeIndex: nextIndex, done, topicStartedAt: elapsed };
+}
+
 export function OutlineStage({
 	script,
 	recording,
@@ -75,22 +91,39 @@ export function OutlineStage({
 	const [doneSet, setDoneSet] = useState<Set<number>>(() => new Set());
 	const [topicStartedAt, setTopicStartedAt] = useState(0);
 
+	// 每次开录重置已完成话题与单题计时起点，防止准备态残留影响进度
+	useEffect(() => {
+		setDoneSet(new Set());
+		setTopicStartedAt(recording ? elapsed : 0);
+		// 仅在录音态切换时重置
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [recording]);
+
 	useEffect(() => {
 		if (activeIndex >= topics.length && topics.length > 0) setActiveIndex(0);
 	}, [activeIndex, topics.length]);
 
 	const selectTopic = (index: number, markPrevDone = false) => {
 		if (index < 0 || index >= topics.length) return;
-		if (markPrevDone) {
-			setDoneSet((prev) => new Set(prev).add(activeIndex));
+		const nextState = stepTopicState(
+			{ activeIndex, done: [...doneSet], topicStartedAt },
+			index,
+			topics.length,
+			elapsed,
+			recording,
+			markPrevDone,
+		);
+		if (nextState.done.length !== doneSet.size) {
+			setDoneSet(new Set(nextState.done));
 		}
-		setActiveIndex(index);
-		setTopicStartedAt(elapsed);
-		if (recording) onTopicActivate(topics[index].title);
+		setActiveIndex(nextState.activeIndex);
+		setTopicStartedAt(nextState.topicStartedAt);
+		if (recording && index !== activeIndex) onTopicActivate(topics[index].title);
 	};
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
+			if (!recording) return;
 			const el = event.target as HTMLElement | null;
 			if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
 			if (event.key.toLowerCase() === "n" && topics.length > 0) {
@@ -130,22 +163,25 @@ export function OutlineStage({
 			<aside className="outline-rail">
 				<div className="outline-rail-head">
 					<span className="small-text muted">
-						话题进度 {doneSet.size}/{topics.length}
+						{recording ? `话题进度 ${doneSet.size}/${topics.length}` : `提纲 · ${topics.length} 个话题`}
 					</span>
 				</div>
 				<ul className="outline-list">
-					{topics.map((topic, index) => (
-						<li key={`${index}-${topic.title}`}>
-							<button
-								type="button"
-								className={`outline-item ${index === activeIndex ? "active" : ""} ${doneSet.has(index) ? "done" : ""}`}
-								onClick={() => selectTopic(index)}
-							>
-								<span className="outline-num">{doneSet.has(index) ? <IconCheck size={11} /> : index + 1}</span>
-								<span className="outline-title">{topic.title}</span>
-							</button>
-						</li>
-					))}
+					{topics.map((topic, index) => {
+						const isDone = recording && doneSet.has(index);
+						return (
+							<li key={`${index}-${topic.title}`}>
+								<button
+									type="button"
+									className={`outline-item ${index === activeIndex ? "active" : ""} ${isDone ? "done" : ""}`}
+									onClick={() => selectTopic(index)}
+								>
+									<span className="outline-num">{isDone ? <IconCheck size={11} /> : index + 1}</span>
+									<span className="outline-title">{topic.title}</span>
+								</button>
+							</li>
+						);
+					})}
 				</ul>
 			</aside>
 
@@ -173,41 +209,60 @@ export function OutlineStage({
 						<p className="muted">围绕本话题自由展开讨论。</p>
 					)}
 					<div className="outline-card-actions">
-						{recording && (
-							<button
-								type="button"
-								className="secondary icon-btn"
-								onClick={() => onTopicActivate(active.title)}
-								title="以当前话题名称在当前时间打一个章节标记"
-							>
-								<IconBookmark size={14} /> 打当前章节标
-							</button>
-						)}
-						{next ? (
-							<button
-								type="button"
-								className="primary"
-								onClick={() => selectTopic(activeIndex + 1, true)}
-							>
-								下一话题：{next.title.slice(0, 18)} (N) →
-							</button>
+						{recording ? (
+							<>
+								<button
+									type="button"
+									className="secondary icon-btn"
+									onClick={() => onTopicActivate(active.title)}
+									title="以当前话题名称在当前时间打一个章节标记"
+								>
+									<IconBookmark size={14} /> 打当前章节标
+								</button>
+								{next ? (
+									<button
+										type="button"
+										className="primary"
+										onClick={() => selectTopic(activeIndex + 1, true)}
+									>
+										下一话题：{next.title.slice(0, 18)} (N) →
+									</button>
+								) : (
+									<button
+										type="button"
+										className="primary icon-btn"
+										onClick={() => setDoneSet((prev) => new Set(prev).add(activeIndex))}
+									>
+										<IconCheck size={14} /> 标记全部聊完
+									</button>
+								)}
+							</>
 						) : (
-							<button
-								type="button"
-								className="primary icon-btn"
-								onClick={() => setDoneSet((prev) => new Set(prev).add(activeIndex))}
-							>
-								<IconCheck size={14} /> 标记全部聊完
-							</button>
+							<>
+								<button
+									type="button"
+									className="ghost small"
+									disabled={activeIndex === 0}
+									onClick={() => selectTopic(activeIndex - 1)}
+								>
+									← 上一话题
+								</button>
+								<button
+									type="button"
+									className="ghost small"
+									disabled={!next}
+									onClick={() => selectTopic(activeIndex + 1)}
+								>
+									下一话题 →
+								</button>
+								<div className="spacer" />
+								<button type="button" className="ghost small" onClick={onEditScript}>
+									编辑提纲
+								</button>
+							</>
 						)}
 					</div>
 				</div>
-				{next && (
-					<div className="outline-next-preview">
-						<span className="muted small-text">下一话题预告</span>
-						<strong>{next.title}</strong>
-					</div>
-				)}
 			</div>
 		</div>
 	);

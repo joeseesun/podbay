@@ -89,11 +89,26 @@
 }
 
 .meter-scale {
-	display: flex;
-	justify-content: space-between;
+	position: relative;
+	height: 15px;
 	font-family: var(--font-mono);
 	font-size: 9.5px;
 	color: var(--faint);
+}
+
+.meter-scale span {
+	position: absolute;
+	top: 0;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+
+.meter-scale span:first-child {
+	transform: none;
+}
+
+.meter-scale span.scale-end {
+	transform: translateX(-100%);
 }
 
 .meter-scale .sweet-label {
@@ -144,6 +159,12 @@
 	color: var(--ok);
 }
 
+.soundcheck-flat {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
 .soundcheck-card {
 	display: flex;
 	flex-direction: column;
@@ -152,6 +173,30 @@
 	border-radius: var(--radius);
 	border: 1px solid var(--line);
 	background: var(--panel-2);
+}
+
+.studio-options {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding-top: 4px;
+	border-top: 1px solid var(--line);
+}
+
+.studio-options-toggle {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 4px 6px;
+	color: var(--text);
+}
+
+.studio-options-body {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding: 4px 6px 2px;
 }
 
 .sc-report {

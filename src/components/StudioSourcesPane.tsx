@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/{api,format,stores}、StudioMeter、Icons
  * [OUTPUT]: 导出 StudioSourcesPane 录音室右侧音源/试音/补录/提词状态面板组件
- * [POS]: RecordStudio 的侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 增益微调、自动设增益试音体检与远程连线指引
+ * [POS]: RecordStudio 的准备态侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 增益微调、去套框 4 秒自动设增益试音、折叠录制选项（录完自动整理/补录）与远程连线指引
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useState } from "react";
@@ -62,6 +62,7 @@ interface Props {
 
 export function StudioSourcesPane(props: Props) {
 	const [showRemoteGuide, setShowRemoteGuide] = useState(false);
+	const [optionsOpen, setOptionsOpen] = useState(props.hasVoice);
 	const {
 		devices,
 		sources,
@@ -251,42 +252,55 @@ export function StudioSourcesPane(props: Props) {
 				</>
 			)}
 
-			{!recordingNow && hasVoice && (
-				<fieldset className="group">
-					<legend>补录与对齐（Punch-in）</legend>
-					<label className="inline small-text">
-						<input type="radio" checked={position === "playhead"} onChange={() => props.onPosition("playhead")} />
-						从播放头（{clock(playback.get().time)}）补录新轨
-					</label>
-					<label className="inline small-text">
-						<input type="radio" checked={position === "start"} onChange={() => props.onPosition("start")} />
-						从头开始新录
-					</label>
-					<label className="inline small-text">
-						<input type="checkbox" checked={playAlong} onChange={(event) => props.onPlayAlong(event.target.checked)} />
-						录音时播放已有音轨（请戴耳机）
-					</label>
-					{position === "playhead" && playback.get().time > 0.3 && (
-						<label className="inline small-text">
-							<input type="checkbox" checked={preroll} onChange={(event) => props.onPreroll(event.target.checked)} />
-							开启 3 秒前置预听（Pre-roll 接语气）
-						</label>
-					)}
-					{timeline.removed.length > 0 && playAlong && (
-						<p className="muted small-text">提示：播放头后若已有剪辑，新录音与已有音轨对齐会有偏差。</p>
-					)}
-				</fieldset>
-			)}
-
 			{!recordingNow && (
-				<label className="inline small-text">
-					<input
-						type="checkbox"
-						checked={autoTranscribe}
-						onChange={(event) => props.onAutoTranscribe(event.target.checked)}
-					/>
-					停止并保存后自动开始语音转写
-				</label>
+				<div className="studio-options">
+					<button
+						type="button"
+						className="ghost small studio-options-toggle"
+						aria-expanded={optionsOpen}
+						onClick={() => setOptionsOpen((v) => !v)}
+					>
+						<span>{optionsOpen ? "▾" : "▸"} 录制选项</span>
+						<span className="muted small-text">{autoTranscribe ? "自动整理" : "手动转写"}</span>
+					</button>
+					{optionsOpen && (
+						<div className="studio-options-body">
+							<label className="inline small-text">
+								<input
+									type="checkbox"
+									checked={autoTranscribe}
+									onChange={(event) => props.onAutoTranscribe(event.target.checked)}
+								/>
+								录完自动整理（转写与精简）
+							</label>
+							{hasVoice && (
+								<>
+									<label className="inline small-text">
+										<input type="radio" checked={position === "playhead"} onChange={() => props.onPosition("playhead")} />
+										从播放头（{clock(playback.get().time)}）补录新轨
+									</label>
+									<label className="inline small-text">
+										<input type="radio" checked={position === "start"} onChange={() => props.onPosition("start")} />
+										从头开始新录
+									</label>
+									<label className="inline small-text">
+										<input type="checkbox" checked={playAlong} onChange={(event) => props.onPlayAlong(event.target.checked)} />
+										录音时播放已有音轨（请戴耳机）
+									</label>
+									{position === "playhead" && playback.get().time > 0.3 && (
+										<label className="inline small-text">
+											<input type="checkbox" checked={preroll} onChange={(event) => props.onPreroll(event.target.checked)} />
+											开启 3 秒前置预听（Pre-roll 接语气）
+										</label>
+									)}
+									{timeline.removed.length > 0 && playAlong && (
+										<p className="muted small-text">提示：播放头后若已有剪辑，新录音与已有音轨对齐会有偏差。</p>
+									)}
+								</>
+							)}
+						</div>
+					)}
+				</div>
 			)}
 
 			{hasScript && (
