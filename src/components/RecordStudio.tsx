@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
- * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供极简麦克风胶囊（向上弹出音频与录制设置）、
- *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平表与每 5 秒「已安全写入 MM:SS」
+ * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供麦克风胶囊与直出主麦音量滑块、
+ *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -27,7 +27,7 @@ import {
 import { clock, db, duration, studioGreeting } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
-import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop } from "./Icons";
+import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop, IconVolume } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
@@ -692,7 +692,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							</span>
 						</div>
 						<div className="spacer" />
-						<div className="live-mini-meters" aria-label="实时监听电平">
+						<div className="live-mini-meters" aria-label="实时监听与音量调节">
 							{sources.map((source, index) => {
 								const value = db(levels[index] ?? 0);
 								const pct = Math.max(0, Math.min(100, ((value + 54) / 54) * 100));
@@ -705,6 +705,26 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 										<div className="live-mini-bar" title={source.muted ? "已静音" : `${Math.round(value)} dB`}>
 											<div className={`live-mini-fill ${tone}`} style={{ width: `${source.muted ? 0 : pct}%` }} />
 										</div>
+										<label
+											className="live-mini-gain"
+											title={`${source.name} 录音音量（当前 ${source.gainDb > 0 ? "+" : ""}${source.gainDb} dB，双击滑块归零）`}
+										>
+											<IconVolume size={11} />
+											<input
+												type="range"
+												min={-24}
+												max={18}
+												step={1}
+												value={source.gainDb}
+												aria-label={`${source.name} 录音音量`}
+												onChange={(event) => changeGain(index, Number(event.target.value))}
+												onDoubleClick={() => changeGain(index, 0)}
+											/>
+											<span className="value">
+												{source.gainDb > 0 ? "+" : ""}
+												{source.gainDb}
+											</span>
+										</label>
 										<button
 											type="button"
 											className={`toggle live-mini-mute ${source.muted ? "on mute" : ""}`}
@@ -971,6 +991,32 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 								<IconChevronDown size={12} className="mic-pill-caret" />
 							</button>
 						</div>
+					)}
+					{!recordingNow && sources.length > 0 && (
+						<label
+							className="mic-gain-inline"
+							title={
+								sources.length > 1
+									? "主麦录音音量，双击归零；多麦可点左侧麦克风图标分别调节"
+									: "录音音量（拖动实时生效，双击滑块归零）"
+							}
+						>
+							<IconVolume size={13} />
+							<input
+								type="range"
+								min={-24}
+								max={18}
+								step={1}
+								value={sources[0].gainDb}
+								aria-label="主麦录音音量"
+								onChange={(event) => changeGain(0, Number(event.target.value))}
+								onDoubleClick={() => changeGain(0, 0)}
+							/>
+							<span className="value">
+								{sources[0].gainDb > 0 ? "+" : ""}
+								{sources[0].gainDb} dB
+							</span>
+						</label>
 					)}
 					<button
 						type="button"

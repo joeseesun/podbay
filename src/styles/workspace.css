@@ -622,6 +622,58 @@
 	background: var(--panel-2);
 }
 
+.enhance-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.enhance-label {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text);
+}
+
+.enhance-level-toggle {
+	font-size: 12.5px;
+	color: var(--text-strong);
+}
+
+.track-list li.voice-track-card {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 7px;
+}
+
+.voice-track-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.voice-track-gain {
+	padding-top: 6px;
+	border-top: 1px solid var(--line);
+	font-size: 11.5px;
+	color: var(--muted);
+}
+
+.enhance-adv {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.enhance-adv-toggle {
+	align-self: flex-start;
+	color: var(--muted);
+	padding-left: 0;
+}
+
 /* Markers Panel */
 .marker-item {
 	display: flex;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -383,14 +383,18 @@ export interface AppInfo {
 	projectsDir: string;
 }
 
+export type VoiceTimbre = "natural" | "warm" | "clear";
+
 export interface EnhanceOptions {
 	denoise: boolean;
 	strength: number;
 	highpass: boolean;
 	deess: boolean;
 	compress: boolean;
+	leveler: boolean;
 	normalize: boolean;
 	targetLufs: number;
+	timbre: VoiceTimbre;
 }
 
 export interface ExportOptions {

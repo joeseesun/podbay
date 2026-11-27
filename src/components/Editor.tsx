@@ -437,7 +437,17 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const enhanceOne = (trackId: string) => {
 		setSideOpen(true);
 		setTab("enhance");
-		api.enhanceTrack(project.id, trackId, { denoise: true, strength: 0.85, highpass: true, deess: false, compress: true, normalize: true, targetLufs: -16 }).catch(fail);
+		api.enhanceTrack(project.id, trackId, {
+			denoise: true,
+			strength: 0.85,
+			highpass: true,
+			deess: false,
+			compress: true,
+			leveler: true,
+			normalize: true,
+			targetLufs: -16,
+			timbre: "warm",
+		}).catch(fail);
 	};
 
 	const alignClap = async () => {

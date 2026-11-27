@@ -95,7 +95,7 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 				const actions: Array<[string, () => void, boolean?]> = voice
 					? [
 							["转写此轨", () => onTranscribe(track.id)],
-							["Studio Sound 美化", () => onEnhance(track.id)],
+							["美化人声", () => onEnhance(track.id)],
 							...(multiVoice && onAlignClap ? ([["按拍手自动对齐（多轨同步）", onAlignClap]] as Array<[string, () => void]>) : []),
 							["提前 0.05 秒（多轨对齐）", () => change(track.id, { offset: Math.max(0, track.offset - 0.05) })],
 							["延后 0.05 秒（多轨对齐）", () => change(track.id, { offset: track.offset + 0.05 })],

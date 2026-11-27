@@ -8,7 +8,7 @@ src/model.rs: 项目、音轨、字词、音乐片段、停顿规则与章节标
 src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射
 src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放
-src/enhance.rs: Studio Sound 人声美化管线（RNNoise 降噪 + 高通 + 齿音柔化 + 压缩 + 响度均衡）
+src/enhance.rs: 广播级人声美化引擎（VAD 自适应 RNNoise / 可选 DeepFilterNet3 + 音色质感 EQ + 自动电平骑手 + 软压缩 + 纯 Rust BS.1770 响度对齐/前瞻限幅）
 src/transcript.rs: 逐字稿分段、SRT/WebVTT 字幕及小宇宙/Apple Podcasts 章节时间轴导出
 src/voiceprint.rs: 声纹画确定性特征提取（96 分箱能量、主说话人、24 分箱音高分布与交替统计）
 src/cuts.rs: 字词与口水词边界防切字保护剪辑规划
