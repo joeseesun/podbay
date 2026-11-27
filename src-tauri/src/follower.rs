@@ -99,6 +99,15 @@ fn level_db(samples: &[f32]) -> f32 {
     10.0 * power.max(1e-12).log10()
 }
 
+/// Encoder context for a window of `seconds`. Shrinking it below the full
+/// 1500 frames makes short windows fast, but ggml's Metal matrix kernels
+/// assert that F16 rows are 8-byte aligned (`nb01 % 8 == 0`) and abort the
+/// whole process otherwise, so the value is rounded up to a multiple of 32.
+fn audio_ctx(seconds: f64) -> i32 {
+    let frames = (seconds * 50.0) as i32 + 64;
+    ((frames + 31) / 32 * 32).min(1500)
+}
+
 fn recognise(
     context: &WhisperContext,
     audio: &[f32],
@@ -119,7 +128,7 @@ fn recognise(
     params.set_temperature(0.0);
     params.set_temperature_inc(0.0);
     let seconds = audio.len() as f64 / f64::from(TAP_RATE);
-    params.set_audio_ctx(((seconds * 50.0) as i32 + 64).min(1500));
+    params.set_audio_ctx(audio_ctx(seconds));
     // Nobody reads faster than about seven syllables a second; the cap cuts
     // short the repetition loops small models fall into, which otherwise
     // stall following for a second or more.
@@ -267,6 +276,48 @@ mod tests {
                 o0 + (o1 - o0) * ((t - t0) / (t1 - t0).max(1e-6))
             }
             None => points.last().map_or(0.0, |point| point.1),
+        }
+    }
+
+    #[test]
+    fn audio_ctx_stays_metal_aligned() {
+        for tenth in 1..=400 {
+            let ctx = audio_ctx(f64::from(tenth) / 10.0);
+            assert!(ctx == 1500 || ctx % 32 == 0, "{ctx}");
+            assert!((64..=1500).contains(&ctx));
+        }
+    }
+
+    /// 回归：短 audio_ctx + GPU 曾触发 ggml-metal 的 GGML_ASSERT(nb01 % 8 == 0) 并中止进程。
+    /// 用法：PROMPTER_MODEL=…/ggml-base-q5_1.bin PROMPTER_GPU=1 cargo test --bin podbay -- --ignored recognises_short_window
+    #[test]
+    #[ignore = "needs PROMPTER_MODEL"]
+    fn recognises_short_window() {
+        let model = std::env::var("PROMPTER_MODEL").expect("PROMPTER_MODEL");
+        let gpu = std::env::var("PROMPTER_GPU").is_ok_and(|value| value == "1");
+        let context = WhisperContext::new_with_params(&model, {
+            let mut params = WhisperContextParameters::default();
+            params.use_gpu(gpu);
+            params
+        })
+        .unwrap();
+        let context = std::sync::Arc::new(context);
+        let rate = f64::from(TAP_RATE);
+        // 跟读窗口长度会在 0.5–12 秒间变化；两个线程同时识别模拟跟读线程被重复启动
+        let workers: Vec<_> = (0..2)
+            .map(|worker| {
+                let context = context.clone();
+                std::thread::spawn(move || {
+                    for step in 1..=24 {
+                        let seconds = 0.5 * f64::from(step) + f64::from(worker) * 0.25;
+                        let audio: Vec<f32> = (0..(seconds * rate) as usize).map(|i| ((i as f32) * 0.05).sin() * 0.1).collect();
+                        let _ = recognise(&context, &audio, "zh", "大家好").unwrap();
+                    }
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().unwrap();
         }
     }
 

@@ -7,7 +7,7 @@ src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨�
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
 src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、定时头同步防丢档、macOS 防休眠、音效垫事件记录与 4 秒试音分析回放
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
-src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件
+src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
 src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: Whisper GGML 模型目录探测、自动优先级解析与断点安全下载器
