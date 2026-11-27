@@ -14,7 +14,7 @@ src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes
 src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/settings.rs: 本地加密权限 settings.json 持久化
-src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包络懒刷新协调器
+src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属
 src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
 src/asr/mod.rs: ASR 引擎模块入口（align、doubao、qwen、whisper）
