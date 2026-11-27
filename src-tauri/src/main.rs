@@ -10,6 +10,8 @@ mod pipeline_tests;
 mod player;
 mod recorder;
 mod settings;
+mod show;
+mod show_commands;
 mod state;
 mod store;
 mod tasks;
@@ -36,6 +38,10 @@ fn main() {
             commands::update_project,
             commands::delete_project,
             commands::project_dir,
+            show_commands::list_shows,
+            show_commands::save_show,
+            show_commands::create_show,
+            show_commands::set_current_show,
             commands::asset_peaks,
             commands::import_audio,
             commands::list_input_devices,

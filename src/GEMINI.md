@@ -2,6 +2,7 @@
 > L2 | Parent: /GEMINI.md
 
 设计依据：/DESIGN.md。一个窗口三个台：录制台 → 剪辑台 → 发布台。朱红（--rec）只代表「正在录」。
+界面词：「节目」= 一期（代码 Project），「播客」= 一档节目（代码 Show）。
 
 Member list
 App.tsx: 顶层状态容器，切换节目库与工作台；设置页作为覆盖层叠在上方，不卸载工作台；注册「设置」命令
@@ -10,20 +11,20 @@ fonts.ts: 本地打包字体的唯一来源（文楷、思源宋体/黑体、Jet
 styles.css: 样式入口，按 tokens / modals / home / workbench / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
 styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" 切碳黑（也可加在任意容器上局部强制深色）；data-accent 切强调色（墨色默认）；--rec 朱红只给录音与爆音
 styles/modals.css: 弹窗骨架、预设行、右下角吐司（任务进度与 notify 结果）与快捷键速查
-styles/home.css: 节目名输入框与节目库：200px 筛选侧栏、新建四卡、继续卡片、节目列表行
+styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、节目列表行
 styles/workbench.css: 工作台标题栏（居中三台切换、状态文字、唯一主动作）与发布台三栏版式
 styles/workspace.css: 剪辑台：文稿 680px 版心、唯一空状态卡片、选区浮条、检查器与图标轨
 styles/edit-panels.css: 审阅队列卡片（琥珀虚下划线标出待剪字）、左侧目录与全片概览条
 styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平表，以及录制台骨架与录音态大号计时器
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
-styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件
+styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义与异步调用封装
+lib/api.ts: 全量 Tauri IPC 类型定义与异步调用封装；Show / ShowLibrary / CoverStyle 与 src-tauri/src/show.rs 一一对应，Project 与摘要带 showId
 lib/stores.ts: 轻量 Store 原语与后端 playback / task 事件桥
 lib/notify.ts: 全局唯一的操作结果与错误吐司通道，取代底部 banner
 lib/commands.ts: 命令表与 useCommand 注册；构建 macOS 原生菜单（设置、新建、导入、双声道导入、三台、时间线、目录、检查器、外观、快捷键）
 lib/theme.ts: 外观状态（模式浅色/深色/跟随系统 × 强调色），同步 DOM、原生标题栏与 Canvas 取色 cssVar
-lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目，用于截图核对；不进生产包
+lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目与两档播客，用于截图核对；不进生产包
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
 lib/timeline.ts: 剪辑前后时间轴双向映射、词级删除/恢复与范围剪辑纯函数
@@ -35,7 +36,7 @@ lib/format.ts: 时间码、口语化日期 friendlyDate、dB 换算与人声轨�
 lib/format.test.ts: friendlyDate 单测（今天/昨天/午夜/跨年）
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
-components/Home.tsx: 节目库：筛选侧栏、新建四卡、继续上次、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
+components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（目录 + 文稿 + 检查器）、发布台与概览条；推导标题栏状态并注册菜单命令
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作）
@@ -57,7 +58,7 @@ components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑与可�
 components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片、J/K/Enter/X/Space/O 键盘流、进入即试听剪后效果、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
-components/PosterStudio.tsx: 封面与金句海报工坊（本地字体 + 高清 PNG 导出），装在发布台
+components/PosterStudio.tsx: 封面与金句海报工坊（本地字体 + 高清 PNG 导出），装在发布台；导出 THEMES，主题 id 即播客的封面风格
 components/LiveWaveformStage.tsx: 实时多轨滚动波形画布，按画布所在局部主题取色
 components/OutlineStage.tsx: 访谈提纲卡片舞台，切换话题自动打章节标记
 components/OutlineStage.test.ts: 访谈提纲 Markdown 解析单测
@@ -67,8 +68,9 @@ components/StudioMeter.tsx: 广电级黄金区电平表与 4 秒试音体检回�
 components/StudioSourcesPane.tsx: 录制台音源侧栏：设备、单轨静音增益、补录与对齐选项
 components/SoundboardBar.tsx: 录制台 6 键音效垫，快捷键 1–6
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
-components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链
-components/SettingsControls.tsx: 设置页控件原语（Block、TextField、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）
+components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
+components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）
+components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、主播、封面风格、口播模板、术语表，声音标识四件占位；自持 Show，不进 Settings
 components/SettingsAppearance.tsx: 外观分区：浅色/深色/跟随系统主题卡与强调色
 components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用自哪个软件，可重新查找）、下载、豆包密钥、识别偏好；导出 asrReady
 components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady

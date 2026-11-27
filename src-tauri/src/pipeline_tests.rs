@@ -79,7 +79,7 @@ fn conversation_from_import_to_export() {
     };
     let ffmpeg_path = ffmpeg::find_ffmpeg().expect("ffmpeg");
     let root = std::env::temp_dir().join(format!("podcast-e2e-{}", store::new_id()));
-    let (mut project, dir) = store::create(&root, "端到端").unwrap();
+    let (mut project, dir) = store::create(&root, "端到端", crate::show::DEFAULT_SHOW_ID).unwrap();
     let assets = store::assets_dir(&dir);
     let cancel = AtomicBool::new(false);
 

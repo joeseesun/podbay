@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 state::AppState、store、show、media、recorder、asr、ai、llm、models、tasks 与 podcast_core
+ * [OUTPUT]: 导出前端 IPC 命令（项目管理、导入、录音、试音、音效垫、播放、转写、AI、美化、导出、模型）
+ * [POS]: 前端与宿主的主 IPC 边界。节目（Show）命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -21,6 +27,7 @@ use crate::models::{self, ModelInfo};
 use crate::player::PlaybackStatus;
 use crate::recorder::{self, InputDevice, RecoveryInfo, SoundcheckReport, SourceSpec};
 use crate::settings::{self, LlmSettings, Settings};
+use crate::show;
 use crate::state::{AppState, ProjectView};
 use crate::store::{self, ProjectSummary};
 use crate::tasks::{self, TaskCtx};
@@ -76,6 +83,10 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> CmdResul
 pub fn list_projects(state: State<'_, AppState>) -> CmdResult<Vec<ProjectSummary>> {
     let root = state.root();
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    // 旧节目没有所属节目：列表前先归入默认节目。迁移失败不挡列表
+    if let Err(error) = show::migrate(&root) {
+        eprintln!("节目迁移失败: {error:#}");
+    }
     Ok(store::list(&root))
 }
 
@@ -83,12 +94,16 @@ pub fn list_projects(state: State<'_, AppState>) -> CmdResult<Vec<ProjectSummary
 pub fn create_project(state: State<'_, AppState>, name: String) -> CmdResult<ProjectView> {
     let root = state.root();
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-    let (project, _) = store::create(&root, &name).or_fail()?;
+    let current = show::library(&root).or_fail()?.current_id;
+    let (project, _) = store::create(&root, &name, &current).or_fail()?;
     state.open(&project.id).or_fail()
 }
 
 #[tauri::command(async)]
 pub fn open_project(state: State<'_, AppState>, id: String) -> CmdResult<ProjectView> {
+    // 深链或崩溃恢复可能绕过列表直接打开，这里再迁一次，保证旧节目打开即归入默认节目
+    let dir = state.project_dir(&id).or_fail()?;
+    show::adopt(&state.root(), &dir).or_fail()?;
     state.open(&id).or_fail()
 }
 

@@ -192,6 +192,8 @@ pub struct Project {
     pub script: String,
     /// User-placed chapters, highlight bookmarks and edit TODOs.
     pub markers: Vec<Marker>,
+    /// 所属节目（Show）的 id。旧数据没有这个字段，读入为空串，由宿主迁移到默认节目。
+    pub show_id: String,
 }
 
 impl Default for Project {
@@ -209,6 +211,7 @@ impl Default for Project {
             show_notes: None,
             script: String::new(),
             markers: Vec::new(),
+            show_id: String::new(),
         }
     }
 }

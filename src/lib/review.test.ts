@@ -19,6 +19,7 @@ function project(words: Word[]): Project {
 		showNotes: null,
 		script: "",
 		markers: [],
+		showId: "",
 		tracks: [
 			{ id: "t1", name: "主持人", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a.wav", enhancedAsset: null, useEnhanced: false, offset: 0, duration: 20, words, language: "zh", clips: [], duck: false, duckDb: -12 },
 		],

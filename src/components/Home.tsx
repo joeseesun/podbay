@@ -1,18 +1,19 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、@tauri-apps/api/menu（右键菜单）、lib/{api,format,commands,notify}、SettingsAi/SettingsAsr 的就绪判定与 Icons
  * [OUTPUT]: 导出节目库组件 Home
- * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏只做筛选；主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表。
+ * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏上段切换当前播客（Show）、下段按阶段筛选；主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表。
+ *        列表只含当前播客的节目，新建的节目由后端归入当前播客。先取节目库再取列表：两条命令都会触发旧节目迁移，串行避免并发写同一文件。
  *        节目阶段由摘要推导（空白 / 已录制 / 已转写），环境问题只在异常时出现一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings } from "../lib/api";
+import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary } from "../lib/api";
 import { useCommand } from "../lib/commands";
 import { clock, friendlyDate, VOICE_COLORS } from "../lib/format";
 import { notify } from "../lib/notify";
-import { IconBookmark, IconFileText, IconFolder, IconSearch, IconSettings, IconUpload, IconWaveform } from "./Icons";
+import { IconBookmark, IconFileText, IconFolder, IconMic, IconPlus, IconSearch, IconSettings, IconUpload, IconWaveform } from "./Icons";
 import { llmReady } from "./SettingsAi";
 import { asrReady } from "./SettingsAsr";
 import type { SettingsLink } from "./SettingsView";
@@ -90,7 +91,8 @@ function Glyph({ id, bars = 28, live }: { id: string; bars?: number; live: boole
 }
 
 export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: Props) {
-	const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+	const [allProjects, setAllProjects] = useState<ProjectSummary[] | null>(null);
+	const [library, setLibrary] = useState<ShowLibrary | null>(null);
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [models, setModels] = useState<ModelInfo[]>([]);
 	const [filter, setFilter] = useState<FilterKey>("all");
@@ -99,13 +101,51 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 	const [busy, setBusy] = useState(false);
 	const fail = useCallback((failure: unknown) => notify(errorText(failure), { kind: "error" }), []);
 
-	const refresh = useCallback(() => {
-		api.listProjects().then(setProjects).catch(fail);
+	const refresh = useCallback(async () => {
+		try {
+			setLibrary(await api.listShows());
+			setAllProjects(await api.listProjects());
+		} catch (failure) {
+			fail(failure);
+		}
 	}, [fail]);
 
+	// settingsVersion 也覆盖播客改名，回到节目库时名字是新的
 	useEffect(() => {
-		refresh();
-	}, [refresh]);
+		void refresh();
+	}, [refresh, settingsVersion]);
+
+	/* ---------- 播客：切换与新建 ---------- */
+	const currentId = library?.currentId ?? null;
+	const projects = useMemo(
+		() => (allProjects && currentId ? allProjects.filter((item) => item.showId === currentId) : allProjects),
+		[allProjects, currentId],
+	);
+	const episodeCount = useMemo(() => {
+		const count = new Map<string, number>();
+		for (const item of allProjects ?? []) count.set(item.showId, (count.get(item.showId) ?? 0) + 1);
+		return count;
+	}, [allProjects]);
+
+	const switchShow = async (id: string) => {
+		if (id === currentId) return;
+		try {
+			setLibrary(await api.setCurrentShow(id));
+		} catch (failure) {
+			fail(failure);
+		}
+	};
+
+	/** 新建后直接进「播客」设置页取名 */
+	const createShow = async () => {
+		try {
+			await api.createShow("");
+			await refresh();
+			onSettings("show");
+		} catch (failure) {
+			fail(failure);
+		}
+	};
 
 	useEffect(() => {
 		api.getSettings().then(setSettings).catch(() => undefined);
@@ -158,7 +198,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		if (!confirmed) return;
 		try {
 			await api.deleteProject(project.id);
-			refresh();
+			void refresh();
 		} catch (failure) {
 			fail(failure);
 		}
@@ -244,7 +284,28 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					<img src="/icon.png" alt="" width={20} height={20} className="sidebar-logo" />
 					<span>泊声</span>
 				</div>
+				<nav className="sidebar-section" aria-label="播客">
+					<h2 className="sidebar-caption">播客</h2>
+					{library?.shows.map((show) => (
+						<button
+							key={show.id}
+							type="button"
+							className={`sidebar-nav-item ${show.id === currentId ? "active" : ""}`}
+							aria-current={show.id === currentId ? "true" : undefined}
+							onClick={() => void switchShow(show.id)}
+						>
+							<IconMic size={13} />
+							<span className="sidebar-label">{show.name}</span>
+							<span className="sidebar-count">{episodeCount.get(show.id) ?? 0}</span>
+						</button>
+					))}
+					<button type="button" className="sidebar-nav-item subtle" onClick={() => void createShow()}>
+						<IconPlus size={13} />
+						<span>新播客</span>
+					</button>
+				</nav>
 				<nav className="sidebar-section" aria-label="节目筛选">
+					<h2 className="sidebar-caption">节目</h2>
 					{FILTERS.map(([id, label]) => (
 						<button
 							key={id}
@@ -264,6 +325,10 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							<span className="status-dot warn" /> {issue.text}
 						</button>
 					)}
+					<button type="button" className="sidebar-nav-item" onClick={() => onSettings("show")}>
+						<IconMic size={14} />
+						<span>播客设置</span>
+					</button>
 					<button type="button" className="sidebar-nav-item" onClick={() => onSettings("appearance")}>
 						<IconSettings size={14} />
 						<span>设置</span>

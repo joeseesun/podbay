@@ -2,10 +2,11 @@
  * [INPUT]: 依赖 @tauri-apps/api/mocks 的 mockIPC 与 mockWindows；依赖 lib/api 的数据类型
  * [OUTPUT]: 导出 installDevMock，在纯浏览器开发环境模拟 Tauri 后端
  * [POS]: lib 的开发期替身。main.tsx 仅在 DEV 且无 Tauri 宿主时动态加载它，生产包不含此文件。
+ *        样例含两档播客（默认节目 + 第二档），用于核对节目库的播客切换与「播客」设置分区
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AppInfo, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Word } from "./api";
+import type { AppInfo, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, Word } from "./api";
 
 /* ============================== 样例数据 ============================== */
 
@@ -49,7 +50,26 @@ const projects: ProjectSummary[] = titles.map((name, index) => ({
 	duration: [3420, 2810, 1980, 4230, 1500, 0][index],
 	tracks: [2, 3, 1, 2, 1, 0][index],
 	transcribed: index < 4,
+	// 最后一期归第二档播客，其余在默认节目
+	showId: index === titles.length - 1 ? "weekend" : "default",
 }));
+
+const blankShow = (id: string, name: string, daysAgo: number): Show => ({
+	id,
+	name,
+	hosts: [],
+	coverStyle: "paper",
+	soundIdentity: { source: null, mood: null, seed: null, intro: null, bed: null, transition: null, outro: null },
+	scripts: { opening: "", closing: "" },
+	glossary: [],
+	createdAt: iso(daysAgo),
+	updatedAt: iso(daysAgo),
+});
+
+const showLibrary: ShowLibrary = {
+	shows: [{ ...blankShow("default", "乔木播客", 30), hosts: ["乔木"], scripts: { opening: "大家好，欢迎收听乔木播客。", closing: "" } }, blankShow("weekend", "周末闲聊", 10)],
+	currentId: "default",
+};
 
 const SCRIPT =
 	"大家好，欢迎收听乔木播客。嗯，今天我们聊一个很多人关心的话题，就是在 AI 时代，普通人怎么建立自己的个人品牌。那个，我先讲讲我自己的经历。三年前我开始写公众号，最开始只有几十个读者。后来我发现，持续输出比一次爆款更重要。";
@@ -86,6 +106,7 @@ function project(id: string): ProjectView {
 		showNotes: null,
 		script: "",
 		markers: [{ id: "m1", time: 4, label: "开场", kind: "chapter" }],
+		showId: summary.showId,
 	};
 	return { project: data, timeline: { sessionDuration: 60, removed: [], segments: [{ sessionStart: 0, sessionEnd: 60, outputStart: 0 }], voiceDuration: 60, outputDuration: 60 } };
 }
@@ -106,6 +127,22 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		return settings;
 	},
 	list_projects: () => projects,
+	list_shows: () => showLibrary,
+	save_show: (args) => {
+		const show = { ...(args.show as Show), updatedAt: new Date().toISOString() };
+		showLibrary.shows = showLibrary.shows.map((item) => (item.id === show.id ? show : item));
+		return show;
+	},
+	create_show: (args) => {
+		const show = blankShow(`s${showLibrary.shows.length}`, String(args.name || "新播客"), 0);
+		showLibrary.shows.push(show);
+		showLibrary.currentId = show.id;
+		return show;
+	},
+	set_current_show: (args) => {
+		showLibrary.currentId = String(args.id);
+		return showLibrary;
+	},
 	open_project: (args) => project(String(args.id)),
 	create_project: () => project("p0"),
 	update_project: (args) => project((args.project as Project).id).timeline,

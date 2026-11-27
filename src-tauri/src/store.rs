@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 podcast_core::model::Project；依赖 dirs 定位系统「音乐」目录
- * [OUTPUT]: 导出 default_root、create/load/save/list 与 assets_dir/cache_dir 等节目目录工具
+ * [OUTPUT]: 导出 default_root、create/load/save/list、write_atomic 与 assets_dir/cache_dir 等节目目录工具
  * [POS]: 节目在磁盘上的唯一读写层。state.rs 在用户未设目录时回落到 default_root
  *        default_root 负责改名迁移：旧根目录只改名，不复制，失败则继续用旧目录
+ *        write_atomic 是磁盘写入的唯一做法，show.rs 的 show.json 也走它
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::path::{Path, PathBuf};
@@ -55,7 +56,7 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
-pub fn create(root: &Path, name: &str) -> anyhow::Result<(Project, PathBuf)> {
+pub fn create(root: &Path, name: &str, show_id: &str) -> anyhow::Result<(Project, PathBuf)> {
     let id = format!(
         "{}-{}",
         chrono::Local::now().format("%Y%m%d-%H%M%S"),
@@ -73,6 +74,7 @@ pub fn create(root: &Path, name: &str) -> anyhow::Result<(Project, PathBuf)> {
         },
         created_at: now.clone(),
         updated_at: now,
+        show_id: show_id.to_string(),
         ..Project::default()
     };
     save(&dir, &project)?;
@@ -85,9 +87,15 @@ pub fn load(dir: &Path) -> anyhow::Result<Project> {
 }
 
 pub fn save(dir: &Path, project: &Project) -> anyhow::Result<()> {
-    let target = dir.join(PROJECT_FILE);
-    let temp = dir.join("project.json.tmp");
-    std::fs::write(&temp, serde_json::to_vec(project)?)?;
+    write_atomic(&dir.join(PROJECT_FILE), &serde_json::to_vec(project)?)
+}
+
+/// 先写同目录的 `.tmp`，再改名覆盖。改名在同一卷内是原子的：
+/// 进程中途被杀，磁盘上要么是旧文件，要么是新文件，不会是半截。
+pub fn write_atomic(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let mut temp = target.as_os_str().to_owned();
+    temp.push(".tmp");
+    std::fs::write(&temp, bytes)?;
     std::fs::rename(temp, target)?;
     Ok(())
 }
@@ -102,6 +110,7 @@ pub struct ProjectSummary {
     pub duration: f64,
     pub tracks: usize,
     pub transcribed: bool,
+    pub show_id: String,
 }
 
 pub fn list(root: &Path) -> Vec<ProjectSummary> {
@@ -118,6 +127,7 @@ pub fn list(root: &Path) -> Vec<ProjectSummary> {
                 tracks: project.tracks.len(),
                 transcribed: project.tracks.iter().any(|track| !track.words.is_empty()),
                 id: entry.file_name().to_string_lossy().into_owned(),
+                show_id: project.show_id,
                 name: project.name,
                 created_at: project.created_at,
                 updated_at: project.updated_at,

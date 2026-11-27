@@ -1,25 +1,27 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsAppearance / SettingsAsr / SettingsAi / SettingsGeneral；依赖 SettingsControls 的 Saved
+ * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsShow / SettingsAppearance / SettingsAsr / SettingsAi / SettingsGeneral；依赖 SettingsControls 的 Saved
  * [OUTPUT]: 导出 SettingsView 组件、SettingsSection 与 SettingsLink 类型
  * [POS]: 全屏设置页（参照 SubCast：左侧图标导航 + 右侧 720px 内容列）。作为覆盖层叠在首页或剪辑台之上，不卸载下层，播放与撤销历史得以保留。
- *        持有后端 Settings 的唯一副本，所有分区通过 save(patch) 即改即存
+ *        持有后端 Settings 的唯一副本，所有分区通过 save(patch) 即改即存；「播客」分区自持节目（Show），保存后经 onShowSaved 通知节目库
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
-import { IconChevronLeft, IconHardDrive, IconInfo, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
+import { IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
 import { llmReady, SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { asrReady, SettingsAsr } from "./SettingsAsr";
 import { Saved, type SectionProps } from "./SettingsControls";
 import { SettingsAbout, SettingsEdit, SettingsStorage } from "./SettingsGeneral";
+import { SettingsShow } from "./SettingsShow";
 
-export type SettingsSection = "appearance" | "asr" | "ai" | "edit" | "storage" | "about";
+export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "edit" | "storage" | "about";
 /** 旧版分区名仍可深链，落到新家 */
 export type SettingsLink = SettingsSection | "models" | "llm";
 
 const LEGACY: Record<SettingsLink, SettingsSection> = {
+	show: "show",
 	appearance: "appearance",
 	asr: "asr",
 	models: "asr",
@@ -31,6 +33,7 @@ const LEGACY: Record<SettingsLink, SettingsSection> = {
 };
 
 const NAV: Array<{ id: SettingsSection; label: string; icon: ComponentType<{ size?: number }> }> = [
+	{ id: "show", label: "播客", icon: IconMic },
 	{ id: "appearance", label: "外观", icon: IconPalette },
 	{ id: "asr", label: "转写", icon: IconWaveform },
 	{ id: "ai", label: "AI", icon: IconSparkles },
@@ -43,10 +46,12 @@ interface Props {
 	info: AppInfo | null;
 	initialSection?: SettingsLink;
 	onSaved?: (settings: Settings) => void;
+	/** 播客（Show）保存后触发，节目库据此刷新 */
+	onShowSaved?: () => void;
 	onClose: () => void;
 }
 
-export function SettingsView({ info, initialSection = "appearance", onSaved, onClose }: Props) {
+export function SettingsView({ info, initialSection = "appearance", onSaved, onShowSaved, onClose }: Props) {
 	const [section, setSection] = useState<SettingsSection>(LEGACY[initialSection]);
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const [models, setModels] = useState<ModelInfo[]>([]);
@@ -95,6 +100,18 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onC
 		return () => window.removeEventListener("keydown", keydown);
 	}, [onClose]);
 
+	/* ---------- 顶栏「已保存」闪现 1.6 秒 ---------- */
+	const flashSaved = useCallback(() => {
+		setSaved(true);
+		window.clearTimeout(savedTimer.current);
+		savedTimer.current = window.setTimeout(() => setSaved(false), 1600);
+	}, []);
+
+	const showSaved = useCallback(() => {
+		flashSaved();
+		onShowSaved?.();
+	}, [flashSaved, onShowSaved]);
+
 	/* ---------- 即改即存：基于 ref 合并，连续操作不会互相覆盖 ---------- */
 	const save = useCallback(
 		async (patch: Partial<Settings>) => {
@@ -108,14 +125,12 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onC
 				setSettings(result);
 				setError(null);
 				onSaved?.(result);
-				setSaved(true);
-				window.clearTimeout(savedTimer.current);
-				savedTimer.current = window.setTimeout(() => setSaved(false), 1600);
+				flashSaved();
 			} catch (failure) {
 				setError(errorText(failure));
 			}
 		},
-		[onSaved],
+		[onSaved, flashSaved],
 	);
 
 	const ready: Partial<Record<SettingsSection, boolean>> = settings
@@ -158,6 +173,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onC
 
 					<main className="settings-body" key={section}>
 						{error && <p className="s-callout error">{error}</p>}
+						{section === "show" && <SettingsShow onSaved={showSaved} onError={setError} />}
 						{section === "appearance" && <SettingsAppearance />}
 						{section === "about" && <SettingsAbout info={info} />}
 						{props ? (
@@ -168,7 +184,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onC
 								{section === "storage" && <SettingsStorage {...props} />}
 							</>
 						) : (
-							section !== "appearance" && section !== "about" && !error && <p className="muted">加载中…</p>
+							section !== "show" && section !== "appearance" && section !== "about" && !error && <p className="muted">加载中…</p>
 						)}
 					</main>
 				</div>
