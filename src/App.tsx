@@ -1,0 +1,87 @@
+/**
+ * [INPUT]: 依赖 Editor、Home、SettingsView、TaskToasts 及 lib/api
+ * [OUTPUT]: 导出应用根组件 App，负责节目切换、设置页深链与设置版本同步
+ * [POS]: 前端顶层状态容器，协调 Home 与 Editor 的切换及后台播放生命周期；设置页叠在上层，不卸载 Editor
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Editor } from "./components/Editor";
+import { Home } from "./components/Home";
+import { type SettingsLink, SettingsView } from "./components/SettingsView";
+import type { Stage } from "./components/WorkbenchBar";
+import { TaskToasts } from "./components/TaskToasts";
+import { type AppInfo, api, errorText, type ProjectView } from "./lib/api";
+import { useCommand } from "./lib/commands";
+import { notify } from "./lib/notify";
+
+export default function App() {
+	const [view, setView] = useState<ProjectView | null>(null);
+	const [initialStage, setInitialStage] = useState<Stage | undefined>(undefined);
+	const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
+	const [settingsVersion, setSettingsVersion] = useState(0);
+	const [info, setInfo] = useState<AppInfo | null>(null);
+
+	useEffect(() => {
+		api.appInfo().then(setInfo).catch((failure) => notify(errorText(failure), { kind: "error" }));
+	}, []);
+
+	const open = useCallback(async (id: string) => {
+		try {
+			setInitialStage(undefined);
+			setView(await api.openProject(id));
+		} catch (failure) {
+			notify(errorText(failure), { kind: "error" });
+		}
+	}, []);
+
+	const openCreated = useCallback((created: ProjectView, stage?: Stage) => {
+		setInitialStage(stage);
+		setView(created);
+	}, []);
+
+	const handleBack = useCallback(() => {
+		if (view) {
+			void api.pause().catch(() => undefined);
+			void api.closeProject(view.project.id).catch(() => undefined);
+		}
+		setInitialStage(undefined);
+		setView(null);
+	}, [view]);
+
+	const openSettings = useCallback((section: SettingsLink = "appearance") => {
+		setSettingsSection(section);
+	}, []);
+	useCommand("settings", () => openSettings("appearance"));
+
+	return (
+		<div className="app">
+			{view ? (
+				<Editor
+					key={view.project.id}
+					initial={view}
+					initialStage={initialStage}
+					settingsVersion={settingsVersion}
+					onBack={handleBack}
+					onSettings={openSettings}
+				/>
+			) : (
+				<Home
+					info={info}
+					settingsVersion={settingsVersion}
+					onOpen={open}
+					onCreated={openCreated}
+					onSettings={openSettings}
+				/>
+			)}
+			{settingsSection && (
+				<SettingsView
+					info={info}
+					initialSection={settingsSection}
+					onSaved={() => setSettingsVersion((v) => v + 1)}
+					onClose={() => setSettingsSection(null)}
+				/>
+			)}
+			<TaskToasts />
+		</div>
+	);
+}

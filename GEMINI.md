@@ -1,0 +1,20 @@
+# 乔木播客助手 - 全流程原生桌面播客制作工作台
+Tauri 2 + Rust (Edition 2024, cpal, whisper-rs, RNNoise) + React 19 + TypeScript 5.9 + Vite 7
+
+<directory>
+src/ - React 前端：节目库 + 三台工作台（录制/剪辑/发布）、浅色默认的可换主题设计系统、SubCast 风格设置页（3 个子目录：components, lib, styles）
+src-tauri/ - Tauri 桌面宿主、IPC 命令、实时录音/播放引擎、ASR 与 LLM 调度层（1 个子目录：src）
+crates/podcast-core/ - 纯 Rust 音频核心库：非破坏性时间线、混音、闪避、变速不变调、去口水词、降噪与字幕导出
+crates/rnnoise/ - 嵌入式 RNNoise C/Rust 绑定，为人声降噪提供零外部依赖能力
+</directory>
+
+<config>
+package.json - 前端依赖与 build/typecheck/test 脚本
+Cargo.toml - Rust Workspace 成员、发布优化配置与 Clippy 严格规则
+src-tauri/tauri.conf.json - 窗口布局、macOS 原生标题栏、浅色窗口底色与打包配置
+src-tauri/capabilities/default.json - 主窗口权限（含原生标题栏跟随主题的 set-theme）
+.claude/launch.json - 浏览器预览用的 Vite 开发服务器（配合 lib/devMock 无后端渲染）
+DESIGN.md - 界面设计方案：一个窗口三个台（录制台/剪辑台/发布台）的信息架构、版式、设计系统修订与分工验收
+</config>
+
+[PROTOCOL]: Update this header on change, then check GEMINI.md

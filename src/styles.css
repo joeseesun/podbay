@@ -1,0 +1,9 @@
+/* [POS]: 全局样式入口，按令牌、弹窗、首页、工作台外壳、工作区、时间线、录音室与设置页八层模块化组合 */
+@import "./styles/tokens.css";
+@import "./styles/modals.css";
+@import "./styles/home.css";
+@import "./styles/workbench.css";
+@import "./styles/workspace.css";
+@import "./styles/timeline.css";
+@import "./styles/studio.css";
+@import "./styles/settings.css";

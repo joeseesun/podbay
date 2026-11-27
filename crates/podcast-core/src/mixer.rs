@@ -1,0 +1,423 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::model::{Project, TrackKind, db_to_gain};
+use crate::timeline::Timeline;
+use crate::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
+
+/// Each edit point crossfades over 10 ms so a cut never clicks.
+const XFADE_FRAMES: i64 = 480;
+const DUCK_BLOCK: usize = 480;
+const DUCK_ON_DB: f32 = -45.0;
+const DUCK_HOLD: usize = SAMPLE_RATE as usize * 3 / 10;
+const DUCK_ATTACK_SECONDS: f32 = 0.08;
+const DUCK_RELEASE_SECONDS: f32 = 0.6;
+
+pub fn frames(seconds: f64) -> i64 {
+    (seconds * f64::from(SAMPLE_RATE)).round() as i64
+}
+
+fn balance(pan: f32) -> (f32, f32) {
+    let pan = if pan.is_finite() {
+        pan.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0))
+}
+
+struct VoiceLane {
+    asset: Arc<AudioAsset>,
+    offset: i64,
+    left: f32,
+    right: f32,
+}
+
+struct SegmentFrames {
+    out_start: i64,
+    len: i64,
+    src_start: i64,
+    ramp_in: bool,
+    ramp_out: bool,
+}
+
+struct ClipLane {
+    asset: Arc<AudioAsset>,
+    out_start: i64,
+    src_in: i64,
+    len: i64,
+    gain: f32,
+    fade_in: i64,
+    fade_out: i64,
+}
+
+struct MusicLane {
+    clips: Vec<ClipLane>,
+    left: f32,
+    right: f32,
+    ducked: Option<f32>,
+}
+
+/// Renders the edited episode: voice tracks follow the edit list together,
+/// music clips sit on the edited timeline and duck under the voices.
+pub struct Mixer {
+    voices: Vec<VoiceLane>,
+    music: Vec<MusicLane>,
+    segments: Vec<SegmentFrames>,
+    total_frames: i64,
+}
+
+#[derive(Default)]
+pub struct MixState {
+    duck: f32,
+    hold: usize,
+    voice: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+    window: Vec<f32>,
+    curve: Vec<f32>,
+}
+
+impl MixState {
+    pub fn reset(&mut self) {
+        self.duck = 0.0;
+        self.hold = 0;
+    }
+}
+
+impl Mixer {
+    pub fn build(
+        project: &Project,
+        timeline: &Timeline,
+        lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
+    ) -> Self {
+        let any_solo = project.tracks.iter().any(|track| track.solo);
+        let master = db_to_gain(project.master_gain_db);
+        let audible = |muted: bool, solo: bool| !muted && (!any_solo || solo);
+        let mut voices = Vec::new();
+        let mut music = Vec::new();
+        for track in &project.tracks {
+            if !audible(track.muted, track.solo) {
+                continue;
+            }
+            let gain = db_to_gain(track.gain_db) * master;
+            let (left, right) = balance(track.pan);
+            match track.kind {
+                TrackKind::Voice => {
+                    let Some(asset) = track.active_asset().and_then(lookup) else {
+                        continue;
+                    };
+                    voices.push(VoiceLane {
+                        asset,
+                        offset: frames(track.offset),
+                        left: left * gain,
+                        right: right * gain,
+                    });
+                }
+                TrackKind::Music => {
+                    let clips = track
+                        .clips
+                        .iter()
+                        .filter_map(|clip| {
+                            let asset = lookup(&clip.asset)?;
+                            Some(ClipLane {
+                                asset,
+                                out_start: frames(clip.start),
+                                src_in: frames(clip.source_in),
+                                len: frames(clip.length()),
+                                gain: db_to_gain(clip.gain_db),
+                                fade_in: frames(clip.fade_in.max(0.0)),
+                                fade_out: frames(clip.fade_out.max(0.0)),
+                            })
+                        })
+                        .collect();
+                    music.push(MusicLane {
+                        clips,
+                        left: left * gain,
+                        right: right * gain,
+                        ducked: track.duck.then(|| db_to_gain(track.duck_db.min(0.0))),
+                    });
+                }
+            }
+        }
+        let session_end = timeline.session_duration - 1e-6;
+        let segments = timeline
+            .segments
+            .iter()
+            .map(|segment| {
+                let out_start = frames(segment.output_start);
+                SegmentFrames {
+                    out_start,
+                    len: frames(segment.output_end()) - out_start,
+                    src_start: frames(segment.session_start),
+                    ramp_in: segment.session_start > 1e-6,
+                    ramp_out: segment.session_end < session_end,
+                }
+            })
+            .collect();
+        Self {
+            voices,
+            music,
+            segments,
+            total_frames: frames(timeline.output_duration),
+        }
+    }
+
+    pub fn total_frames(&self) -> i64 {
+        self.total_frames
+    }
+
+    /// Fills `out` (interleaved stereo) with the mix starting at output frame
+    /// `start`. `state` carries the ducking envelope between consecutive calls.
+    pub fn render(&self, start: i64, out: &mut [f32], state: &mut MixState) {
+        let count = out.len() / 2;
+        out.fill(0.0);
+        state.voice.clear();
+        state.voice.resize(count, 0.0);
+        if state.left.len() < count {
+            state.left.resize(count, 0.0);
+            state.right.resize(count, 0.0);
+            state.window.resize(count, 0.0);
+        }
+        let end = start + count as i64;
+        let half = XFADE_FRAMES / 2;
+
+        if !self.voices.is_empty() {
+            let first = self
+                .segments
+                .partition_point(|segment| segment.out_start + segment.len + half <= start);
+            for segment in &self.segments[first..] {
+                if segment.out_start - half >= end {
+                    break;
+                }
+                let lead = if segment.ramp_in { half } else { 0 };
+                let tail = if segment.ramp_out { half } else { 0 };
+                let from = start.max(segment.out_start - lead);
+                let to = end.min(segment.out_start + segment.len + tail);
+                if to <= from {
+                    continue;
+                }
+                let n = (to - from) as usize;
+                let offset = (from - start) as usize;
+                let segment_end = segment.out_start + segment.len;
+                for (index, weight) in state.window[..n].iter_mut().enumerate() {
+                    let time = from + index as i64;
+                    let mut value = 1.0f32;
+                    if segment.ramp_in && time < segment.out_start + half {
+                        let x = (time - (segment.out_start - half)) as f32 / XFADE_FRAMES as f32;
+                        value *= 0.5 - 0.5 * (std::f32::consts::PI * x.clamp(0.0, 1.0)).cos();
+                    }
+                    if segment.ramp_out && time >= segment_end - half {
+                        let x = (time - (segment_end - half)) as f32 / XFADE_FRAMES as f32;
+                        value *= 0.5 + 0.5 * (std::f32::consts::PI * x.clamp(0.0, 1.0)).cos();
+                    }
+                    *weight = value;
+                }
+                let source = segment.src_start + (from - segment.out_start);
+                for lane in &self.voices {
+                    lane.asset
+                        .read_mono(source - lane.offset, &mut state.left[..n]);
+                    for index in 0..n {
+                        let sample = state.left[index] * state.window[index];
+                        let at = offset + index;
+                        out[at * 2] += sample * lane.left;
+                        out[at * 2 + 1] += sample * lane.right;
+                        state.voice[at] += sample * (lane.left + lane.right) * 0.5;
+                    }
+                }
+            }
+        }
+
+        if self.music.is_empty() {
+            return;
+        }
+        self.duck_curve(count, state);
+        for lane in &self.music {
+            for clip in &lane.clips {
+                let from = start.max(clip.out_start);
+                let to = end.min(clip.out_start + clip.len);
+                if to <= from {
+                    continue;
+                }
+                let n = (to - from) as usize;
+                let offset = (from - start) as usize;
+                let (left, right) = (&mut state.left, &mut state.right);
+                clip.asset.read_stereo(
+                    clip.src_in + (from - clip.out_start),
+                    &mut left[..n],
+                    &mut right[..n],
+                );
+                for index in 0..n {
+                    let position = from + index as i64 - clip.out_start;
+                    let mut gain = clip.gain;
+                    if clip.fade_in > 0 && position < clip.fade_in {
+                        gain *= position as f32 / clip.fade_in as f32;
+                    }
+                    let remaining = clip.len - position;
+                    if clip.fade_out > 0 && remaining < clip.fade_out {
+                        gain *= remaining as f32 / clip.fade_out as f32;
+                    }
+                    let at = offset + index;
+                    if let Some(ducked) = lane.ducked {
+                        gain *= 1.0 - state.curve[at] * (1.0 - ducked);
+                    }
+                    out[at * 2] += left[index] * gain * lane.left;
+                    out[at * 2 + 1] += right[index] * gain * lane.right;
+                }
+            }
+        }
+    }
+
+    fn duck_curve(&self, count: usize, state: &mut MixState) {
+        state.curve.clear();
+        state.curve.reserve(count);
+        let attack = (-1.0 / (DUCK_ATTACK_SECONDS * SAMPLE_RATE as f32)).exp();
+        let release = (-1.0 / (DUCK_RELEASE_SECONDS * SAMPLE_RATE as f32)).exp();
+        let threshold = 10f32.powf(DUCK_ON_DB / 10.0);
+        let mut block_start = 0;
+        while block_start < count {
+            let block_end = (block_start + DUCK_BLOCK).min(count);
+            let block = &state.voice[block_start..block_end];
+            let power =
+                block.iter().map(|sample| sample * sample).sum::<f32>() / block.len() as f32;
+            if power > threshold {
+                state.hold = DUCK_HOLD;
+            } else {
+                state.hold = state.hold.saturating_sub(block.len());
+            }
+            let target = if state.hold > 0 { 1.0 } else { 0.0 };
+            for _ in block_start..block_end {
+                let coefficient = if target > state.duck { attack } else { release };
+                state.duck = target + (state.duck - target) * coefficient;
+                state.curve.push(state.duck);
+            }
+            block_start = block_end;
+        }
+    }
+}
+
+/// Renders the whole mix to a float WAV, mono or stereo.
+pub fn render_to_wav(
+    mixer: &Mixer,
+    path: &std::path::Path,
+    channels: u16,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> anyhow::Result<()> {
+    const BLOCK: usize = 48_000;
+    let mut writer = WavWriter::create(path, channels, SAMPLE_RATE)?;
+    let mut state = MixState::default();
+    let mut buffer = vec![0.0f32; BLOCK * 2];
+    let mut mono = Vec::with_capacity(BLOCK);
+    let total = mixer.total_frames().max(0);
+    let mut at = 0i64;
+    while at < total {
+        if cancel.load(Ordering::Relaxed) {
+            anyhow::bail!("已取消");
+        }
+        let n = ((total - at) as usize).min(BLOCK);
+        mixer.render(at, &mut buffer[..n * 2], &mut state);
+        if channels == 1 {
+            mono.clear();
+            mono.extend(
+                buffer[..n * 2]
+                    .chunks(2)
+                    .map(|pair| (pair[0] + pair[1]) * 0.5),
+            );
+            writer.write(&mono)?;
+        } else {
+            writer.write(&buffer[..n * 2])?;
+        }
+        at += n as i64;
+        progress(at as f32 / total.max(1) as f32);
+    }
+    writer.finish()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Clip, Span, Track};
+    use crate::timeline;
+    use crate::wav::write_wav;
+
+    #[test]
+    fn cut_is_removed_and_crossfaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v.wav");
+        let samples = vec![0.5f32; 48_000 * 3];
+        write_wav(&path, &samples, 1, SAMPLE_RATE).unwrap();
+        let asset = Arc::new(AudioAsset::open(&path).unwrap());
+        let project = Project {
+            tracks: vec![Track {
+                id: "v".into(),
+                asset: Some("v.wav".into()),
+                duration: 3.0,
+                ..Track::default()
+            }],
+            manual_cuts: vec![Span::new(1.0, 2.0)],
+            ..Project::default()
+        };
+        let timeline = timeline::compute(&project, None);
+        let mixer = Mixer::build(&project, &timeline, &|_| Some(asset.clone()));
+        assert_eq!(mixer.total_frames(), 96_000);
+        let mut state = MixState::default();
+        let mut out = vec![0.0; 96_000 * 2];
+        mixer.render(0, &mut out, &mut state);
+        for (frame, pair) in out.chunks(2).enumerate() {
+            assert!((pair[0] - 0.5).abs() < 1e-4, "frame {frame}: {}", pair[0]);
+        }
+    }
+
+    #[test]
+    fn music_ducks_under_voice() {
+        let dir = tempfile::tempdir().unwrap();
+        let voice_path = dir.path().join("v.wav");
+        let music_path = dir.path().join("m.wav");
+        let mut voice = vec![0.0f32; 48_000 * 2];
+        for (index, sample) in voice.iter_mut().enumerate().skip(48_000) {
+            *sample = ((index as f32) * 0.05).sin() * 0.3;
+        }
+        write_wav(&voice_path, &voice, 1, SAMPLE_RATE).unwrap();
+        write_wav(&music_path, &vec![0.2f32; 48_000 * 4], 2, SAMPLE_RATE).unwrap();
+        let voice_asset = Arc::new(AudioAsset::open(&voice_path).unwrap());
+        let music_asset = Arc::new(AudioAsset::open(&music_path).unwrap());
+        let project = Project {
+            tracks: vec![
+                Track {
+                    id: "v".into(),
+                    asset: Some("v".into()),
+                    duration: 2.0,
+                    ..Track::default()
+                },
+                Track {
+                    id: "m".into(),
+                    kind: TrackKind::Music,
+                    clips: vec![Clip {
+                        asset: "m".into(),
+                        source_out: 2.0,
+                        fade_in: 0.0,
+                        fade_out: 0.0,
+                        ..Clip::default()
+                    }],
+                    ..Track::default()
+                },
+            ],
+            ..Project::default()
+        };
+        let timeline = timeline::compute(&project, None);
+        let mixer = Mixer::build(&project, &timeline, &|name| {
+            Some(if name == "v" {
+                voice_asset.clone()
+            } else {
+                music_asset.clone()
+            })
+        });
+        let mut state = MixState::default();
+        let mut out = vec![0.0; 96_000 * 2];
+        mixer.render(0, &mut out, &mut state);
+        assert!((out[2 * 40_000] - 0.2).abs() < 1e-3);
+        assert!(state.duck > 0.9);
+    }
+}

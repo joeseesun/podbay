@@ -1,0 +1,451 @@
+/* [POS]: 专业播客录音室精密硬件风样式：广电级黄金区电平表、试音体检卡、实时多轨波形舞台、访谈提纲卡片与硬件风音效垫 */
+
+.studio-meter-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.studio-meter {
+	position: relative;
+	height: 16px;
+	border-radius: 4px;
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+	overflow: hidden;
+}
+
+.meter-sweet {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	background: var(--ok-soft);
+	border-left: 1px dashed rgba(52, 199, 123, 0.45);
+	border-right: 1px dashed rgba(52, 199, 123, 0.45);
+	pointer-events: none;
+}
+
+.meter-hold {
+	position: absolute;
+	top: 1px;
+	bottom: 1px;
+	width: 1.5px;
+	background: var(--text-strong);
+	pointer-events: none;
+}
+
+.meter-scale {
+	display: flex;
+	justify-content: space-between;
+	font-family: var(--font-mono);
+	font-size: 9.5px;
+	color: var(--faint);
+}
+
+.meter-scale .sweet-label {
+	color: var(--ok);
+}
+
+.meter-alerts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.clip-badge {
+	padding: 2px 7px;
+	border-radius: 4px;
+	background: var(--accent-soft);
+	border: 1px solid var(--accent-border);
+	color: var(--accent);
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.silent-badge {
+	padding: 2px 7px;
+	border-radius: 4px;
+	background: var(--amber-soft);
+	border: 1px solid rgba(229, 160, 56, 0.35);
+	color: var(--amber);
+	font-size: 11px;
+}
+
+.device-hint {
+	padding: 5px 8px;
+	border-radius: 5px;
+	font-size: 11.5px;
+	line-height: 1.45;
+}
+
+.device-hint.warn {
+	background: var(--amber-soft);
+	border: 1px solid rgba(229, 160, 56, 0.3);
+	color: var(--amber);
+}
+
+.device-hint.ok {
+	background: var(--ok-soft);
+	border: 1px solid rgba(52, 199, 123, 0.28);
+	color: var(--ok);
+}
+
+.soundcheck-card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+}
+
+.sc-report {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--line);
+	background: var(--bg-deep);
+}
+
+.sc-report.ok {
+	border-color: rgba(52, 199, 123, 0.32);
+}
+
+.sc-report.warn {
+	border-color: rgba(229, 160, 56, 0.35);
+}
+
+.sc-report.err {
+	border-color: var(--accent-border);
+}
+
+.remote-guide {
+	padding: 10px 12px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line-2);
+	background: var(--panel-2);
+	line-height: 1.55;
+}
+
+.remote-guide ol {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	color: var(--muted);
+}
+
+/* Live Waveform Stage */
+.live-wave-stage {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--bg);
+}
+
+.live-wave-banner {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 40px;
+	flex: none;
+	padding: 0 16px;
+	border-bottom: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.live-wave-canvas {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	display: block;
+}
+
+.live-markers-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding: 7px 16px;
+	border-top: 1px solid var(--line);
+	background: var(--panel);
+}
+
+/* Outline Cards Stage */
+.outline-stage {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	background: var(--bg);
+}
+
+.outline-rail {
+	width: 232px;
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.outline-rail-head {
+	padding: 12px 14px;
+	border-bottom: 1px solid var(--line);
+}
+
+.outline-list {
+	flex: 1;
+	overflow: auto;
+	list-style: none;
+	margin: 0;
+	padding: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.outline-item {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 9px;
+	border-radius: var(--radius-sm);
+	text-align: left;
+	white-space: normal;
+	color: var(--muted);
+}
+
+.outline-item:hover {
+	background: var(--panel-2);
+	color: var(--text);
+}
+
+.outline-item.active {
+	background: var(--raise);
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+.outline-item.done .outline-num {
+	background: var(--ok);
+	color: #091a10;
+}
+
+.outline-num {
+	width: 19px;
+	height: 19px;
+	flex: none;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10.5px;
+	font-family: var(--font-mono);
+	background: var(--raise);
+	color: var(--muted);
+}
+
+.outline-title {
+	flex: 1;
+	font-size: 12.5px;
+	line-height: 1.4;
+}
+
+.outline-main {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+	padding: 36px 48px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 18px;
+}
+
+.outline-card {
+	width: min(720px, 100%);
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 32px 36px;
+	border-radius: 14px;
+	border: 1px solid var(--line-2);
+	background: var(--panel);
+	box-shadow: var(--shadow-md);
+}
+
+.outline-card-title {
+	font-size: 26px;
+	line-height: 1.35;
+	color: var(--text-strong);
+}
+
+.outline-points {
+	margin: 0;
+	padding-left: 20px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	font-size: 17px;
+	line-height: 1.75;
+	color: var(--text);
+}
+
+.outline-card-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+.outline-next-preview {
+	width: min(720px, 100%);
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 11px 16px;
+	border-radius: var(--radius);
+	border: 1px dashed var(--line-2);
+	background: var(--panel);
+	color: var(--muted);
+}
+
+.prompter-eta {
+	position: absolute;
+	right: 18px;
+	bottom: 14px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: var(--panel);
+	border: 1px solid var(--line);
+	color: var(--muted);
+	pointer-events: none;
+}
+
+/* Tactile Hardware-Style Soundboard Bar (Dieter Rams / Teenage Engineering) */
+.soundboard-bar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 7px 16px;
+	border-top: 1px solid var(--line);
+	background: var(--bg-deep);
+	flex: none;
+	overflow-x: auto;
+}
+
+.sb-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 600;
+	color: var(--muted);
+	flex: none;
+}
+
+.sb-pads {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: nowrap;
+}
+
+.sb-pad-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.sb-pad {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 5px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	color: var(--text);
+	font-size: 12px;
+	font-weight: 500;
+	box-shadow: var(--shadow-sm);
+}
+
+.sb-pad:hover {
+	background: var(--raise);
+	border-color: var(--line-2);
+	color: var(--text-strong);
+}
+
+.sb-pad.active {
+	background: var(--accent-soft);
+	border-color: var(--accent);
+	color: var(--accent);
+	transform: scale(0.97);
+}
+
+.sb-pad.active kbd {
+	border-color: var(--accent-border);
+	color: var(--accent);
+}
+
+.sb-custom-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--accent);
+}
+
+.sb-edit-btn {
+	padding: 4px;
+	border-radius: 5px;
+	color: var(--muted);
+	opacity: 0;
+	transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.sb-pad-wrap:hover .sb-edit-btn,
+.sb-pad-wrap:focus-within .sb-edit-btn {
+	opacity: 0.85;
+}
+
+.sb-edit-btn:hover {
+	opacity: 1;
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+.sb-hint {
+	margin-left: auto;
+	flex: none;
+}
+
+/* Retake Auto-Cleaner Callout */
+.retake-group {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+}
+
+/* Poster Studio Preview */
+.poster-preview-wrap {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 12px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--bg-deep);
+}
+
+.poster-canvas {
+	max-width: 100%;
+	max-height: 290px;
+	width: auto;
+	height: auto;
+	border-radius: 6px;
+	box-shadow: var(--shadow-md);
+}

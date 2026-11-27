@@ -1,0 +1,825 @@
+/* [POS]: 设计系统令牌与基础原语。浅色「宣纸」为默认；data-theme="dark" 切到「碳黑」；data-accent 切换强调色（默认墨色）；--rec 朱红只用于录音与爆音 */
+
+/* ============================== 浅色 · 宣纸（默认） ============================== */
+:root {
+	/* 表面阶梯：画布 → 侧栏 → 卡片 → 浮层 */
+	--bg: #f7f6f3;
+	--bg-deep: #eeece7;
+	--panel: #f1f0ec;
+	--panel-2: #ffffff;
+	--panel-elev: #ffffff;
+	--raise: #ebe9e3;
+	--raise-hover: #e2dfd8;
+
+	/* 1px 发丝线 */
+	--line: rgba(28, 26, 22, 0.08);
+	--line-2: rgba(28, 26, 22, 0.13);
+	--line-strong: rgba(28, 26, 22, 0.22);
+
+	/* 三级墨色 */
+	--text-strong: #1b1a18;
+	--text: #3a3833;
+	--muted: #75716a;
+	--faint: #a29e96;
+
+	/* 主操作：单色墨块 */
+	--btn-primary-bg: #1b1a18;
+	--btn-primary-hover: #2c2a27;
+	--btn-primary-ink: #ffffff;
+
+	/* 强调色：默认墨色，由 data-accent 覆盖。朱红不在可选范围，它只属于「正在录」 */
+	--accent: #1b1a18;
+	--accent-strong: #000000;
+	--accent-soft: rgba(28, 26, 22, 0.07);
+	--accent-border: rgba(28, 26, 22, 0.22);
+	--accent-ink: #ffffff;
+
+	/* 录音语义色：永远是红，不随强调色变化 */
+	--rec: #d9432b;
+	--rec-strong: #bf3620;
+	--rec-ink: #ffffff;
+
+	/* 功能语义色：只表达状态，不做装饰 */
+	--ok: #1f9d5c;
+	--ok-soft: rgba(31, 157, 92, 0.1);
+	--blue: #2f6fec;
+	--blue-soft: rgba(47, 111, 236, 0.1);
+	--purple: #7c3aed;
+	--red: #dc2626;
+	--red-soft: #dc2626;
+	--yellow: #ca8a04;
+	--amber: #c77d14;
+	--amber-soft: rgba(199, 125, 20, 0.12);
+	--sung: var(--accent);
+
+	/* 几何与层次 */
+	--radius: 8px;
+	--radius-sm: 6px;
+	--radius-lg: 12px;
+	--shadow-sm: 0 1px 2px rgba(28, 26, 22, 0.06);
+	--shadow-md: 0 10px 28px rgba(28, 26, 22, 0.09), 0 1px 3px rgba(28, 26, 22, 0.05);
+	--shadow-lg: 0 22px 54px rgba(28, 26, 22, 0.14);
+	--ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+	/* 字体 */
+	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", sans-serif;
+	--font-reading: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", serif;
+	--font-serif: "Noto Serif SC", "LXGW WenKai", serif;
+	--font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* 输入框底色 */
+	--field-bg: #ffffff;
+
+	/* 画布绘制色：Canvas 通过 cssVar() 读取 */
+	--canvas-bg: #efede8;
+	--canvas-ink: rgba(28, 26, 22, 0.09);
+
+	--topbar-bg: rgba(241, 240, 236, 0.88);
+	--card-glow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+	color-scheme: light;
+	font-family: var(--font);
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--text);
+	background: var(--bg);
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+
+/* ============================== 深色 · 碳黑 ============================== */
+/* 也可加在任意容器上局部强制深色，例如录音态的录制台 */
+:root[data-theme="dark"],
+[data-theme="dark"] {
+	--bg: #0c0c0e;
+	--bg-deep: #09090b;
+	--panel: #121215;
+	--panel-2: #17171b;
+	--panel-elev: #1d1d22;
+	--raise: #24242a;
+	--raise-hover: #2d2d35;
+
+	--line: rgba(255, 255, 255, 0.075);
+	--line-2: rgba(255, 255, 255, 0.135);
+	--line-strong: rgba(255, 255, 255, 0.22);
+
+	--text-strong: #f4f4f6;
+	--text: #d4d4d9;
+	--muted: #8b8b96;
+	--faint: #575762;
+
+	--btn-primary-bg: #f4f4f6;
+	--btn-primary-hover: #ffffff;
+	--btn-primary-ink: #0c0c0e;
+
+	--accent: #f4f4f6;
+	--accent-strong: #ffffff;
+	--accent-soft: rgba(244, 244, 246, 0.1);
+	--accent-border: rgba(244, 244, 246, 0.26);
+	--accent-ink: #0c0c0e;
+
+	--rec: #ef533b;
+	--rec-strong: #dc432b;
+
+	--ok: #34c77b;
+	--ok-soft: rgba(52, 199, 123, 0.13);
+	--blue: #6b9ef8;
+	--blue-soft: rgba(107, 158, 248, 0.14);
+	--purple: #a78bfa;
+	--red: #ef4444;
+	--red-soft: #f87171;
+	--yellow: #eab308;
+	--amber: #e5a038;
+	--amber-soft: rgba(229, 160, 56, 0.14);
+	--sung: #f4f4f6;
+
+	--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+	--shadow-md: 0 12px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.04);
+	--shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
+
+	--field-bg: #09090b;
+
+	--canvas-bg: #09090b;
+	--canvas-ink: rgba(255, 255, 255, 0.075);
+
+	--topbar-bg: rgba(18, 18, 21, 0.88);
+	--card-glow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+	color-scheme: dark;
+	color: var(--text);
+}
+
+/* ============================== 强调色 ============================== */
+/* 每色两档：浅色版保证白底可读，深色版保证黑底亮度。琥珀留给建议与警告，朱红留给录音，均不可选 */
+:root[data-accent="jade"] { --accent: #0e7c6b; --accent-strong: #0a6457; --accent-soft: rgba(14, 124, 107, 0.1); --accent-border: rgba(14, 124, 107, 0.28); }
+:root[data-accent="indigo"] { --accent: #3b5bdb; --accent-strong: #2f4bc0; --accent-soft: rgba(59, 91, 219, 0.1); --accent-border: rgba(59, 91, 219, 0.28); }
+:root[data-accent="violet"] { --accent: #7a4bd0; --accent-strong: #683cb8; --accent-soft: rgba(122, 75, 208, 0.1); --accent-border: rgba(122, 75, 208, 0.28); }
+
+:root[data-theme="dark"][data-accent="jade"] { --accent: #3fc7ac; --accent-strong: #2fb39a; --accent-soft: rgba(63, 199, 172, 0.14); --accent-border: rgba(63, 199, 172, 0.34); --accent-ink: #04201b; }
+:root[data-theme="dark"][data-accent="indigo"] { --accent: #7c9cff; --accent-strong: #6687f5; --accent-soft: rgba(124, 156, 255, 0.14); --accent-border: rgba(124, 156, 255, 0.34); --accent-ink: #0b1230; }
+:root[data-theme="dark"][data-accent="violet"] { --accent: #b394f5; --accent-strong: #a07ff0; --accent-soft: rgba(179, 148, 245, 0.14); --accent-border: rgba(179, 148, 245, 0.34); --accent-ink: #1a0f33; }
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body,
+#root,
+.app {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+}
+
+body {
+	user-select: none;
+	-webkit-user-select: none;
+	background: var(--bg);
+}
+
+input,
+textarea,
+.transcript,
+.notes-text,
+.notes-preview,
+.toast-message,
+.banner span {
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+/* Precision Hairline Scrollbars */
+::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--line-2);
+	border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--line-strong);
+}
+
+h1,
+h2,
+h3 {
+	margin: 0;
+	color: var(--text-strong);
+	font-weight: 600;
+	letter-spacing: -0.015em;
+}
+
+h1 {
+	font-size: 20px;
+	line-height: 1.3;
+}
+
+h2 {
+	font-size: 15px;
+	line-height: 1.35;
+}
+
+h3 {
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+p {
+	margin: 0;
+}
+
+code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--raise);
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+	color: var(--text-strong);
+}
+
+kbd {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 19px;
+	height: 19px;
+	padding: 0 5px;
+	border-radius: 4px;
+	border: 1px solid var(--line-2);
+	background: var(--panel-2);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	font-weight: 500;
+	color: var(--muted);
+	box-shadow: 0 1px 0 var(--line);
+}
+
+mark {
+	background: var(--amber-soft);
+	color: var(--text-strong);
+	padding: 0 2px;
+	border-radius: 3px;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.small-text {
+	font-size: 12px;
+}
+
+.mono {
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+
+.error-text {
+	color: var(--red-soft);
+}
+
+.warning-text {
+	color: var(--amber);
+}
+
+.spacer {
+	flex: 1;
+	align-self: stretch;
+}
+
+.grow {
+	flex: 1;
+	min-width: 0;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.row-nowrap {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: nowrap;
+}
+
+/* Tactile Pro-App Controls */
+button {
+	font: inherit;
+	color: inherit;
+	cursor: default;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+	padding: 5px 10px;
+	background: transparent;
+	white-space: nowrap;
+	transition:
+		background-color 0.12s ease,
+		border-color 0.12s ease,
+		color 0.12s ease,
+		transform 0.08s ease,
+		opacity 0.12s ease;
+}
+
+button:active:not(:disabled) {
+	transform: scale(0.985);
+}
+
+button:disabled {
+	cursor: default;
+	opacity: 0.38;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+	outline: 1.5px solid var(--line-strong);
+	outline-offset: 1px;
+}
+
+.icon-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+}
+
+/* Crisp Monochrome Primary Button (Zero Neon Gradients) */
+.primary {
+	background: var(--btn-primary-bg);
+	color: var(--btn-primary-ink);
+	font-weight: 600;
+	border-color: transparent;
+	box-shadow: var(--shadow-sm);
+}
+
+.primary:hover:not(:disabled) {
+	background: var(--btn-primary-hover);
+}
+
+.secondary {
+	background: var(--raise);
+	border-color: var(--line);
+	color: var(--text-strong);
+	font-weight: 500;
+}
+
+.secondary:hover:not(:disabled) {
+	background: var(--raise-hover);
+	border-color: var(--line-2);
+}
+
+.ghost {
+	color: var(--muted);
+}
+
+.ghost:hover:not(:disabled) {
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+.ghost.active {
+	background: var(--raise);
+	color: var(--text-strong);
+	border-color: var(--line-2);
+}
+
+.link {
+	padding: 2px 4px;
+	color: var(--text-strong);
+	font-weight: 500;
+}
+
+.link:hover:not(:disabled) {
+	text-decoration: underline;
+}
+
+.danger {
+	color: var(--red-soft);
+}
+
+.danger:hover:not(:disabled) {
+	background: rgba(239, 68, 68, 0.12);
+}
+
+.small {
+	padding: 3px 8px;
+	font-size: 12px;
+}
+
+.big {
+	padding: 8px 18px;
+	font-size: 13.5px;
+	border-radius: var(--radius);
+}
+
+.icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+}
+
+/* Signature Vermilion Record Action */
+.record-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	background: var(--rec);
+	color: var(--rec-ink);
+	font-weight: 600;
+	border-color: rgba(255, 255, 255, 0.08);
+	box-shadow: var(--shadow-sm);
+}
+
+.record-button:hover:not(:disabled) {
+	background: var(--rec-strong);
+}
+
+.record-button .dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: #ffffff;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border-radius: 999px;
+	border: 1px solid var(--line);
+	background: transparent;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.chip:hover:not(:disabled) {
+	border-color: var(--line-2);
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+.chip.active,
+.chip.on {
+	background: var(--raise);
+	border-color: var(--line-strong);
+	color: var(--text-strong);
+	font-weight: 500;
+}
+
+.toggle {
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10.5px;
+	font-weight: 700;
+	background: var(--raise);
+	color: var(--muted);
+	border-radius: 4px;
+}
+
+.toggle:hover:not(:disabled) {
+	color: var(--text-strong);
+	background: var(--raise-hover);
+}
+
+.toggle.on.mute {
+	background: var(--amber);
+	color: #161004;
+}
+
+.toggle.on.solo {
+	background: var(--blue);
+	color: #061327;
+}
+
+/* macOS Precision Segmented Control */
+.segmented {
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+}
+
+.segmented button {
+	padding: 3px 10px;
+	border-radius: 5px;
+	color: var(--muted);
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.segmented button:hover:not(.active) {
+	color: var(--text);
+}
+
+.segmented button.active {
+	background: var(--raise);
+	color: var(--text-strong);
+	box-shadow: var(--shadow-sm);
+}
+
+.segmented.small button {
+	padding: 2px 7px;
+	font-size: 11.5px;
+}
+
+input,
+select,
+textarea {
+	font: inherit;
+	color: var(--text-strong);
+	background: var(--field-bg);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-sm);
+	padding: 5px 9px;
+	min-width: 0;
+	transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+	color: var(--faint);
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+	border-color: var(--line-2);
+}
+
+input[type="range"] {
+	-webkit-appearance: none;
+	appearance: none;
+	height: 3px;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	background: var(--line-strong);
+	accent-color: var(--text-strong);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+	-webkit-appearance: none;
+	width: 11px;
+	height: 11px;
+	border-radius: 50%;
+	background: var(--text-strong);
+	border: 1.5px solid var(--panel);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+	accent-color: var(--text-strong);
+	margin: 0;
+	cursor: default;
+}
+
+input[type="number"] {
+	width: 60px;
+}
+
+textarea {
+	resize: vertical;
+	line-height: 1.65;
+}
+
+label.inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	cursor: default;
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.field > span {
+	color: var(--muted);
+	font-size: 11.5px;
+	font-weight: 500;
+}
+
+.value {
+	min-width: 42px;
+	font-family: var(--font-mono);
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+	font-size: 11px;
+}
+
+.slider-row {
+	display: grid;
+	grid-template-columns: 74px 1fr auto;
+	align-items: center;
+	gap: 8px;
+}
+
+/* 分组（DESIGN.md §8 Section）：标题在容器外上方，不压边框。
+   legend 绝对定位后不再是「渲染中的 legend」，边框就不会被挖缺口 */
+.group {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	margin: 22px 0 0;
+	padding: 12px 13px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--panel-2);
+}
+
+.group legend {
+	position: absolute;
+	top: -20px;
+	left: 1px;
+	padding: 0;
+	color: var(--muted);
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border-radius: 999px;
+	background: var(--raise);
+	color: var(--muted);
+	font-size: 11px;
+	font-weight: 500;
+}
+
+.badge.ok {
+	background: var(--ok-soft);
+	color: var(--ok);
+}
+
+.badge.warn {
+	background: var(--amber-soft);
+	color: var(--amber);
+}
+
+.badge.blue {
+	background: var(--blue-soft);
+	color: var(--blue);
+}
+
+.banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin: 8px 16px;
+	padding: 8px 12px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line-2);
+	background: var(--panel-elev);
+	font-size: 12.5px;
+}
+
+.banner.info {
+	border-color: var(--line-2);
+	background: var(--panel-elev);
+}
+
+.banner.error {
+	border-color: rgba(239, 68, 68, 0.35);
+	background: rgba(239, 68, 68, 0.09);
+}
+
+.banner.warning {
+	border-color: rgba(229, 160, 56, 0.35);
+	background: rgba(229, 160, 56, 0.08);
+}
+
+.app > .banner {
+	position: fixed;
+	left: 50%;
+	bottom: 24px;
+	z-index: 200;
+	transform: translateX(-50%);
+	max-width: 80vw;
+	box-shadow: var(--shadow-md);
+}
+
+.menu-anchor {
+	position: relative;
+}
+
+.menu {
+	position: absolute;
+	top: calc(100% + 5px);
+	left: 0;
+	z-index: 60;
+	display: flex;
+	flex-direction: column;
+	min-width: 216px;
+	padding: 4px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line-2);
+	background: var(--panel-elev);
+	box-shadow: var(--shadow-md);
+	backdrop-filter: blur(16px);
+}
+
+.menu.right {
+	left: auto;
+	right: 0;
+}
+
+.menu button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	text-align: left;
+	padding: 6px 9px;
+	border-radius: 5px;
+	font-size: 12.5px;
+	color: var(--text);
+}
+
+.menu button:hover {
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+/* Precision Hardware Level Meter */
+.meter {
+	position: relative;
+	height: 14px;
+	border-radius: 4px;
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+	overflow: hidden;
+}
+
+.meter-fill {
+	height: 100%;
+	transition: width 0.04s linear;
+}
+
+.meter-fill.ok {
+	background: var(--ok);
+}
+
+.meter-fill.hot {
+	background: linear-gradient(90deg, var(--ok) 62%, var(--amber));
+}
+
+.meter-fill.clip {
+	background: linear-gradient(90deg, var(--ok) 50%, var(--amber) 78%, var(--rec));
+}
+
+.meter-label {
+	position: absolute;
+	right: 6px;
+	top: 0;
+	font-family: var(--font-mono);
+	font-size: 9.5px;
+	line-height: 12px;
+	color: var(--text-strong);
+	font-variant-numeric: tabular-nums;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.progress {
+	height: 3px;
+	margin-top: 6px;
+	border-radius: 999px;
+	background: var(--raise);
+	overflow: hidden;
+}
+
+.progress > div {
+	height: 100%;
+	background: var(--text-strong);
+	transition: width 0.2s ease;
+}

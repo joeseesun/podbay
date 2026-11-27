@@ -1,0 +1,612 @@
+/**
+ * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
+ * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
+ * [POS]: 多轨波形画布，支持剪辑后/原始双视图、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Clip, MarkerKind, Project, Span, Timeline, Track } from "../lib/api";
+import { clock, MUSIC_COLOR, VOICE_COLORS } from "../lib/format";
+import { onPeaks, PEAKS_PER_SECOND, peaksFor } from "../lib/peaks";
+import { playback } from "../lib/stores";
+import { cssVar, useAppearance, useTheme } from "../lib/theme";
+import { contentEnd, outputToSession, sessionToOutput } from "../lib/timeline";
+import type { ProjectHandle } from "../lib/useProject";
+
+export const RULER = 28;
+export const VOICE_HEIGHT = 84;
+export const MUSIC_HEIGHT = 60;
+
+export type ViewMode = "edited" | "original";
+
+export function laneHeight(track: Track): number {
+	return track.kind === "music" ? MUSIC_HEIGHT : VOICE_HEIGHT;
+}
+
+export function trackColor(project: Project, track: Track): string {
+	if (track.color) return track.color;
+	if (track.kind === "music") return MUSIC_COLOR;
+	const index = project.tracks.filter((item) => item.kind === "voice").indexOf(track);
+	return VOICE_COLORS[Math.max(0, index) % VOICE_COLORS.length];
+}
+
+const MARKER_COLOR: Record<MarkerKind, string> = {
+	chapter: "#a78bfa",
+	highlight: "#fbbf24",
+	todo: "#f87171",
+};
+
+interface Props {
+	project: Project;
+	timeline: Timeline;
+	mode: ViewMode;
+	pps: number;
+	setPps: (pps: number) => void;
+	fitSignal?: number;
+	selection: Span | null;
+	setSelection: (span: Span | null) => void;
+	selectedClip: string | null;
+	setSelectedClip: (id: string | null) => void;
+	onSeek: (output: number) => void;
+	commit: ProjectHandle["commit"];
+	follow: boolean;
+	onRestoreCut: (span: Span) => void;
+}
+
+interface Drag {
+	kind: "seek" | "select" | "move" | "left" | "right";
+	startX: number;
+	anchor: number;
+	moved: boolean;
+	trackIndex?: number;
+	clip?: Clip;
+}
+
+const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200];
+
+function hexAlpha(hex: string, alpha: number): string {
+	const value = Number.parseInt(hex.slice(1), 16);
+	return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+export function TimelineCanvas(props: Props) {
+	// 明暗与强调色变化都要触发重绘
+	useTheme();
+	useAppearance();
+	const scroller = useRef<HTMLDivElement>(null);
+	const base = useRef<HTMLCanvasElement>(null);
+	const overlay = useRef<HTMLCanvasElement>(null);
+	const latest = useRef(props);
+	latest.current = props;
+	const drag = useRef<Drag | null>(null);
+	const preview = useRef<{ trackIndex: number; clip: Clip } | null>(null);
+	const size = useRef({ width: 800, scroll: 0 });
+	const dirty = useRef({ base: true, overlay: true });
+	const lastTime = useRef(-1);
+	const [viewWidth, setViewWidth] = useState(800);
+
+	const toView = useCallback((output: number) => {
+		const { mode, timeline } = latest.current;
+		return mode === "edited" ? output : outputToSession(timeline, output);
+	}, []);
+	const fromView = useCallback((view: number) => {
+		const { mode, timeline } = latest.current;
+		return mode === "edited" ? view : sessionToOutput(timeline, view);
+	}, []);
+	const viewToSession = useCallback((view: number) => {
+		const { mode, timeline } = latest.current;
+		return mode === "edited" ? outputToSession(timeline, view) : view;
+	}, []);
+	const sessionToView = useCallback((session: number) => {
+		const { mode, timeline } = latest.current;
+		return mode === "edited" ? sessionToOutput(timeline, session) : session;
+	}, []);
+
+	const totalHeight = RULER + props.project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
+	const end =
+		props.mode === "edited"
+			? contentEnd(props.project, props.timeline)
+			: Math.max(props.timeline.sessionDuration, outputToSession(props.timeline, contentEnd(props.project, props.timeline)));
+	const totalWidth = Math.max((end + 60) * props.pps, 400);
+
+	// Fit entire timeline into visible viewport when parent increments fitSignal.
+	useEffect(() => {
+		if (!props.fitSignal) return;
+		const element = scroller.current;
+		const dur = Math.max(5, end);
+		const w = Math.max(200, (element?.clientWidth ?? 800) - 32);
+		const next = Math.min(400, Math.max(2, w / dur));
+		props.setPps(next);
+		if (element) element.scrollLeft = 0;
+	}, [props.fitSignal]);
+
+	const drawBase = useCallback(() => {
+		const canvas = base.current;
+		if (!canvas) return;
+		const context = canvas.getContext("2d");
+		if (!context) return;
+		const { project, timeline, mode, pps, selectedClip } = latest.current;
+		const { width, scroll } = size.current;
+		const height = RULER + project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
+		const ratio = window.devicePixelRatio || 1;
+		if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+			canvas.width = Math.round(width * ratio);
+			canvas.height = Math.round(height * ratio);
+			canvas.style.width = `${width}px`;
+			canvas.style.height = `${height}px`;
+		}
+		context.setTransform(ratio, 0, 0, ratio, 0, 0);
+		context.clearRect(0, 0, width, height);
+		const startView = scroll / pps;
+		const endView = (scroll + width) / pps;
+
+		const light = document.documentElement.dataset.theme === "light";
+		context.fillStyle = cssVar("--canvas-bg");
+		context.fillRect(0, 0, width, RULER);
+		const step = STEPS.find((candidate) => candidate * pps >= 80) ?? 3600;
+		context.font = "10.5px 'JetBrains Mono', 'SF Mono', monospace";
+		context.textBaseline = "top";
+		for (let t = Math.floor(startView / step) * step; t <= endView; t += step) {
+			const x = Math.round(t * pps - scroll) + 0.5;
+			context.fillStyle = light ? "rgba(24,24,27,0.22)" : "rgba(255,255,255,0.2)";
+			context.fillRect(x, RULER - 9, 1, 9);
+			context.fillStyle = light ? "#6c6c75" : "#787884";
+			context.fillText(clock(t), x + 4, 6);
+			for (let minor = 1; minor < 5; minor++) {
+				const mx = Math.round((t + (step * minor) / 5) * pps - scroll) + 0.5;
+				context.fillStyle = light ? "rgba(24,24,27,0.1)" : "rgba(255,255,255,0.08)";
+				context.fillRect(mx, RULER - 4, 1, 4);
+			}
+		}
+		context.fillStyle = light ? "rgba(24,24,27,0.09)" : "rgba(255,255,255,0.075)";
+		context.fillRect(0, RULER - 1, width, 1);
+
+		let top = RULER;
+		const voiceTop = RULER;
+		let voiceBottom = RULER;
+		const anySolo = project.tracks.some((track) => track.solo);
+		project.tracks.forEach((track, trackIndex) => {
+			const lane = laneHeight(track);
+			context.fillStyle = light
+				? trackIndex % 2 === 0
+					? "#f6f5f1"
+					: "#f0efe9"
+				: trackIndex % 2 === 0
+					? "#111114"
+					: "#0e0e11";
+			context.fillRect(0, top, width, lane);
+			context.fillStyle = light ? "rgba(24,24,27,0.08)" : "rgba(255,255,255,0.07)";
+			context.fillRect(0, top + lane - 1, width, 1);
+			// Subtle center reference axis
+			context.fillStyle = light ? "rgba(24,24,27,0.05)" : "rgba(255,255,255,0.045)";
+			context.fillRect(0, Math.round(top + lane / 2), width, 1);
+			const color = trackColor(project, track);
+			const audible = !track.muted && (!anySolo || track.solo);
+			const alpha = audible ? 0.92 : 0.28;
+			if (track.kind === "voice") {
+				voiceBottom = top + lane;
+				const asset = track.useEnhanced && track.enhancedAsset ? track.enhancedAsset : track.asset;
+				const peaks = asset ? peaksFor(project.id, asset) : undefined;
+				const middle = top + lane / 2;
+				const amplitude = lane / 2 - 8;
+				for (const word of track.words) {
+					if (!word.filler || (word.deleted && mode === "edited")) continue;
+					const x0 = sessionToView(track.offset + word.start) * pps - scroll;
+					const x1 = sessionToView(track.offset + word.end) * pps - scroll;
+					if (x1 < 0 || x0 > width) continue;
+					context.fillStyle = word.deleted ? "rgba(248,113,113,0.2)" : "rgba(251,191,36,0.18)";
+					context.fillRect(x0, top + 2, Math.max(2, x1 - x0), lane - 4);
+				}
+				if (peaks && peaks.length > 0) {
+					const buckets = peaks.length / 2;
+					const grad = context.createLinearGradient(0, top + 6, 0, top + lane - 6);
+					grad.addColorStop(0, hexAlpha(color, alpha * 0.72));
+					grad.addColorStop(0.5, hexAlpha(color, alpha));
+					grad.addColorStop(1, hexAlpha(color, alpha * 0.72));
+					context.fillStyle = grad;
+					const span = 1 / pps;
+					for (let x = 0; x < width; x++) {
+						const view = (scroll + x) / pps;
+						if (mode === "edited" && view >= timeline.voiceDuration) break;
+						const local = viewToSession(view) - track.offset;
+						if (local < 0 || local >= track.duration) continue;
+						const first = Math.floor(local * PEAKS_PER_SECOND);
+						const last = Math.min(buckets, Math.max(first + 1, Math.floor((local + span) * PEAKS_PER_SECOND)));
+						let low = 0;
+						let high = 0;
+						for (let index = first; index < last; index++) {
+							const a = peaks[index * 2];
+							const b = peaks[index * 2 + 1];
+							if (a < low) low = a;
+							if (b > high) high = b;
+						}
+						const y0 = middle - (high / 127) * amplitude;
+						const y1 = middle - (low / 127) * amplitude;
+						context.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+					}
+				} else {
+					context.fillStyle = "#5b6b84";
+					context.fillText(asset ? "加载波形…" : "无音频", 10, middle - 6);
+				}
+				if (pps >= 60) {
+					context.font = "12px 'Noto Sans SC', -apple-system, sans-serif";
+					context.textBaseline = "bottom";
+					let lastRight = -1;
+					for (const word of track.words) {
+						if (word.deleted && mode === "edited") continue;
+						const x0 = sessionToView(track.offset + word.start) * pps - scroll;
+						if (x0 > width) break;
+						if (x0 < -40 || x0 < lastRight) continue;
+						context.fillStyle = word.deleted ? "#f87171" : word.filler ? (light ? "#b45309" : "#fbbf24") : light ? "#334155" : "#cbd5e1";
+						context.fillText(word.text, x0, top + lane - 3);
+						lastRight = x0 + context.measureText(word.text).width + 2;
+					}
+					context.font = "11px 'JetBrains Mono', monospace";
+					context.textBaseline = "top";
+				}
+			} else {
+				track.clips.forEach((original) => {
+					const clip =
+						preview.current && preview.current.trackIndex === trackIndex && preview.current.clip.id === original.id
+							? preview.current.clip
+							: original;
+					const length = clip.sourceOut - clip.sourceIn;
+					const x = toView(clip.start) * pps - scroll;
+					const w = length * pps;
+					if (x > width || x + w < 0) return;
+					context.fillStyle = hexAlpha(color, audible ? 0.16 : 0.06);
+					context.fillRect(x, top + 4, w, lane - 8);
+					const peaks = peaksFor(project.id, clip.asset);
+					if (peaks && peaks.length > 0) {
+						const buckets = peaks.length / 2;
+						const middle = top + lane / 2;
+						const amplitude = lane / 2 - 10;
+						context.fillStyle = hexAlpha(color, alpha * 0.8);
+						const from = Math.max(0, Math.floor(x));
+						const to = Math.min(width, Math.ceil(x + w));
+						for (let px = from; px < to; px++) {
+							const source = clip.sourceIn + (px - x) / pps;
+							const first = Math.floor(source * PEAKS_PER_SECOND);
+							const last = Math.min(buckets, Math.max(first + 1, Math.floor((source + 1 / pps) * PEAKS_PER_SECOND)));
+							let low = 0;
+							let high = 0;
+							for (let index = first; index < last; index++) {
+								if (peaks[index * 2] < low) low = peaks[index * 2];
+								if (peaks[index * 2 + 1] > high) high = peaks[index * 2 + 1];
+							}
+							const y0 = middle - (high / 127) * amplitude;
+							context.fillRect(px, y0, 1, Math.max(1, ((high - low) / 127) * amplitude));
+						}
+					}
+					context.strokeStyle = hexAlpha(color, 0.9);
+					context.lineWidth = 1;
+					context.beginPath();
+					context.moveTo(x, top + lane - 4);
+					context.lineTo(x + Math.min(w, clip.fadeIn * pps), top + 6);
+					context.lineTo(x + Math.max(0, w - clip.fadeOut * pps), top + 6);
+					context.lineTo(x + w, top + lane - 4);
+					context.stroke();
+					context.strokeStyle = clip.id === selectedClip ? "#f8fafc" : hexAlpha(color, 0.72);
+					context.lineWidth = clip.id === selectedClip ? 2 : 1;
+					context.strokeRect(x + 0.5, top + 4.5, w - 1, lane - 9);
+					context.fillStyle = "#f8fafc";
+					context.fillText(clip.name, Math.max(x + 6, 4), top + 8);
+				});
+			}
+			top += lane;
+		});
+
+		if (mode === "edited") {
+			timeline.segments.forEach((segment, index) => {
+				if (index === 0 && segment.sessionStart < 0.01) return;
+				const x = Math.round(segment.outputStart * pps - scroll) + 0.5;
+				if (x < -6 || x > width + 6) return;
+				context.fillStyle = "rgba(248,113,113,0.52)";
+				context.fillRect(x, voiceTop, 1, voiceBottom - voiceTop);
+				context.fillStyle = "#f87171";
+				context.beginPath();
+				context.moveTo(x - 4, RULER - 8);
+				context.lineTo(x + 4, RULER - 8);
+				context.lineTo(x, RULER - 1);
+				context.fill();
+			});
+		} else {
+			for (const span of timeline.removed) {
+				const x0 = span.start * pps - scroll;
+				const x1 = span.end * pps - scroll;
+				if (x1 < 0 || x0 > width) continue;
+				context.fillStyle = "rgba(248,113,113,0.22)";
+				context.fillRect(x0, voiceTop, Math.max(2, x1 - x0), voiceBottom - voiceTop);
+				context.fillStyle = "#f87171";
+				context.fillRect(x0, RULER - 5, Math.max(2, x1 - x0), 4);
+			}
+		}
+
+		// Render chapter/highlight/todo markers across ruler & lanes.
+		for (const marker of project.markers ?? []) {
+			const x = Math.round(sessionToView(marker.time) * pps - scroll) + 0.5;
+			if (x < -8 || x > width + 8) continue;
+			const color = MARKER_COLOR[marker.kind] ?? "#a78bfa";
+			context.fillStyle = hexAlpha(color, 0.35);
+			context.fillRect(x, RULER, 1, height - RULER);
+			context.fillStyle = color;
+			context.beginPath();
+			context.moveTo(x, RULER - 13);
+			context.lineTo(x + 5, RULER - 8);
+			context.lineTo(x, RULER - 3);
+			context.lineTo(x - 5, RULER - 8);
+			context.closePath();
+			context.fill();
+		}
+
+		dirty.current.base = false;
+	}, [sessionToView, toView, viewToSession]);
+
+	const drawOverlay = useCallback(() => {
+		const canvas = overlay.current;
+		if (!canvas) return;
+		const context = canvas.getContext("2d");
+		if (!context) return;
+		const { project, pps, selection } = latest.current;
+		const { width, scroll } = size.current;
+		const height = RULER + project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
+		const ratio = window.devicePixelRatio || 1;
+		if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+			canvas.width = Math.round(width * ratio);
+			canvas.height = Math.round(height * ratio);
+			canvas.style.width = `${width}px`;
+			canvas.style.height = `${height}px`;
+		}
+		context.setTransform(ratio, 0, 0, ratio, 0, 0);
+		context.clearRect(0, 0, width, height);
+		if (selection) {
+			const x0 = selection.start * pps - scroll;
+			const x1 = selection.end * pps - scroll;
+			const lightSel = document.documentElement.dataset.theme === "light";
+			context.fillStyle = lightSel ? "rgba(24,24,27,0.1)" : "rgba(255,255,255,0.1)";
+			context.fillRect(x0, RULER, x1 - x0, height - RULER);
+			context.fillStyle = lightSel ? "rgba(24,24,27,0.45)" : "rgba(255,255,255,0.45)";
+			context.fillRect(x0, RULER, 1, height - RULER);
+			context.fillRect(x1, RULER, 1, height - RULER);
+		}
+		const x = Math.round(toView(playback.get().time) * pps - scroll) + 0.5;
+		context.fillStyle = cssVar("--accent");
+		context.fillRect(x - 0.5, 0, 1.5, height);
+		context.beginPath();
+		context.moveTo(x - 5, 0);
+		context.lineTo(x + 6, 0);
+		context.lineTo(x + 0.5, 8);
+		context.fill();
+		dirty.current.overlay = false;
+	}, [toView]);
+
+	useEffect(() => {
+		dirty.current.base = true;
+		dirty.current.overlay = true;
+	});
+
+	useEffect(() => onPeaks(() => (dirty.current.base = true)), []);
+
+	useEffect(() => {
+		let frame = 0;
+		const loop = () => {
+			const status = playback.get();
+			if (status.time !== lastTime.current) {
+				const moved = Math.abs(status.time - lastTime.current) > 0.0001;
+				lastTime.current = status.time;
+				dirty.current.overlay = true;
+				const element = scroller.current;
+				if (moved && element && latest.current.follow && !drag.current) {
+					const x = toView(status.time) * latest.current.pps;
+					const { width, scroll } = size.current;
+					if (x < scroll || x > scroll + width * 0.92) {
+						element.scrollLeft = Math.max(0, x - width * (status.playing ? 0.1 : 0.4));
+					}
+				}
+			}
+			if (dirty.current.base) drawBase();
+			if (dirty.current.overlay) drawOverlay();
+			frame = requestAnimationFrame(loop);
+		};
+		frame = requestAnimationFrame(loop);
+		return () => cancelAnimationFrame(frame);
+	}, [drawBase, drawOverlay, toView]);
+
+	useEffect(() => {
+		const element = scroller.current;
+		if (!element) return;
+		const observer = new ResizeObserver(() => {
+			size.current.width = element.clientWidth;
+			setViewWidth(element.clientWidth);
+			dirty.current.base = true;
+			dirty.current.overlay = true;
+		});
+		observer.observe(element);
+		size.current.width = element.clientWidth;
+		const wheel = (event: WheelEvent) => {
+			if (event.ctrlKey || event.metaKey) {
+				event.preventDefault();
+				const { pps, setPps } = latest.current;
+				const rect = element.getBoundingClientRect();
+				const x = event.clientX - rect.left;
+				const at = (element.scrollLeft + x) / pps;
+				const next = Math.min(400, Math.max(2, pps * Math.exp(-event.deltaY * 0.01)));
+				setPps(next);
+				requestAnimationFrame(() => {
+					element.scrollLeft = Math.max(0, at * next - x);
+				});
+			} else if (event.shiftKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+				event.preventDefault();
+				element.scrollLeft += event.deltaY;
+			}
+		};
+		element.addEventListener("wheel", wheel, { passive: false });
+		return () => {
+			observer.disconnect();
+			element.removeEventListener("wheel", wheel);
+		};
+	}, []);
+
+	const locate = (event: React.PointerEvent) => {
+		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		const x = event.clientX - rect.left;
+		const y = event.clientY - rect.top;
+		const { pps } = latest.current;
+		const view = Math.max(0, (size.current.scroll + x) / pps);
+		let top = RULER;
+		let trackIndex = -1;
+		latest.current.project.tracks.forEach((track, index) => {
+			const lane = laneHeight(track);
+			if (y >= top && y < top + lane) trackIndex = index;
+			top += lane;
+		});
+		return { x, y, view, trackIndex };
+	};
+
+	const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+		if (event.button !== 0) return;
+		event.currentTarget.setPointerCapture(event.pointerId);
+		const { x, y, view, trackIndex } = locate(event);
+		const { project, timeline, mode, pps } = latest.current;
+		if (y < RULER) {
+			// Check marker pin hit first.
+			for (const marker of project.markers ?? []) {
+				const mx = sessionToView(marker.time) * pps - size.current.scroll;
+				if (Math.abs(mx - x) < 7) {
+					latest.current.onSeek(sessionToOutput(timeline, marker.time));
+					return;
+				}
+			}
+			if (mode === "edited") {
+				const hit = timeline.segments.findIndex(
+					(segment, index) => index > 0 && Math.abs(segment.outputStart * pps - size.current.scroll - x) < 6,
+				);
+				if (hit > 0) {
+					latest.current.onRestoreCut({
+						start: timeline.segments[hit - 1].sessionEnd,
+						end: timeline.segments[hit].sessionStart,
+					});
+					return;
+				}
+			} else {
+				const removedHit = timeline.removed.find((span) => view >= span.start && view <= span.end);
+				if (removedHit) {
+					latest.current.onRestoreCut(removedHit);
+					return;
+				}
+			}
+			drag.current = { kind: "seek", startX: x, anchor: view, moved: false };
+			latest.current.onSeek(fromView(view));
+			return;
+		}
+		const track = project.tracks[trackIndex];
+		if (track?.kind === "music" && mode === "edited") {
+			for (const clip of track.clips) {
+				const x0 = clip.start * pps - size.current.scroll;
+				const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
+				if (x >= x0 - 2 && x <= x1 + 2) {
+					const kind = x - x0 < 8 ? "left" : x1 - x < 8 ? "right" : "move";
+					drag.current = { kind, startX: x, anchor: view, moved: false, trackIndex, clip };
+					latest.current.setSelectedClip(clip.id);
+					dirty.current.base = true;
+					return;
+				}
+			}
+		}
+		latest.current.setSelectedClip(null);
+		drag.current = { kind: "select", startX: x, anchor: view, moved: false };
+	};
+
+	const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+		const current = drag.current;
+		const { x, y, view, trackIndex } = locate(event);
+		if (!current) {
+			const { project, mode, pps } = latest.current;
+			let cursor = y < RULER ? "pointer" : "text";
+			const track = project.tracks[trackIndex];
+			if (y >= RULER && track?.kind === "music" && mode === "edited") {
+				for (const clip of track.clips) {
+					const x0 = clip.start * pps - size.current.scroll;
+					const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
+					if (x >= x0 - 2 && x <= x1 + 2) cursor = x - x0 < 8 || x1 - x < 8 ? "ew-resize" : "grab";
+				}
+			}
+			event.currentTarget.style.cursor = cursor;
+			return;
+		}
+		if (Math.abs(x - current.startX) > 3) current.moved = true;
+		if (!current.moved) return;
+		if (current.kind === "seek") {
+			latest.current.onSeek(fromView(view));
+		} else if (current.kind === "select") {
+			latest.current.setSelection({ start: Math.min(current.anchor, view), end: Math.max(current.anchor, view) });
+		} else if (current.clip && current.trackIndex !== undefined) {
+			const delta = view - current.anchor;
+			const clip = { ...current.clip };
+			if (current.kind === "move") {
+				clip.start = Math.max(0, clip.start + delta);
+			} else if (current.kind === "left") {
+				const sourceIn = Math.min(clip.sourceOut - 0.2, Math.max(0, clip.sourceIn + delta));
+				clip.start = Math.max(0, clip.start + (sourceIn - clip.sourceIn));
+				clip.sourceIn = sourceIn;
+			} else {
+				clip.sourceOut = Math.max(clip.sourceIn + 0.2, Math.min(clip.assetDuration, clip.sourceOut + delta));
+			}
+			preview.current = { trackIndex: current.trackIndex, clip };
+			dirty.current.base = true;
+		}
+	};
+
+	const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+		const current = drag.current;
+		drag.current = null;
+		if (!current) return;
+		if (current.kind === "select" && !current.moved) {
+			latest.current.setSelection(null);
+			latest.current.onSeek(fromView(locate(event).view));
+		}
+		const moved = preview.current;
+		preview.current = null;
+		if (moved && current.moved) {
+			const { project, commit } = latest.current;
+			commit({
+				...project,
+				tracks: project.tracks.map((track, index) =>
+					index === moved.trackIndex
+						? { ...track, clips: track.clips.map((clip) => (clip.id === moved.clip.id ? moved.clip : clip)) }
+						: track,
+				),
+			});
+		}
+		dirty.current.base = true;
+	};
+
+	return (
+		<div
+			className="tl-scroll"
+			ref={scroller}
+			onScroll={(event) => {
+				size.current.scroll = event.currentTarget.scrollLeft;
+				dirty.current.base = true;
+				dirty.current.overlay = true;
+			}}
+		>
+			<div style={{ width: totalWidth, height: totalHeight, position: "relative" }}>
+				<div className="tl-sticky" style={{ height: totalHeight, width: viewWidth }}>
+					<canvas ref={base} className="tl-canvas" />
+					<canvas
+						ref={overlay}
+						className="tl-canvas tl-overlay"
+						onPointerDown={onPointerDown}
+						onPointerMove={onPointerMove}
+						onPointerUp={onPointerUp}
+						onPointerCancel={() => {
+							drag.current = null;
+							preview.current = null;
+						}}
+					/>
+				</div>
+			</div>
+		</div>
+	);
+}

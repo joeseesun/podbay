@@ -1,0 +1,39 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "乔木播客助手",
+	"version": "0.1.0",
+	"identifier": "ai.qiaomu.podcast",
+	"build": {
+		"frontendDist": "../dist",
+		"devUrl": "http://localhost:1420",
+		"beforeDevCommand": "bun run dev",
+		"beforeBuildCommand": "bun run build"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "乔木播客助手",
+				"width": 1400,
+				"height": 880,
+				"minWidth": 1080,
+				"minHeight": 680,
+				"titleBarStyle": "Overlay",
+				"hiddenTitle": true,
+				"backgroundColor": "#f7f6f3"
+			}
+		],
+		"security": {
+			"csp": null
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": ["app", "dmg"],
+		"category": "public.app-category.music",
+		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
+		"macOS": {
+			"minimumSystemVersion": "12.0"
+		}
+	}
+}

@@ -1,0 +1,152 @@
+/* [POS]: 弹窗骨架、通用预设行、通知吐司与快捷键弹窗样式；设置页样式在 settings.css */
+.modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.62);
+	backdrop-filter: blur(6px);
+}
+
+.modal {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	width: min(540px, 92vw);
+	max-height: 90vh;
+	padding: 20px 22px;
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--line-2);
+	background: var(--panel);
+	box-shadow: var(--shadow-lg);
+}
+
+.modal-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.modal-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.modal > .banner {
+	margin: 0;
+}
+
+.preset-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.toasts {
+	position: fixed;
+	right: 16px;
+	bottom: 62px;
+	z-index: 150;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	width: 300px;
+}
+
+.toast {
+	padding: 10px 12px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line-2);
+	background: var(--panel-elev);
+	box-shadow: var(--shadow-md);
+}
+
+.toast.error {
+	border-color: rgba(239, 68, 68, 0.45);
+}
+
+.toast.done {
+	border-color: rgba(52, 199, 123, 0.4);
+}
+
+.toast-head {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.toast-message {
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+}
+
+.toast.notice {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	animation: toast-in 0.2s ease-out;
+}
+
+.toast.notice.error {
+	border-color: rgba(220, 38, 38, 0.35);
+}
+
+.toast-text {
+	flex: 1;
+	min-width: 0;
+	color: var(--text-strong);
+	font-size: 12.5px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.toast.notice.error .toast-text {
+	color: var(--red);
+}
+
+.toast-close {
+	flex: none;
+	padding: 0 4px;
+	color: var(--faint);
+	font-size: 15px;
+	line-height: 1;
+}
+
+.toast-close:hover {
+	color: var(--text-strong);
+}
+
+@keyframes toast-in {
+	from {
+		opacity: 0;
+	}
+}
+
+.toast-actions {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 4px;
+}
+
+.shortcut-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px 20px;
+}
+
+.shortcut-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--line);
+	font-size: 12.5px;
+}

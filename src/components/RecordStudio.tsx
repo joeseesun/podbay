@@ -1,0 +1,923 @@
+/**
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,stores} 与 LiveWaveformStage、OutlineStage、Prompter、StudioSourcesPane
+ * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
+ * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态可切三模态舞台（波形/提纲/提词）与试音；
+ *        录音态收敛为计时器、舞台与少量按钮，并强制深色令牌（容器 data-theme="dark"）。通过 onPhase 告诉外壳锁定切台
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { listen } from "@tauri-apps/api/event";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	api,
+	errorText,
+	type InputDevice,
+	type LevelEvent,
+	type MarkerKind,
+	type Project,
+	type ProjectView,
+	type PrompterEvent,
+	type PrompterStatus,
+	type RecordErrorEvent,
+	type SoundcheckReport,
+	type SourceSpec,
+	type Timeline,
+} from "../lib/api";
+import { clock, duration } from "../lib/format";
+import { playback } from "../lib/stores";
+import { IconBookmark, IconMore, IconStop } from "./Icons";
+import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
+import { OutlineStage, parseTopics } from "./OutlineStage";
+import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
+import { SoundboardBar } from "./SoundboardBar";
+import { type FollowState, StudioSourcesPane } from "./StudioSourcesPane";
+
+export interface RecordedOptions {
+	autoTranscribe: boolean;
+	keepOpen: boolean;
+}
+
+interface Props {
+	project: Project;
+	timeline: Timeline;
+	commit: (next: Project, options?: { coalesce?: string }) => void;
+	onClose: () => void;
+	onRecorded: (view: ProjectView, options: RecordedOptions) => void;
+	onSettings: () => void;
+	onPhase?: (phase: RecordPhase) => void;
+}
+
+export type RecordPhase = "setup" | "recording" | "stopping";
+type Phase = RecordPhase;
+type StageTab = "wave" | "outline" | "prompter";
+
+const COUNTDOWN = 3;
+const MAX_WAVE_HISTORY = 1200; // 60 seconds at 20Hz
+
+function stored<T>(key: string, fallback: T): T {
+	try {
+		const raw = localStorage.getItem(key);
+		return raw === null ? fallback : (JSON.parse(raw) as T);
+	} catch {
+		return fallback;
+	}
+}
+
+function store(key: string, value: unknown) {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		// Preference simply will not persist if storage is unavailable.
+	}
+}
+
+function cleanMarkdown(text: string): string {
+	return text
+		.replace(/^\s{0,3}#{1,6}\s+/gm, "")
+		.replace(/^\s*>\s?/gm, "")
+		.replace(/^\s*[-*+]\s+/gm, "")
+		.replace(/\*\*|__|`/g, "")
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
+}
+
+function initialStageFor(script: string): StageTab {
+	const trimmed = script.trim();
+	if (!trimmed) return "wave";
+	if (/^#{1,3}\s+/m.test(trimmed)) return "outline";
+	return "prompter";
+}
+
+export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onPhase }: Props) {
+	const script = project.script ?? "";
+	const hasScript = script.trim().length > 0;
+	const [stageTab, setStageTab] = useState<StageTab>(() => initialStageFor(script));
+	const [devices, setDevices] = useState<InputDevice[]>([]);
+	const [sources, setSources] = useState<SourceSpec[]>([]);
+	const [promptSource, setPromptSource] = useState(0);
+	const [phase, setPhase] = useState<Phase>("setup");
+	const [displayOpen, setDisplayOpen] = useState(false);
+	const [moreOpen, setMoreOpen] = useState(false);
+	const [levels, setLevels] = useState<number[]>([]);
+	const [clipCounts, setClipCounts] = useState<number[]>([]);
+	const [silentSeconds, setSilentSeconds] = useState<number[]>([]);
+	const [elapsed, setElapsed] = useState(0);
+	const [paused, setPaused] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [takeNotice, setTakeNotice] = useState<string | null>(null);
+	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.asset);
+	const [position, setPosition] = useState<"start" | "playhead">(hasVoice ? "playhead" : "start");
+	const [playAlong, setPlayAlong] = useState(false);
+	const [preroll, setPreroll] = useState(true);
+	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => stored("studio.autoTranscribe", true));
+	const [countdown, setCountdown] = useState<number | null>(null);
+	const [prerollActive, setPrerollActive] = useState(false);
+
+	const [mode, setModeState] = useState<PrompterMode>(() => stored("prompter.mode", "follow"));
+	const [fontSize, setFontSizeState] = useState<number>(() => stored("prompter.fontSize", 34));
+	const [fontStyle, setFontStyleState] = useState<"sans" | "wenkai">(() => stored("prompter.fontStyle", "wenkai"));
+	const [mirrored, setMirroredState] = useState<boolean>(() => stored("prompter.mirrored", false));
+	const [cpm, setCpmState] = useState<number>(() => stored("prompter.cpm", 220));
+	const [editing, setEditing] = useState(false);
+	const [rehearsing, setRehearsing] = useState(false);
+	const [follow, setFollow] = useState<FollowState>({ state: "off" });
+	const [heard, setHeard] = useState("");
+	const [retry, setRetry] = useState(0);
+	const [liveMarkers, setLiveMarkers] = useState<LiveMarker[]>([]);
+	const [cueCount, setCueCount] = useState(0);
+	const [checkingSc, setCheckingSc] = useState(false);
+	const [playingSc, setPlayingSc] = useState(false);
+	const [scReport, setScReport] = useState<SoundcheckReport | null>(null);
+
+	const offsetKey = `prompter.offset.${project.id}`;
+	const positionRef = useRef(Math.min(stored(offsetKey, 0), script.length));
+	const [target, setTarget] = useState<PrompterTarget>({ offset: positionRef.current, snap: true, id: 0 });
+	const fileInput = useRef<HTMLInputElement>(null);
+	const waveHistoryRef = useRef<LiveSample[]>([]);
+	const monitorClockRef = useRef(0);
+	const recordOffsetRef = useRef(0);
+
+	const chain = useRef<Promise<unknown>>(Promise.resolve());
+	const prompterChain = useRef<Promise<unknown>>(Promise.resolve());
+	const monitoring = useRef(false);
+	const phaseRef = useRef(phase);
+	phaseRef.current = phase;
+	useEffect(() => {
+		onPhase?.(phase);
+	}, [onPhase, phase]);
+	useEffect(() => () => onPhase?.("setup"), [onPhase]);
+	const promptSourceRef = useRef(promptSource);
+	promptSourceRef.current = promptSource;
+	const scriptRef = useRef(script);
+	scriptRef.current = script;
+	const followOn = stageTab === "prompter" && mode === "follow" && hasScript && !editing && sources.length > 0;
+	const followOnRef = useRef(followOn);
+	followOnRef.current = followOn;
+	const starts = useMemo(() => sentenceStarts(script), [script]);
+
+	const setMode = (value: PrompterMode) => {
+		setModeState(value);
+		setRehearsing(false);
+		store("prompter.mode", value);
+	};
+	const setFontSize = (value: number) => {
+		setFontSizeState(value);
+		store("prompter.fontSize", value);
+	};
+	const toggleFontStyle = () => {
+		const next = fontStyle === "wenkai" ? "sans" : "wenkai";
+		setFontStyleState(next);
+		store("prompter.fontStyle", next);
+	};
+	const toggleMirrored = () => {
+		const next = !mirrored;
+		setMirroredState(next);
+		store("prompter.mirrored", next);
+	};
+	const setCpm = (value: number) => {
+		setCpmState(value);
+		store("prompter.cpm", value);
+	};
+	const setAutoTranscribe = (value: boolean) => {
+		setAutoTranscribeState(value);
+		store("studio.autoTranscribe", value);
+	};
+
+	const enqueue = useCallback((work: () => Promise<unknown>) => {
+		chain.current = chain.current.then(work).catch((failure) => setError(errorText(failure)));
+		return chain.current;
+	}, []);
+
+	const prompterCall = useCallback((work: () => Promise<unknown>) => {
+		prompterChain.current = prompterChain.current.then(work).catch(() => undefined);
+		return prompterChain.current;
+	}, []);
+
+	const loadDevices = useCallback((initDefault = false) => {
+		api
+			.listInputDevices()
+			.then((list) => {
+				setDevices(list);
+				if (initDefault) {
+					const first = list.find((device) => device.isDefault) ?? list[0];
+					if (first) setSources([{ device: first.name, channel: null, name: "主持人", gainDb: 0, muted: false }]);
+					else setError("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。");
+				}
+			})
+			.catch((failure) => setError(errorText(failure)));
+	}, []);
+
+	useEffect(() => {
+		loadDevices(true);
+		const levelsOff = listen<LevelEvent>("record-levels", (event) => {
+			const payload = event.payload;
+			setLevels((previous) => payload.levels.map((level, index) => Math.max(level, (previous[index] ?? 0) * 0.72)));
+			setSilentSeconds(payload.silentSeconds ?? []);
+			if (payload.clipped?.some(Boolean)) {
+				setClipCounts((prev) =>
+					payload.clipped.map((flag, i) => (prev[i] ?? 0) + (flag ? 1 : 0)),
+				);
+			}
+			const isRec = phaseRef.current === "recording";
+			if (isRec) {
+				setElapsed(payload.elapsed);
+			} else {
+				monitorClockRef.current += 0.05;
+			}
+			if (!payload.paused) {
+				const arr = waveHistoryRef.current;
+				arr.push({
+					time: isRec ? payload.elapsed : monitorClockRef.current,
+					levels: payload.levels,
+					clipped: payload.clipped ?? [],
+				});
+				if (arr.length > MAX_WAVE_HISTORY) arr.splice(0, arr.length - MAX_WAVE_HISTORY);
+			}
+		});
+		const errOff = listen<RecordErrorEvent>("record-error", (event) => {
+			setError(event.payload.message);
+		});
+		const prompterOff = listen<PrompterEvent>("prompter", (event) => {
+			if (!followOnRef.current) return;
+			setHeard(event.payload.heard);
+			if (event.payload.moved) {
+				setTarget((previous) => ({ offset: event.payload.offset, snap: false, id: previous.id + 1 }));
+			}
+		});
+		const statusOff = listen<PrompterStatus>("prompter-status", (event) => {
+			const { ready, model, error } = event.payload;
+			setFollow(ready ? { state: "ready", model } : { state: "error", error: error ?? "提词识别不可用" });
+		});
+		return () => {
+			for (const off of [levelsOff, errOff, prompterOff, statusOff]) void off.then((unlisten) => unlisten());
+			store(offsetKey, Math.round(positionRef.current));
+			if (monitoring.current) {
+				monitoring.current = false;
+				void chain.current.then(() => api.stopRecording(true)).catch(() => undefined);
+			}
+		};
+	}, [loadDevices, offsetKey]);
+
+	// Restart zero-disk monitor whenever setup device topology changes.
+	const sourceTopologyKey = useMemo(
+		() => sources.map((s) => `${s.device}#${s.channel}`).join("|"),
+		[sources],
+	);
+	const sourcesRef = useRef(sources);
+	sourcesRef.current = sources;
+
+	useEffect(() => {
+		if (phase !== "setup" || sourcesRef.current.length === 0) return;
+		const timer = setTimeout(() => {
+			void enqueue(async () => {
+				if (monitoring.current) {
+					monitoring.current = false;
+					await api.stopRecording(true).catch(() => null);
+				}
+				if (phaseRef.current !== "setup") return;
+				await api.startRecording({
+					projectId: project.id,
+					sources: sourcesRef.current,
+					at: 0,
+					playAlong: false,
+					monitor: true,
+					promptSource: promptSourceRef.current,
+				});
+				monitoring.current = true;
+				setError(null);
+			});
+		}, 220);
+		return () => clearTimeout(timer);
+	}, [enqueue, phase, project.id, sourceTopologyKey]);
+
+	useEffect(() => {
+		if (!followOn) {
+			setFollow({ state: "off" });
+			setHeard("");
+			return;
+		}
+		let cancelled = false;
+		setFollow({ state: "loading", model: "" });
+		void prompterCall(async () => {
+			if (cancelled) return;
+			try {
+				const model = await api.startPrompter(scriptRef.current, Math.round(positionRef.current), promptSourceRef.current);
+				if (!cancelled) setFollow((current) => (current.state === "ready" ? current : { state: "loading", model }));
+			} catch (failure) {
+				if (!cancelled) setFollow({ state: "error", error: errorText(failure) });
+			}
+		});
+		return () => {
+			cancelled = true;
+			void prompterCall(() => api.stopPrompter());
+		};
+	}, [followOn, prompterCall, retry]);
+
+	useEffect(() => {
+		if (promptSource >= sources.length && sources.length > 0) setPromptSource(0);
+	}, [promptSource, sources.length]);
+
+	const choosePromptSource = (index: number) => {
+		setPromptSource(index);
+		void prompterCall(() => api.updatePrompter({ offset: Math.round(positionRef.current), source: index }));
+	};
+
+	const jump = useCallback(
+		(offset: number) => {
+			setTarget((previous) => ({ offset, snap: true, id: previous.id + 1 }));
+			positionRef.current = offset;
+			if (followOnRef.current) void prompterCall(() => api.updatePrompter({ offset }));
+		},
+		[prompterCall],
+	);
+
+	const updateSource = (index: number, patch: Partial<SourceSpec>) =>
+		setSources((prev) => prev.map((source, i) => (i === index ? { ...source, ...patch } : source)));
+
+	const toggleMute = (index: number) => {
+		setSources((prev) => {
+			const next = prev.map((s, i) => (i === index ? { ...s, muted: !s.muted } : s));
+			const item = next[index];
+			if (item) void api.setRecordSource(index, item.muted, item.gainDb).catch(() => undefined);
+			return next;
+		});
+	};
+
+	const changeGain = (index: number, gainDb: number) => {
+		setSources((prev) => {
+			const next = prev.map((s, i) => (i === index ? { ...s, gainDb } : s));
+			const item = next[index];
+			if (item) void api.setRecordSource(index, item.muted, item.gainDb).catch(() => undefined);
+			return next;
+		});
+	};
+
+	const addSource = () => {
+		const used = new Set(sources.map((source) => `${source.device}#${source.channel}`));
+		let next: SourceSpec | null = null;
+		for (const device of devices) {
+			const options = device.channels > 1 ? [...Array(device.channels).keys()] : [null];
+			for (const channel of options) {
+				if (!used.has(`${device.name}#${channel}`)) {
+					next = {
+						device: device.name,
+						channel,
+						name: device.isVirtual ? "远程嘉宾" : `嘉宾 ${sources.length}`,
+						gainDb: 0,
+						muted: false,
+					};
+					break;
+				}
+			}
+			if (next) break;
+		}
+		setSources([
+			...sources,
+			next ?? { device: devices[0]?.name ?? "", channel: null, name: `嘉宾 ${sources.length}`, gainDb: 0, muted: false },
+		]);
+	};
+
+	const runSoundcheck = async () => {
+		if (sources.length === 0 || checkingSc) return;
+		setCheckingSc(true);
+		setError(null);
+		try {
+			const report = await api.runSoundcheck(project.id, 0, sources[0].name, 4.0);
+			setScReport(report);
+		} catch (failure) {
+			setError(errorText(failure));
+		} finally {
+			setCheckingSc(false);
+		}
+	};
+
+	const playSoundcheck = async () => {
+		if (playingSc) return;
+		setPlayingSc(true);
+		try {
+			await api.playSoundcheck(project.id);
+		} catch (failure) {
+			setError(errorText(failure));
+		} finally {
+			setPlayingSc(false);
+		}
+	};
+
+	const begin = useCallback(
+		() =>
+			enqueue(async () => {
+				if (prerollActive) {
+					setPrerollActive(false);
+					await api.pause().catch(() => undefined);
+				}
+				if (monitoring.current) {
+					monitoring.current = false;
+					await api.stopRecording(true).catch(() => null);
+				}
+				const at = position === "playhead" ? playback.get().time : 0;
+				const offset = await api.startRecording({
+					projectId: project.id,
+					sources: sourcesRef.current,
+					at,
+					playAlong: playAlong && hasVoice,
+					monitor: false,
+					promptSource: promptSourceRef.current,
+				});
+				recordOffsetRef.current = offset;
+				waveHistoryRef.current = [];
+				setClipCounts(sourcesRef.current.map(() => 0));
+				setLiveMarkers([]);
+				setCueCount(0);
+				setElapsed(0);
+				setPaused(false);
+				setRehearsing(false);
+				setTakeNotice(null);
+				setPhase("recording");
+			}),
+		[enqueue, hasVoice, playAlong, position, prerollActive, project.id],
+	);
+
+	useEffect(() => {
+		if (countdown === null) return;
+		if (countdown <= 0) {
+			setCountdown(null);
+			void begin();
+			return;
+		}
+		const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
+		return () => clearTimeout(timer);
+	}, [begin, countdown]);
+
+	const cancelCountdown = useCallback(() => {
+		setCountdown(null);
+		if (prerollActive) {
+			setPrerollActive(false);
+			void api.pause().catch(() => undefined);
+		}
+	}, [prerollActive]);
+
+	const start = () => {
+		if (editing && hasScript) setEditing(false);
+		const playhead = playback.get().time;
+		const usePreroll = hasVoice && position === "playhead" && preroll && playhead > 0.3;
+		if (usePreroll) {
+			const lead = Math.min(3, Math.ceil(playhead));
+			setPrerollActive(true);
+			setCountdown(lead);
+			void api.play(Math.max(0, playhead - lead)).catch(() => undefined);
+		} else if (stageTab === "prompter" && hasScript) {
+			setCountdown(COUNTDOWN);
+		} else {
+			void begin();
+		}
+	};
+
+	const stop = (discard: boolean, keepOpen = false) =>
+		enqueue(async () => {
+			setPhase("stopping");
+			try {
+				const view = await api.stopRecording(discard);
+				if (view) {
+					onRecorded(view, { autoTranscribe: !keepOpen && autoTranscribe, keepOpen });
+				}
+				if (keepOpen) {
+					setPhase("setup");
+					setElapsed(0);
+					setTakeNotice("上一条已安全保存到时间线，可以继续录制下一段。");
+				} else {
+					onClose();
+				}
+			} catch (failure) {
+				setPhase("recording");
+				throw failure;
+			}
+		});
+
+	const togglePause = useCallback(
+		() =>
+			enqueue(async () => {
+				await api.pauseRecording(!paused);
+				setPaused(!paused);
+			}),
+		[enqueue, paused],
+	);
+
+	const dropMarker = useCallback(
+		(kind: MarkerKind, customLabel?: string) => {
+			const existing = project.markers ?? [];
+			const count = existing.filter((m) => m.kind === kind).length + 1;
+			const fallback = kind === "chapter" ? `章节 ${count}` : kind === "highlight" ? `金句 ${count}` : `口误重录 ${count}`;
+			const label = (customLabel ?? fallback).trim() || fallback;
+			const id = `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+			const sessionTime = Math.max(0, recordOffsetRef.current + elapsed);
+			commit({
+				...project,
+				markers: [...existing, { id, time: sessionTime, label, kind }].sort((a, b) => a.time - b.time),
+			});
+			setLiveMarkers((prev) => [...prev, { id, time: elapsed, label, kind }]);
+		},
+		[commit, elapsed, project],
+	);
+
+	const triggerRetake = useCallback(() => {
+		dropMarker("todo");
+		if (stageTab === "prompter" && hasScript) {
+			const at = positionRef.current;
+			const sentenceStart = [...starts].reverse().find((s) => s <= at - 1) ?? 0;
+			jump(sentenceStart);
+		}
+	}, [dropMarker, hasScript, jump, stageTab, starts]);
+
+	const triggerSoundboard = useCallback(
+		(padId: string) => {
+			const at = phase === "recording" ? elapsed : null;
+			if (at !== null) setCueCount((n) => n + 1);
+			api.triggerSoundboard(project.id, padId, at).catch((failure) => setError(errorText(failure)));
+		},
+		[elapsed, phase, project.id],
+	);
+
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			const el = event.target as HTMLElement | null;
+			if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
+			const key = event.key.toLowerCase();
+			if (event.key === "Escape" && countdown !== null) {
+				cancelCountdown();
+			} else if (event.key === " " && phase === "recording") {
+				event.preventDefault();
+				void togglePause();
+			} else if (key === "m" && phase === "recording") {
+				event.preventDefault();
+				dropMarker("chapter");
+			} else if (key === "h" && phase === "recording") {
+				event.preventDefault();
+				dropMarker("highlight");
+			} else if (key === "r" && phase === "recording") {
+				event.preventDefault();
+				triggerRetake();
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [cancelCountdown, countdown, dropMarker, phase, togglePause, triggerRetake]);
+
+	const importScript = async (file: File) => {
+		const raw = await file.text();
+		const text = /\.(md|markdown)$/i.test(file.name) ? raw : raw;
+		const normalized = text.replace(/\r\n?/g, "\n").trim();
+		commit({ ...project, script: stageTab === "prompter" && /\.(md|markdown)$/i.test(file.name) ? cleanMarkdown(normalized) : normalized });
+		jump(0);
+		setEditing(false);
+		if (/^#{1,3}\s+/m.test(normalized)) setStageTab("outline");
+		else setStageTab("prompter");
+	};
+
+	const finishEditing = () => {
+		positionRef.current = Math.min(positionRef.current, script.length);
+		setTarget((previous) => ({ offset: positionRef.current, snap: true, id: previous.id + 1 }));
+		setEditing(false);
+	};
+
+	const recordingNow = phase !== "setup";
+	const rolling = stageTab === "prompter" && mode === "steady" && (phase === "recording" ? !paused : rehearsing);
+	const progress = script.length > 0 ? Math.min(1, target.offset / script.length) : 0;
+	const remainingSecs =
+		stageTab === "prompter" && script.length > 0
+			? Math.max(0, Math.round(((script.length - target.offset) / Math.max(80, cpm)) * 60))
+			: 0;
+	const topicCount = useMemo(() => parseTopics(script).length, [script]);
+
+	return (
+		<div className={`studio ${recordingNow ? "live" : ""}`} data-theme={recordingNow ? "dark" : undefined} aria-label="录制台">
+			<header className="studio-top">
+				{recordingNow && (
+					<span className={`rec-timer ${paused ? "paused" : ""}`} aria-live="off">
+						<span className="dot" />
+						{clock(elapsed, true)}
+						{paused && <em>已暂停</em>}
+					</span>
+				)}
+				{!recordingNow && (
+				<div className="segmented" role="tablist" aria-label="录音舞台模式">
+					<button type="button" className={stageTab === "wave" ? "active" : ""} onClick={() => setStageTab("wave")}>
+						实时波形
+					</button>
+					<button type="button" className={stageTab === "outline" ? "active" : ""} onClick={() => setStageTab("outline")}>
+						提纲卡片{topicCount > 0 ? ` (${topicCount})` : ""}
+					</button>
+					<button type="button" className={stageTab === "prompter" ? "active" : ""} onClick={() => setStageTab("prompter")}>
+						跟读提词
+					</button>
+				</div>
+				)}
+				<div className="spacer" />
+				{stageTab === "prompter" && hasScript && !editing && (
+					<div className="menu-anchor">
+						<button type="button" className={`ghost small ${displayOpen ? "active" : ""}`} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
+							Aa 显示
+						</button>
+						{displayOpen && (
+						<div className="menu right display-pop" role="dialog" aria-label="提词显示">
+						<div className="segmented small" role="group" aria-label="提词方式">
+							{(
+								[
+									["follow", "跟读", "听你的声音，读到哪里亮到哪里"],
+									["steady", "匀速", "按固定语速滚动"],
+									["manual", "手动", "点字或按 ↑↓ 切换句子"],
+								] as Array<[PrompterMode, string, string]>
+							).map(([id, label, title]) => (
+								<button key={id} type="button" title={title} className={mode === id ? "active" : ""} onClick={() => setMode(id)}>
+									{label}
+								</button>
+							))}
+						</div>
+						{mode === "steady" && (
+							<label className="inline small-text">
+								语速
+								<input type="range" min={100} max={400} step={10} value={cpm} onChange={(e) => setCpm(Number(e.target.value))} />
+								<span className="value">{cpm}</span>
+							</label>
+						)}
+						<button type="button" className={`ghost small ${fontStyle === "wenkai" ? "active" : ""}`} onClick={toggleFontStyle}>
+							{fontStyle === "wenkai" ? "文楷" : "黑体"}
+						</button>
+						<button type="button" className={`ghost small ${mirrored ? "active" : ""}`} onClick={toggleMirrored}>
+							镜像
+						</button>
+						<div className="font-size" role="group" aria-label="字号">
+							<button type="button" className="ghost small" onClick={() => setFontSize(Math.max(18, fontSize - 4))}>
+								A−
+							</button>
+							<button type="button" className="ghost small" onClick={() => setFontSize(Math.min(72, fontSize + 4))}>
+								A+
+							</button>
+						</div>
+						</div>
+						)}
+					</div>
+				)}
+				{stageTab !== "wave" && !recordingNow && (
+					<>
+						<button type="button" className="secondary small" onClick={() => (editing ? finishEditing() : setEditing(true))}>
+							{editing ? "完成编辑" : "编辑稿/提纲"}
+						</button>
+						<button type="button" className="ghost small" onClick={() => fileInput.current?.click()}>
+							导入文稿
+						</button>
+					</>
+				)}
+				<input
+					ref={fileInput}
+					type="file"
+					accept=".txt,.md,.markdown,text/plain,text/markdown"
+					hidden
+					onChange={(event) => {
+						const file = event.target.files?.[0];
+						event.target.value = "";
+						if (file) importScript(file).catch((failure) => setError(errorText(failure)));
+					}}
+				/>
+			</header>
+
+			<div className="studio-body">
+				<section className="stage">
+					{editing && stageTab !== "wave" ? (
+						<textarea
+							className="script-editor"
+							value={script}
+							autoFocus
+							placeholder={
+								stageTab === "outline"
+									? "用 Markdown 编写本期访谈提纲，例如：\n\n# 话题一：开场破冰\n- 要点 1\n- 要点 2\n\n# 话题二：核心讨论\n- 问题 1"
+									: "把这期要读的逐字稿粘贴到这里。录音时提词器会听你的声音自动跟读，说错按 R 键可自动回退本句开头重录。"
+							}
+							onChange={(event) => commit({ ...project, script: event.target.value }, { coalesce: "script" })}
+							style={{ fontSize: Math.max(16, Math.round(fontSize * 0.55)) }}
+						/>
+					) : stageTab === "wave" ? (
+						<LiveWaveformStage
+							sources={sources}
+							historyRef={waveHistoryRef}
+							markers={liveMarkers}
+							phase={phase}
+							elapsed={elapsed}
+							paused={paused}
+							onDropMarker={(kind) => dropMarker(kind)}
+							onRetake={triggerRetake}
+						/>
+					) : stageTab === "outline" ? (
+						<OutlineStage
+							script={script}
+							recording={phase === "recording"}
+							paused={paused}
+							elapsed={elapsed}
+							onInsertTemplate={(tpl) => commit({ ...project, script: tpl })}
+							onEditScript={() => setEditing(true)}
+							onTopicActivate={(title) => dropMarker("chapter", title)}
+						/>
+					) : hasScript ? (
+						<>
+							<Prompter
+								text={script}
+								mode={mode}
+								rolling={rolling}
+								cpm={cpm}
+								fontSize={fontSize}
+								fontStyle={fontStyle}
+								mirrored={mirrored}
+								target={target}
+								position={positionRef}
+								onJump={jump}
+							/>
+							{remainingSecs > 0 && (
+								<div className="prompter-eta small-text mono">
+									进度 {Math.round(progress * 100)}% · 约剩 {duration(remainingSecs)}
+								</div>
+							)}
+							<div className="prompter-progress" aria-hidden="true">
+								<div style={{ width: `${progress * 100}%` }} />
+							</div>
+						</>
+					) : (
+						<div className="stage-empty">
+							<h3>还没有逐字稿</h3>
+							<p className="muted">粘贴逐字稿可开启 AI 语音跟读提词；如果只是自由聊天，切到左上角「实时波形」即可。</p>
+							<div className="row">
+								<button type="button" className="primary" onClick={() => setEditing(true)}>
+									粘贴 / 编写稿子
+								</button>
+								<button type="button" className="secondary" onClick={() => setStageTab("wave")}>
+									切到实时波形舞台
+								</button>
+							</div>
+						</div>
+					)}
+
+					{countdown !== null && (
+						<button type="button" className="countdown" onClick={cancelCountdown} aria-label="取消倒计时">
+							{prerollActive && <div className="badge ok">Pre-roll 前置预听中 — 接住语气准备开讲</div>}
+							<span>{countdown}</span>
+							<small>点击或按 Esc 取消</small>
+						</button>
+					)}
+				</section>
+
+				<StudioSourcesPane
+					devices={devices}
+					sources={sources}
+					levels={levels}
+					clipCounts={clipCounts}
+					silentSeconds={silentSeconds}
+					recordingNow={recordingNow}
+					hasVoice={hasVoice}
+					hasScript={hasScript && stageTab === "prompter"}
+					timeline={timeline}
+					position={position}
+					playAlong={playAlong}
+					preroll={preroll}
+					autoTranscribe={autoTranscribe}
+					promptSource={promptSource}
+					mode={mode}
+					editing={editing}
+					follow={follow}
+					checkingSc={checkingSc}
+					playingSc={playingSc}
+					scReport={scReport}
+					onRefreshDevices={() => loadDevices(false)}
+					onAddSource={addSource}
+					onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
+					onUpdateSource={updateSource}
+					onToggleMute={toggleMute}
+					onGainChange={changeGain}
+					onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
+					onChoosePromptSource={choosePromptSource}
+					onRunSoundcheck={() => void runSoundcheck()}
+					onPlaySoundcheck={() => void playSoundcheck()}
+					onPosition={setPosition}
+					onPlayAlong={setPlayAlong}
+					onPreroll={setPreroll}
+					onAutoTranscribe={setAutoTranscribe}
+					onSettings={onSettings}
+					onRetryFollow={() => setRetry((r) => r + 1)}
+					onManualMode={() => setMode("manual")}
+				/>
+			</div>
+
+			{(error || takeNotice) && (
+				<div className={`banner ${error ? "error" : "info"}`} role="alert">
+					<span>{error ?? takeNotice}</span>
+					<button
+						type="button"
+						className="link"
+						onClick={() => {
+							setError(null);
+							setTakeNotice(null);
+						}}
+					>
+						关闭
+					</button>
+				</div>
+			)}
+
+			<SoundboardBar
+				recording={phase === "recording"}
+				cueCount={cueCount}
+				onTrigger={triggerSoundboard}
+				onNotice={(msg) => setTakeNotice(msg)}
+			/>
+
+			<footer className="studio-controls">
+				<div className="heard" aria-live="off">
+					{stageTab === "prompter" && mode === "follow" && followOn && heard ? (
+						<>
+							<span className="muted">听到</span> {heard.length > 36 ? `…${heard.slice(-36)}` : heard}
+						</>
+					) : liveMarkers.length > 0 && phase === "recording" ? (
+						<span className="muted small-text">已打点 {liveMarkers.length} 处</span>
+					) : null}
+				</div>
+				<div className="studio-buttons">
+					{phase === "setup" && (
+						<>
+							{stageTab === "prompter" && hasScript && !editing && mode === "steady" && (
+								<button type="button" className="secondary" onClick={() => setRehearsing(!rehearsing)}>
+									{rehearsing ? "停止试滚" : "试滚"}
+								</button>
+							)}
+							{stageTab === "prompter" && hasScript && !editing && (
+								<button type="button" className="ghost" onClick={() => jump(0)}>
+									回到开头
+								</button>
+							)}
+							<button
+								type="button"
+								className="record-button big"
+								disabled={sources.length === 0 || countdown !== null || checkingSc}
+								onClick={start}
+							>
+								<span className="dot" /> 开始录音
+							</button>
+						</>
+					)}
+					{phase === "recording" && (
+						<>
+							<div className="menu-anchor">
+								<button type="button" className="ghost icon" aria-label="更多" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+									<IconMore size={16} />
+								</button>
+								{moreOpen && (
+									<div className="menu up" role="menu">
+										<button
+											type="button"
+											role="menuitem"
+											onClick={() => {
+												setMoreOpen(false);
+												void stop(false, true);
+											}}
+										>
+											保存这段，继续录下一段
+										</button>
+										<button
+											type="button"
+											role="menuitem"
+											className="danger"
+											onClick={async () => {
+												setMoreOpen(false);
+												const confirmed = await ask("这一条录音会被删除，无法恢复。", { title: "放弃这条录音？", kind: "warning", okLabel: "放弃", cancelLabel: "继续录" });
+												if (confirmed) void stop(true, false);
+											}}
+										>
+											放弃这条…
+										</button>
+									</div>
+								)}
+							</div>
+							<button type="button" className="secondary icon-btn" onClick={() => dropMarker("chapter")} title="打章节标记 (M)">
+								<IconBookmark size={14} /> 标记 <kbd>M</kbd>
+							</button>
+							<button type="button" className="secondary" onClick={triggerRetake} title="打口误重录标记并回退当前句 (R)">
+								重录 <kbd>R</kbd>
+							</button>
+							<button type="button" className="secondary" onClick={() => void togglePause()} title="暂停 / 继续 (Space)">
+								{paused ? "继续" : "暂停"} <kbd>Space</kbd>
+							</button>
+							<button type="button" className="primary big icon-btn" onClick={() => void stop(false, false)}>
+								<IconStop size={14} /> 停止并保存
+							</button>
+						</>
+					)}
+					{phase === "stopping" && <span className="muted">正在写入并对齐音轨…</span>}
+				</div>
+				<div className="studio-hint muted small-text">
+					{phase === "recording"
+						? "Space 暂停 · R 口误重录 · M 章节 · H 金句"
+						: stageTab === "outline"
+							? "N 下一话题并打标"
+							: stageTab === "prompter"
+								? "点字跳转 · ↑↓ 切句"
+								: "防丢档已开启 · 实时落盘"}
+				</div>
+			</footer>
+		</div>
+	);
+}
