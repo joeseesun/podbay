@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 store 的 load/save/now；依赖 podcast_core 的 Project、Timeline、Mixer、AudioAsset、EnergyEnvelope；依赖 tauri 的 AppHandle
+ * [OUTPUT]: 导出 AppState（打开节目的缓存、资产池、播放器）与 ProjectView
+ * [POS]: 已打开节目的内存真相。update / mutate 都经 commit 落盘；commit 是回写 Project 的唯一入口，
+ *        收到空 show_id 时保留原归属（keep_show_id），前端漏传字段不会把节目踢回默认节目
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -164,6 +171,7 @@ impl AppState {
 
     fn commit(&self, loaded: &mut Loaded, mut project: Project) -> anyhow::Result<()> {
         project.id = loaded.project.id.clone();
+        keep_show_id(&mut project, &loaded.project, &loaded.dir);
         project.updated_at = store::now();
         store::save(&loaded.dir, &project)?;
         loaded.project = project;
@@ -245,5 +253,47 @@ impl AppState {
             loaded.energy_key = key;
         }
         loaded.timeline = timeline::compute(&loaded.project, loaded.energy.as_deref());
+    }
+}
+
+/// 回写的 Project 没带 show_id（旧前端、手工拼的对象）时，沿用原归属：
+/// 先取内存里的，内存也为空（迁移前就已缓存）再读磁盘。都为空才保持空串，交给下次迁移
+fn keep_show_id(incoming: &mut Project, cached: &Project, dir: &Path) {
+    if !incoming.show_id.is_empty() {
+        return;
+    }
+    incoming.show_id = if cached.show_id.is_empty() {
+        store::load(dir).map(|disk| disk.show_id).unwrap_or_default()
+    } else {
+        cached.show_id.clone()
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_show_id_keeps_existing_owner() {
+        let root = std::env::temp_dir().join(format!("podbay-keep-{}", store::new_id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let (on_disk, dir) = store::create(&root, "一期", "talk").unwrap();
+
+        // 内存有归属：直接沿用
+        let mut incoming = Project { show_id: String::new(), ..on_disk.clone() };
+        keep_show_id(&mut incoming, &on_disk, &dir);
+        assert_eq!(incoming.show_id, "talk");
+
+        // 内存为空（迁移前缓存）：回落到磁盘
+        let stale = Project { show_id: String::new(), ..on_disk.clone() };
+        let mut incoming = stale.clone();
+        keep_show_id(&mut incoming, &stale, &dir);
+        assert_eq!(incoming.show_id, "talk");
+
+        // 显式给出的归属不被改写
+        let mut moved = Project { show_id: "other".into(), ..on_disk.clone() };
+        keep_show_id(&mut moved, &on_disk, &dir);
+        assert_eq!(moved.show_id, "other");
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

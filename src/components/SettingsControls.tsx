@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 react 的 useState / useEffect；依赖 Icons 的 IconCheck、IconChevronDown；依赖 lib/api 的 AppInfo、Settings 类型
  * [OUTPUT]: 导出 SectionProps 类型与设置页原语 Block、TextField、ListField、Check、EngineCard、Disclosure、OptionRow
- * [POS]: 设置页的唯一控件层。各分区文件只组合这些原语，不自写表单样式。离散控件即改即存，文本控件失焦或回车提交
+ * [POS]: 设置页的唯一控件层。各分区文件只组合这些原语，不自写表单样式。离散控件即改即存，文本控件失焦或回车提交；TextField 给 rows 时为多行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type ReactNode, useEffect, useState } from "react";
@@ -39,10 +39,12 @@ interface TextFieldProps {
 	placeholder?: string;
 	mono?: boolean;
 	hint?: ReactNode;
+	/** 给出行数时渲染多行文本框，回车换行，只在失焦时提交 */
+	rows?: number;
 }
 
 /** 本地草稿，失焦或回车才提交，避免逐键写盘 */
-export function TextField({ label, value, onCommit, type = "text", placeholder, mono, hint }: TextFieldProps) {
+export function TextField({ label, value, onCommit, type = "text", placeholder, mono, hint, rows }: TextFieldProps) {
 	const [draft, setDraft] = useState(value);
 	useEffect(() => {
 		setDraft(value);
@@ -53,17 +55,21 @@ export function TextField({ label, value, onCommit, type = "text", placeholder, 
 	return (
 		<label className="s-field">
 			<span className="s-label">{label}</span>
-			<input
-				type={type}
-				className={mono ? "mono" : undefined}
-				value={draft}
-				placeholder={placeholder}
-				autoComplete="off"
-				spellCheck={false}
-				onChange={(event) => setDraft(event.target.value)}
-				onBlur={commit}
-				onKeyDown={(event) => event.key === "Enter" && (event.currentTarget as HTMLInputElement).blur()}
-			/>
+			{rows ? (
+				<textarea rows={rows} value={draft} placeholder={placeholder} onChange={(event) => setDraft(event.target.value)} onBlur={commit} />
+			) : (
+				<input
+					type={type}
+					className={mono ? "mono" : undefined}
+					value={draft}
+					placeholder={placeholder}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={(event) => setDraft(event.target.value)}
+					onBlur={commit}
+					onKeyDown={(event) => event.key === "Enter" && (event.currentTarget as HTMLInputElement).blur()}
+				/>
+			)}
 			{hint && <span className="s-hint">{hint}</span>}
 		</label>
 	);

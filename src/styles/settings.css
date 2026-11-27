@@ -396,6 +396,14 @@
 	flex: none;
 }
 
+/* 「播客」分区的封面风格色块：底色渐变 + 强调色描边 */
+.cover-swatch {
+	width: 36px;
+	height: 24px;
+	border-radius: var(--radius-sm);
+	box-shadow: inset 0 0 0 1.5px currentColor;
+}
+
 .option-progress {
 	flex-basis: 100%;
 	height: 3px;

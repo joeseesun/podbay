@@ -19,6 +19,7 @@ function makeProject(words: Word[], markerTime: number): Project {
 		showNotes: null,
 		script: "",
 		markers: [{ id: "m1", time: markerTime, label: "口误重录 1", kind: "todo" }],
+		showId: "",
 		tracks: [
 			{
 				id: "t1",

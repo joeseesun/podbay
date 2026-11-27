@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Editor、Home、SettingsView、TaskToasts 及 lib/api
- * [OUTPUT]: 导出应用根组件 App，负责节目切换、设置页深链与设置版本同步
+ * [OUTPUT]: 导出应用根组件 App，负责节目切换、设置页深链与设置版本同步（设置或播客保存都递增版本，节目库据此刷新）
  * [POS]: 前端顶层状态容器，协调 Home 与 Editor 的切换及后台播放生命周期；设置页叠在上层，不卸载 Editor
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -78,6 +78,7 @@ export default function App() {
 					info={info}
 					initialSection={settingsSection}
 					onSaved={() => setSettingsVersion((v) => v + 1)}
+					onShowSaved={() => setSettingsVersion((v) => v + 1)}
 					onClose={() => setSettingsSection(null)}
 				/>
 			)}

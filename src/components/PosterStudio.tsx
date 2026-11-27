@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks} 与 Icons
- * [OUTPUT]: 导出 PosterStudio 播客封面与金句宣发海报工坊组件
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks}（含 CoverStyle 类型）与 Icons
+ * [OUTPUT]: 导出 PosterStudio 播客封面与金句宣发海报工坊组件；导出 THEMES 主题表（节目设置页的封面风格复用它）
  * [POS]: Editor 右侧「海报」标签页，采用霞鹜文楷/思源宋体/思源黑体精准分片加载与高清 PNG 原生导出
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Project, type Timeline } from "../lib/api";
+import { api, type CoverStyle, type Project, type Timeline } from "../lib/api";
 import { clock } from "../lib/format";
 import { peaksFor } from "../lib/peaks";
 import { isVoice } from "../lib/timeline";
@@ -15,7 +15,8 @@ import { IconDownload, IconFolder, IconImage } from "./Icons";
 
 type RatioId = "3:4" | "1:1" | "16:9";
 type FontId = "wenkai" | "serif" | "sans";
-type ThemeId = "paper" | "obsidian" | "film" | "celadon";
+/** 海报主题即节目的封面风格（CoverStyle），节目设置页复用 THEMES 的名称与色值 */
+type ThemeId = CoverStyle;
 
 const RATIOS: Record<RatioId, { label: string; w: number; h: number }> = {
 	"3:4": { label: "3:4 小红书", w: 1080, h: 1440 },
@@ -29,7 +30,7 @@ const FONTS: Record<FontId, { label: string; family: string; weight: string }> =
 	sans: { label: "思源黑体", family: '"Noto Sans SC"', weight: "600" },
 };
 
-const THEMES: Record<
+export const THEMES: Record<
 	ThemeId,
 	{ label: string; bg1: string; bg2: string; ink: string; muted: string; accent: string; line: string; card: string }
 > = {

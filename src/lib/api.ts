@@ -85,6 +85,8 @@ export interface Project {
 	showNotes: string | null;
 	script: string;
 	markers: Marker[];
+	/** 所属节目（Show）的 id。旧数据为空串，后端迁移时归入默认节目 */
+	showId: string;
 }
 
 export interface Segment {
@@ -114,6 +116,49 @@ export interface ProjectSummary {
 	duration: number;
 	tracks: number;
 	transcribed: boolean;
+	showId: string;
+}
+
+/* ---------- 节目（Show）：一档节目，下有多期 Project。字段与 src-tauri/src/show.rs 一一对应 ---------- */
+
+/** 封面风格与发布台海报工坊的主题 id 一致 */
+export type CoverStyle = "paper" | "obsidian" | "film" | "celadon";
+
+export interface SoundIdentity {
+	source: "library" | "generated" | null;
+	mood: string | null;
+	seed: number | null;
+	intro: string | null;
+	bed: string | null;
+	transition: string | null;
+	outro: string | null;
+}
+
+export interface ShowScripts {
+	opening: string;
+	closing: string;
+}
+
+export interface GlossaryTerm {
+	term: string;
+	misheard: string[];
+}
+
+export interface Show {
+	id: string;
+	name: string;
+	hosts: string[];
+	coverStyle: CoverStyle | string;
+	soundIdentity: SoundIdentity;
+	scripts: ShowScripts;
+	glossary: GlossaryTerm[];
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface ShowLibrary {
+	shows: Show[];
+	currentId: string;
 }
 
 export interface TaskEvent {
@@ -330,6 +375,10 @@ export const api = {
 	updateProject: (project: Project) => invoke<Timeline>("update_project", { project }),
 	deleteProject: (id: string) => invoke<void>("delete_project", { id }),
 	projectDir: (id: string) => invoke<string>("project_dir", { id }),
+	listShows: () => invoke<ShowLibrary>("list_shows"),
+	saveShow: (show: Show) => invoke<Show>("save_show", { show }),
+	createShow: (name: string) => invoke<Show>("create_show", { name }),
+	setCurrentShow: (id: string) => invoke<ShowLibrary>("set_current_show", { id }),
 	assetPeaks: (projectId: string, asset: string) => invoke<ArrayBuffer>("asset_peaks", { projectId, asset }),
 	importAudio: (request: {
 		projectId: string;
