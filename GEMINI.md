@@ -16,6 +16,7 @@ app-icon.png - 1024 图标母版，`bun tauri icon app-icon.png -o src-tauri/ico
 src-tauri/tauri.conf.json - 产品名「泊声」与 bundle id（ai.qiaomu.podcast，沿用以保住麦克风授权与设置）、窗口布局、macOS 原生标题栏、浅色窗口底色与打包配置
 src-tauri/capabilities/default.json - 主窗口权限（含原生标题栏跟随主题的 set-theme）
 .claude/launch.json - 浏览器预览用的 Vite 开发服务器（配合 lib/devMock 无后端渲染）
+PRODUCT.md - 产品打磨方案：一键成片流水线、声音医生、音乐与节目包装、发布物料、灵性设计与分工验收（功能以它为准，版式以 DESIGN.md 为准）
 DESIGN.md - 界面设计方案：一个窗口三个台（录制台/剪辑台/发布台）的信息架构、版式、设计系统修订与分工验收
 </config>
 
