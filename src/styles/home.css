@@ -1,4 +1,9 @@
-/* [POS]: 节目名输入框（工作台标题栏共用）与节目库样式：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、节目列表行（DESIGN.md §7） */
+/*
+ * [INPUT]: 依赖 styles/tokens.css 的卡片、边线与圆角令牌
+ * [OUTPUT]: 节目名输入框与节目库布局（200px 侧栏：播客切换 + 阶段筛选）、新建四卡、继续卡片及声纹画作品墙缩略图（.vp-thumb*）样式
+ * [POS]: 节目库主界面视觉层（DESIGN.md §7 + PRODUCT.md §8.2）
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 
 /* 工作台标题栏共用的节目名输入框 */
 .title-input {
@@ -306,8 +311,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 3px;
-	width: 220px;
-	flex: none;
+	flex: 1;
 	min-width: 0;
 	color: var(--muted);
 	font-size: 12px;
@@ -322,31 +326,49 @@
 	white-space: nowrap;
 }
 
-.continue-card .glyph {
-	flex: 1;
-	height: 34px;
-}
-
 .continue-time {
 	color: var(--muted);
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 }
 
-.glyph {
+/* 声纹画作品墙缩略图 */
+.vp-thumb-btn {
 	display: inline-flex;
-	align-items: center;
-	gap: 2px;
-	height: 18px;
 	flex: none;
+	padding: 0;
+	border: 1px solid var(--line-2);
+	border-radius: var(--radius-sm);
+	overflow: hidden;
+	background: var(--bg-deep);
+	transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
 }
 
-.glyph i {
-	flex: 1;
-	min-width: 2px;
-	border-radius: 1px;
-	background: var(--line-strong);
-	opacity: 0.7;
+.vp-thumb-btn:hover {
+	border-color: var(--line-strong);
+	box-shadow: var(--shadow-sm);
+}
+
+.vp-thumb-btn:active:not(:disabled) {
+	transform: none;
+}
+
+.vp-thumb {
+	display: block;
+}
+
+.vp-thumb.blank {
+	background: var(--bg-deep);
+}
+
+.vp-thumb-empty {
+	display: inline-block;
+	width: 34px;
+	height: 26px;
+	flex: none;
+	border-radius: var(--radius-sm);
+	border: 1px dashed var(--line-2);
+	background: var(--bg-deep);
 }
 
 /* ============================== 列表 ============================== */
@@ -391,10 +413,6 @@
 	align-items: center;
 	gap: 12px;
 	min-width: 0;
-}
-
-.episode-name .glyph {
-	width: 22px;
 }
 
 .episode-name strong {

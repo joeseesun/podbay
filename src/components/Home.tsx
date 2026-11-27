@@ -1,22 +1,24 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、@tauri-apps/api/menu（右键菜单）、lib/{api,format,commands,notify}、SettingsAi/SettingsAsr 的就绪判定与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、@tauri-apps/api/menu（右键菜单）、lib/{api,format,commands,notify,voiceprint}、VoiceprintModal、SettingsAi/SettingsAsr 的就绪判定与 Icons
  * [OUTPUT]: 导出节目库组件 Home
  * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏上段切换当前播客（Show）、下段按阶段筛选；主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表。
  *        列表只含当前播客的节目，新建的节目由后端归入当前播客。先取节目库再取列表：两条命令都会触发旧节目迁移，串行避免并发写同一文件。
- *        节目阶段由摘要推导（空白 / 已录制 / 已转写），环境问题只在异常时出现一行
+ *        每期有声节目展示确定性声纹画缩略图（PRODUCT.md §8.2），支持画风切换与 1600px PNG 导出。节目阶段由摘要推导（空白 / 已录制 / 已转写），环境问题只在异常时出现一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary } from "../lib/api";
+import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary, type VoiceprintFeatures } from "../lib/api";
 import { useCommand } from "../lib/commands";
-import { clock, friendlyDate, VOICE_COLORS } from "../lib/format";
+import { clock, friendlyDate } from "../lib/format";
 import { notify } from "../lib/notify";
+import { saveVoiceprintStyle, storedVoiceprintStyle, VOICEPRINT_STYLES, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
 import { IconBookmark, IconFileText, IconFolder, IconMic, IconPlus, IconSearch, IconSettings, IconUpload, IconWaveform } from "./Icons";
 import { llmReady } from "./SettingsAi";
 import { asrReady } from "./SettingsAsr";
 import type { SettingsLink } from "./SettingsView";
+import { VoiceprintModal, VoiceprintThumb } from "./VoiceprintModal";
 import type { Stage } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
@@ -67,29 +69,6 @@ function fileStem(path: string): string {
 	return name.replace(/\.[^.]+$/, "");
 }
 
-function hashId(id: string): number {
-	let h = 2166136261;
-	for (let i = 0; i < id.length; i++) {
-		h ^= id.charCodeAt(i);
-		h = Math.imul(h, 16777619);
-	}
-	return Math.abs(h);
-}
-
-/** 由节目 id 生成稳定的示意波形；后端提供真实低精度峰值后替换（DESIGN.md §9） */
-function Glyph({ id, bars = 28, live }: { id: string; bars?: number; live: boolean }) {
-	const h = hashId(id);
-	const color = VOICE_COLORS[h % VOICE_COLORS.length];
-	return (
-		<span className="glyph" aria-hidden>
-			{Array.from({ length: bars }, (_, i) => {
-				const v = Math.abs(Math.sin((h % 97) + i * 0.71) * Math.cos(i * 0.23 + (h % 13)));
-				return <i key={`${id}-${i}`} style={{ height: `${live ? 18 + v * 82 : 16}%`, background: live ? color : undefined }} />;
-			})}
-		</span>
-	);
-}
-
 export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: Props) {
 	const [allProjects, setAllProjects] = useState<ProjectSummary[] | null>(null);
 	const [library, setLibrary] = useState<ShowLibrary | null>(null);
@@ -98,8 +77,66 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 	const [filter, setFilter] = useState<FilterKey>("all");
 	const [query, setQuery] = useState("");
 	const [sortBy, setSortBy] = useState<SortKey>("updated");
+	const [vpStyle, setVpStyle] = useState<VoiceprintStyle>(() => storedVoiceprintStyle());
+	const [vpPreview, setVpPreview] = useState<{ project: ProjectSummary; features: VoiceprintFeatures } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const fail = useCallback((failure: unknown) => notify(errorText(failure), { kind: "error" }), []);
+
+	const updateVpStyle = useCallback((next: VoiceprintStyle) => {
+		setVpStyle(next);
+		saveVoiceprintStyle(next);
+	}, []);
+
+	const openVoiceprint = useCallback(
+		async (project: ProjectSummary) => {
+			if (project.duration <= 0) return;
+			try {
+				const features = await api.voiceprint(project.id);
+				if (!features) {
+					notify("这期节目还没有可绘制的声音特征。");
+					return;
+				}
+				setVpPreview({ project, features });
+			} catch (failure) {
+				fail(failure);
+			}
+		},
+		[fail],
+	);
+
+	const quickExportVoiceprint = useCallback(
+		async (project: ProjectSummary) => {
+			if (project.duration <= 0) return;
+			try {
+				const features = await api.voiceprint(project.id);
+				if (!features) {
+					notify("这期节目还没有可导出的声音特征。");
+					return;
+				}
+				const dataUrl = voiceprintPng(features, vpStyle, 1600);
+				const safe = (project.name || "podcast").replace(/[\\/:*?"<>|]/g, "_");
+				const filename = `${safe}-声纹画-${vpStyle}.png`;
+				if ((window as { __DEV_MOCK__?: boolean }).__DEV_MOCK__) {
+					const link = document.createElement("a");
+					link.href = dataUrl;
+					link.download = filename;
+					link.click();
+					notify(`已导出声纹画 PNG（${filename}）`);
+					return;
+				}
+				const path = await save({
+					defaultPath: filename,
+					filters: [{ name: "PNG 图片", extensions: ["png"] }],
+				});
+				if (!path) return;
+				await api.savePosterPng(path, dataUrl);
+				notify(`声纹画已导出到 ${path}`);
+			} catch (failure) {
+				fail(failure);
+			}
+		},
+		[fail, vpStyle],
+	);
 
 	const refresh = useCallback(async () => {
 		try {
@@ -216,14 +253,19 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		event.preventDefault();
 		try {
 			const { Menu, MenuItem, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
-			const menu = await Menu.new({
-				items: [
-					await MenuItem.new({ text: "打开", action: () => onOpen(project.id) }),
-					await MenuItem.new({ text: "在访达中显示", action: () => void reveal(project) }),
-					await PredefinedMenuItem.new({ item: "Separator" }),
-					await MenuItem.new({ text: "移到废纸篓…", action: () => void remove(project) }),
-				],
-			});
+			const items = [
+				await MenuItem.new({ text: "打开", action: () => onOpen(project.id) }),
+				...(project.duration > 0
+					? [
+							await MenuItem.new({ text: "声纹画预览与导出…", action: () => void openVoiceprint(project) }),
+							await MenuItem.new({ text: "导出声纹画 PNG…", action: () => void quickExportVoiceprint(project) }),
+						]
+					: []),
+				await MenuItem.new({ text: "在访达中显示", action: () => void reveal(project) }),
+				await PredefinedMenuItem.new({ item: "Separator" }),
+				await MenuItem.new({ text: "移到废纸篓…", action: () => void remove(project) }),
+			];
+			const menu = await Menu.new({ items });
 			await menu.popup();
 		} catch {
 			// 浏览器开发环境没有原生菜单
@@ -350,6 +392,19 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						<option value="name">按名称</option>
 						<option value="duration">按时长</option>
 					</select>
+					<select
+						className="home-sort"
+						value={vpStyle}
+						onChange={(event) => updateVpStyle(event.target.value as VoiceprintStyle)}
+						aria-label="声纹画风"
+						title="切换声纹画风格"
+					>
+						{VOICEPRINT_STYLES.map((item) => (
+							<option key={item.id} value={item.id}>
+								{item.label}
+							</option>
+						))}
+					</select>
 					{info && (
 						<button type="button" className="ghost icon" onClick={() => void revealItemInDir(info.projectsDir)} title="在访达中打开节目目录" aria-label="打开节目目录">
 							<IconFolder size={15} />
@@ -384,13 +439,22 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						<section className="home-block">
 							<h2 className="home-caption">继续</h2>
 							<div className="continue-card">
+								<button
+									type="button"
+									className="vp-thumb-btn continue-vp"
+									onClick={() => void openVoiceprint(recent)}
+									title="预览与导出声纹画"
+									aria-label={`预览「${recent.name}」的声纹画`}
+								>
+									<VoiceprintThumb projectId={recent.id} updatedAt={recent.updatedAt} active style={vpStyle} width={88} height={56} />
+								</button>
 								<div className="continue-copy">
 									<strong>{recent.name}</strong>
 									<span>
 										{PHASE_LABEL[phaseOf(recent)]} · {friendlyDate(recent.updatedAt)}
 									</span>
 								</div>
-								<Glyph id={recent.id} bars={64} live />
+								<div className="spacer" />
 								<span className="continue-time mono">{clock(recent.duration)}</span>
 								<button type="button" className="primary" onClick={() => onOpen(recent.id)}>
 									{recent.transcribed ? "继续剪辑" : "继续"}
@@ -418,16 +482,37 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 								{filtered.map((project) => {
 									const phase = phaseOf(project);
 									return (
-										<button
+										<div
 											key={project.id}
-											type="button"
 											role="row"
+											tabIndex={0}
 											className="episode-row"
 											onClick={() => onOpen(project.id)}
+											onKeyDown={(event) => {
+												if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+													event.preventDefault();
+													onOpen(project.id);
+												}
+											}}
 											onContextMenu={(event) => void contextMenu(event, project)}
 										>
 											<span className="episode-name" role="cell">
-												<Glyph id={project.id} bars={7} live={project.duration > 0} />
+												{project.duration > 0 ? (
+													<button
+														type="button"
+														className="vp-thumb-btn row-vp"
+														title="预览与导出声纹画"
+														aria-label={`预览「${project.name}」的声纹画`}
+														onClick={(event) => {
+															event.stopPropagation();
+															void openVoiceprint(project);
+														}}
+													>
+														<VoiceprintThumb projectId={project.id} updatedAt={project.updatedAt} active style={vpStyle} width={34} height={26} />
+													</button>
+												) : (
+													<span className="vp-thumb-empty" aria-hidden="true" />
+												)}
 												<strong>{project.name}</strong>
 											</span>
 											<span role="cell">
@@ -439,7 +524,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 											<span role="cell" className="muted">
 												{friendlyDate(project.updatedAt)}
 											</span>
-										</button>
+										</div>
 									);
 								})}
 							</div>
@@ -447,6 +532,16 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					</section>
 				</main>
 			</div>
+
+			{vpPreview && (
+				<VoiceprintModal
+					project={vpPreview.project}
+					features={vpPreview.features}
+					style={vpStyle}
+					onStyleChange={updateVpStyle}
+					onClose={() => setVpPreview(null)}
+				/>
+			)}
 		</div>
 	);
 }

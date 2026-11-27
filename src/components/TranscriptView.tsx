@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/format、lib/stores、lib/timeline 与 TimelineCanvas 音轨配色
+ * [INPUT]: 依赖 lib/api、lib/format、lib/inkFollow、lib/stores、lib/timeline 与 TimelineCanvas 音轨配色
  * [OUTPUT]: 导出 TranscriptView 组件、WordSelection 类型及 selectionKeys 工具函数
- * [POS]: 文本驱动剪辑核心视图，支持拖拽选词、隐藏已删字、搜索高亮、内联改字、章节标记与实时播放跟随
+ * [POS]: 文本驱动剪辑核心视图，支持拖拽选词、隐藏已删字、搜索高亮、内联改字、章节标记与墨迹跟随高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Marker, Project, Timeline, Track } from "../lib/api";
 import { clock, isCjk } from "../lib/format";
+import { buildInkIndex, extrapolate, InkFollower, type InkMode, type InkSurface } from "../lib/inkFollow";
 import { playback } from "../lib/stores";
 import { type MergedWord, mergedWords, outputToSession, sessionToOutput } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
@@ -51,6 +52,7 @@ function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] {
 }
 
 interface ParagraphProps {
+	pIndex: number;
 	paragraph: Paragraph;
 	merged: MergedWord[];
 	track: Track;
@@ -70,6 +72,7 @@ interface ParagraphProps {
 }
 
 const ParagraphView = memo(function ParagraphView({
+	pIndex,
 	paragraph,
 	merged,
 	track,
@@ -130,7 +133,7 @@ const ParagraphView = memo(function ParagraphView({
 	}
 	if (visibleWords === 0 && markers.length === 0) return null;
 	return (
-		<div className="para">
+		<div className="para" data-p={pIndex}>
 			<div className="para-head-row">
 				<button
 					type="button"
@@ -204,8 +207,31 @@ export function TranscriptView({
 }: Props) {
 	const merged = useMemo(() => mergedWords(project), [project]);
 	const groups = useMemo(() => paragraphs(project, merged), [project, merged]);
+	const inkIndex = useMemo(
+		() =>
+			buildInkIndex(
+				merged.map((m) => ({
+					start: m.start,
+					end: m.end,
+					deleted: project.tracks[m.track].words[m.index].deleted,
+				})),
+				groups,
+			),
+		[groups, merged, project.tracks],
+	);
 	const [editing, setEditing] = useState(-1);
 	const container = useRef<HTMLDivElement>(null);
+	const pillRef = useRef<HTMLDivElement>(null);
+	const pillBodyRef = useRef<HTMLDivElement>(null);
+	const wordNodesRef = useRef<Array<HTMLElement | null>>([]);
+	const paraNodesRef = useRef<Array<HTMLElement | null>>([]);
+	const activeWordElRef = useRef<HTMLElement | null>(null);
+	const activeWordIdxRef = useRef(-1);
+	const curParaRef = useRef(-1);
+	const readCountRef = useRef(0);
+	const leapFlipRef = useRef(false);
+	const sampleRef = useRef({ time: 0, speed: 1, playing: false, receivedAt: 0 });
+	const followerRef = useRef<InkFollower | null>(null);
 	const dragging = useRef(false);
 	const downAt = useRef<{ index: number; shift: boolean } | null>(null);
 	const latest = useRef({ merged, timeline, follow });
@@ -235,41 +261,174 @@ export function TranscriptView({
 		node?.scrollIntoView({ block: "center", behavior: "smooth" });
 	}, [activeHit]);
 
-	useEffect(() => {
-		let active: Element | null = null;
-		let lastIndex = -2;
-		const update = () => {
-			const { merged, timeline, follow } = latest.current;
-			const element = container.current;
-			if (!element) return;
-			const session = outputToSession(timeline, playback.get().time);
-			let lo = 0;
-			let hi = merged.length;
-			while (lo < hi) {
-				const mid = (lo + hi) >> 1;
-				if (merged[mid].start <= session) lo = mid + 1;
-				else hi = mid;
+	const placeBlock = useCallback((word: number, leap: boolean) => {
+		const el = container.current;
+		const pill = pillRef.current;
+		const body = pillBodyRef.current;
+		if (!el || !pill) return;
+		const span = word >= 0 ? wordNodesRef.current[word] : null;
+		if (!span) {
+			pill.style.opacity = "0";
+			return;
+		}
+		// 先读几何坐标再写样式，避免同帧强制重排
+		const sr = span.getBoundingClientRect();
+		const cr = el.getBoundingClientRect();
+		const sl = el.scrollLeft;
+		const st = el.scrollTop;
+		if (latest.current.follow && playback.get().playing) {
+			if (sr.top < cr.top + 40 || sr.bottom > cr.bottom - 40) {
+				const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+				span.scrollIntoView({ block: "center", behavior: reduced ? "auto" : "smooth" });
 			}
-			const index = lo - 1 >= 0 && merged[lo - 1].end + 0.25 >= session ? lo - 1 : -1;
-			if (index === lastIndex && active?.isConnected) return;
-			lastIndex = index;
-			active?.classList.remove("now");
-			active = index >= 0 ? element.querySelector(`[data-m="${index}"]`) : null;
-			if (active) {
-				active.classList.add("now");
-				if (follow && playback.get().playing) {
-					const box = active.getBoundingClientRect();
-					const view = element.getBoundingClientRect();
-					if (box.top < view.top + 40 || box.bottom > view.bottom - 40) {
-						active.scrollIntoView({ block: "center", behavior: "smooth" });
-					}
+		}
+		const x = sr.left - cr.left + sl - 3;
+		const y = sr.top - cr.top + st - 1;
+		const w = Math.max(8, sr.width + 6);
+		const h = Math.max(12, sr.height + 2);
+		pill.style.opacity = "1";
+		pill.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+		pill.style.width = `${w.toFixed(1)}px`;
+		pill.style.height = `${h.toFixed(1)}px`;
+		if (leap && body) {
+			leapFlipRef.current = !leapFlipRef.current;
+			body.classList.remove("leap-a", "leap-b");
+			body.classList.add(leapFlipRef.current ? "leap-a" : "leap-b");
+		}
+	}, []);
+
+	if (!followerRef.current) {
+		const surface: InkSurface = {
+			block(word, leap) {
+				placeBlock(word, leap);
+			},
+			word(next) {
+				if (activeWordElRef.current) {
+					activeWordElRef.current.classList.remove("ink-now");
+					activeWordElRef.current.style.removeProperty("--ink-fill");
 				}
+				activeWordIdxRef.current = next;
+				const nextEl = next >= 0 ? (wordNodesRef.current[next] ?? null) : null;
+				if (nextEl) nextEl.classList.add("ink-now");
+				activeWordElRef.current = nextEl;
+			},
+			frontier(next) {
+				const paras = paraNodesRef.current;
+				if (curParaRef.current >= 0 && curParaRef.current !== next) {
+					paras[curParaRef.current]?.classList.remove("ink-cur");
+				}
+				const targetRead = next < 0 ? 0 : Math.min(next, paras.length);
+				if (targetRead > readCountRef.current) {
+					for (let p = readCountRef.current; p < targetRead; p++) paras[p]?.classList.add("ink-read");
+				} else if (targetRead < readCountRef.current) {
+					for (let p = targetRead; p < readCountRef.current; p++) paras[p]?.classList.remove("ink-read");
+				}
+				readCountRef.current = targetRead;
+				if (next >= 0 && next < paras.length) {
+					const el = paras[next];
+					if (el) {
+						el.classList.remove("ink-read");
+						el.classList.add("ink-cur");
+					}
+					curParaRef.current = next;
+				} else {
+					curParaRef.current = -1;
+				}
+			},
+			progress(value) {
+				activeWordElRef.current?.style.setProperty("--ink-fill", `${value}%`);
+			},
+			mode(mode: InkMode) {
+				if (pillRef.current) pillRef.current.dataset.mode = mode;
+			},
+		};
+		followerRef.current = new InkFollower(inkIndex, surface);
+	}
+
+	// 文稿/视图/字体变化后一次扫描建立 O(1) DOM 索引并对齐高亮
+	useLayoutEffect(() => {
+		const el = container.current;
+		const words = new Array<HTMLElement | null>(inkIndex.count).fill(null);
+		const paras = new Array<HTMLElement | null>(groups.length).fill(null);
+		if (el) {
+			for (const node of el.querySelectorAll<HTMLElement>("[data-m]")) {
+				const idx = Number(node.dataset.m);
+				if (idx >= 0 && idx < words.length) words[idx] = node;
+			}
+			for (const node of el.querySelectorAll<HTMLElement>("[data-p]")) {
+				node.classList.remove("ink-read", "ink-cur");
+				const idx = Number(node.dataset.p);
+				if (idx >= 0 && idx < paras.length) paras[idx] = node;
+			}
+		}
+		if (activeWordElRef.current) {
+			activeWordElRef.current.classList.remove("ink-now");
+			activeWordElRef.current.style.removeProperty("--ink-fill");
+		}
+		wordNodesRef.current = words;
+		paraNodesRef.current = paras;
+		activeWordElRef.current = null;
+		activeWordIdxRef.current = -1;
+		curParaRef.current = -1;
+		readCountRef.current = 0;
+		const status = playback.get();
+		sampleRef.current = { time: status.time, speed: status.speed || 1, playing: status.playing, receivedAt: performance.now() };
+		followerRef.current?.reset(inkIndex);
+		followerRef.current?.update(outputToSession(latest.current.timeline, status.time), status.playing);
+	}, [inkIndex, groups.length, hideDeleted, editing, fontFamily, fontSize]);
+
+	// 时间轴剪辑范围变化时同步一次位置
+	useEffect(() => {
+		const status = playback.get();
+		if (!status.playing) {
+			followerRef.current?.update(outputToSession(timeline, status.time), false);
+		}
+	}, [timeline]);
+
+	// 播放中走 rAF + 倍速外推；暂停时停掉循环，零空转
+	useEffect(() => {
+		let frame = 0;
+		const tick = (now: number) => {
+			const sample = sampleRef.current;
+			if (!sample.playing) {
+				frame = 0;
+				return;
+			}
+			const out = extrapolate(sample.time, sample.speed, true, sample.receivedAt, now);
+			followerRef.current?.update(outputToSession(latest.current.timeline, out), true);
+			frame = requestAnimationFrame(tick);
+		};
+		const sync = () => {
+			const s = playback.get();
+			sampleRef.current = { time: s.time, speed: s.speed || 1, playing: s.playing, receivedAt: performance.now() };
+			if (s.playing) {
+				if (!frame) frame = requestAnimationFrame(tick);
+			} else {
+				if (frame) {
+					cancelAnimationFrame(frame);
+					frame = 0;
+				}
+				followerRef.current?.update(outputToSession(latest.current.timeline, s.time), false);
 			}
 		};
-		const stop = playback.subscribe(update);
-		update();
-		return stop;
+		const stop = playback.subscribe(sync);
+		sync();
+		return () => {
+			stop();
+			if (frame) cancelAnimationFrame(frame);
+		};
 	}, []);
+
+	// 窗口或侧栏宽度变化导致换行时，重算底色块位置
+	useEffect(() => {
+		const el = container.current;
+		if (!el || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => {
+			if (activeWordIdxRef.current >= 0) placeBlock(activeWordIdxRef.current, false);
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [placeBlock]);
 
 	const markersByParagraph = useMemo(() => {
 		const map = new Map<number, Marker[]>();
@@ -357,12 +516,20 @@ export function TranscriptView({
 				if (index >= 0) setEditing(index);
 			}}
 		>
+			<div className="ink-pill" ref={pillRef} data-mode="still" aria-hidden="true">
+				<div
+					className="ink-pill-body"
+					ref={pillBodyRef}
+					onAnimationEnd={() => pillBodyRef.current?.classList.remove("leap-a", "leap-b")}
+				/>
+			</div>
 			{groups.map((paragraph, pIndex) => {
 				const track = project.tracks[paragraph.track];
 				const inside = selTo >= paragraph.from && selFrom < paragraph.to;
 				return (
 					<ParagraphView
 						key={`${paragraph.track}-${merged[paragraph.from].index}`}
+						pIndex={pIndex}
 						paragraph={paragraph}
 						merged={merged}
 						track={track}

@@ -1,4 +1,9 @@
-/* [POS]: 弹窗骨架、通用预设行、通知吐司与快捷键弹窗样式；设置页样式在 settings.css */
+/*
+ * [INPUT]: 依赖 styles/tokens.css 的浮层、阴影与边框令牌
+ * [OUTPUT]: 弹窗骨架、通知吐司、快捷键速查及声纹画预览弹窗（.vp-modal/.vp-stage/.vp-canvas）样式
+ * [POS]: 全局模态浮层与吐司反馈视觉层
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 .modal-backdrop {
 	position: fixed;
 	inset: 0;
@@ -149,4 +154,34 @@
 	padding: 6px 0;
 	border-bottom: 1px solid var(--line);
 	font-size: 12.5px;
+}
+
+/* 声纹画预览与导出弹窗 */
+.vp-modal {
+	width: min(460px, 92vw);
+}
+
+.vp-stage {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 14px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--bg-deep);
+}
+
+.vp-canvas {
+	width: min(380px, 100%);
+	aspect-ratio: 1;
+	border-radius: var(--radius-sm);
+	box-shadow: var(--shadow-md);
+}
+
+.vp-controls {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
 }

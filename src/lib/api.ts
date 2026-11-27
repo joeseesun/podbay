@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke
- * [OUTPUT]: 导出全部后端数据类型（Project、Settings、TaskEvent、PipelineRecord 等）与 api 调用表、errorText
- * [POS]: 前端与 Rust 后端之间唯一的 IPC 层。类型与 src-tauri 的 serde 结构一一对应（camelCase）
+ * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri 的 serde 结构、podcast_core 模型字段一一对应（camelCase）
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、Settings、PipelineRecord、VoiceprintFeatures 等）、api IPC 调用表与 errorText 工具
+ * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { invoke } from "@tauri-apps/api/core";
@@ -159,6 +159,16 @@ export interface Show {
 export interface ShowLibrary {
 	shows: Show[];
 	currentId: string;
+}
+
+/** 声纹画特征（Rust podcast_core::voiceprint::Voiceprint）。turns 中 255 表示无人说话 */
+export interface VoiceprintFeatures {
+	duration: number;
+	energy: number[];
+	turns: number[];
+	pitch: number[];
+	speakers: number;
+	switches: number;
 }
 
 export interface TaskEvent {
@@ -380,6 +390,7 @@ export const api = {
 	createShow: (name: string) => invoke<Show>("create_show", { name }),
 	setCurrentShow: (id: string) => invoke<ShowLibrary>("set_current_show", { id }),
 	assetPeaks: (projectId: string, asset: string) => invoke<ArrayBuffer>("asset_peaks", { projectId, asset }),
+	voiceprint: (projectId: string) => invoke<VoiceprintFeatures | null>("voiceprint", { projectId }),
 	importAudio: (request: {
 		projectId: string;
 		paths: string[];

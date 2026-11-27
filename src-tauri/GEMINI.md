@@ -2,9 +2,8 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
-<<<<<<< HEAD
 src/main.rs: Tauri 应用入口与全量 IPC 命令注册表；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线
-src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨控音、试音体检、自定义音效垫、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写路径以 pub(crate) 开放给流水线。已超 800 行，新功能不再往里加
+src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨控音、试音体检、自定义音效垫、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写路径以 pub(crate) 开放给流水线。已超 800 行，新功能不再往里加
 src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存节目名、主播、封面风格、声音标识、口播模板、术语表；shows/current.txt 记当前节目；migrate/adopt 按 JSON 值只改 showId，把无主或指向已删节目的期归入默认节目，幂等且保留未知字段
 src/show_commands.rs: 节目 IPC 命令（list_shows、save_show、create_show、set_current_show），独立于 commands.rs
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送

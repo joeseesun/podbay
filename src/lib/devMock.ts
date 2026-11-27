@@ -1,12 +1,13 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/api/mocks 的 mockIPC 与 mockWindows；依赖 lib/api 的数据类型
- * [OUTPUT]: 导出 installDevMock，在纯浏览器开发环境模拟 Tauri 后端
+ * [INPUT]: 依赖 @tauri-apps/api/mocks 的 mockIPC 与 mockWindows；依赖 lib/api 的数据类型与 lib/voiceprint 的 mulberry32
+ * [OUTPUT]: 导出 installDevMock，在纯浏览器开发环境模拟 Tauri 后端（含确定性声纹画特征）
  * [POS]: lib 的开发期替身。main.tsx 仅在 DEV 且无 Tauri 宿主时动态加载它，生产包不含此文件。
  *        样例含两档播客（默认节目 + 第二档），用于核对节目库的播客切换与「播客」设置分区
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AppInfo, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, Word } from "./api";
+import type { AppInfo, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
+import { mulberry32 } from "./voiceprint";
 
 /* ============================== 样例数据 ============================== */
 
@@ -117,6 +118,45 @@ function peaks(): ArrayBuffer {
 	return out.buffer;
 }
 
+function mockVoiceprint(id: string): VoiceprintFeatures | null {
+	const summary = projects.find((item) => item.id === id);
+	if (!summary || summary.duration <= 0) return null;
+	let seed = 2166136261;
+	for (let i = 0; i < id.length; i++) {
+		seed ^= id.charCodeAt(i);
+		seed = Math.imul(seed, 16777619);
+	}
+	const rand = mulberry32(seed ^ Math.round(summary.duration));
+	const speakers = Math.max(1, Math.min(3, summary.tracks));
+	const energy: number[] = [];
+	const turns: number[] = [];
+	let current = 0;
+	let switches = 0;
+	for (let i = 0; i < 96; i++) {
+		const wave = 0.25 + 0.5 * Math.abs(Math.sin(i * 0.22 + rand() * 0.4)) + rand() * 0.25;
+		const silent = rand() < 0.08;
+		const level = silent ? 0.03 : Math.min(1, Math.round(wave * 1000) / 1000);
+		energy.push(level);
+		if (silent) {
+			turns.push(255);
+			continue;
+		}
+		if (speakers > 1 && rand() < 0.22) {
+			current = (current + 1 + Math.floor(rand() * (speakers - 1))) % speakers;
+			switches++;
+		}
+		turns.push(current);
+	}
+	const rawPitch = Array.from({ length: 24 }, (_, i) => {
+		const center = 7 + (seed % 7);
+		const dist = (i - center) / 3.8;
+		return Math.exp(-dist * dist) * (0.6 + rand() * 0.7);
+	});
+	const pitchSum = rawPitch.reduce((a, b) => a + b, 0) || 1;
+	const pitch = rawPitch.map((v) => Math.round((v / pitchSum) * 1000) / 1000);
+	return { duration: summary.duration, energy, turns, pitch, speakers, switches };
+}
+
 /* ============================== IPC 路由 ============================== */
 
 const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -147,6 +187,8 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	create_project: () => project("p0"),
 	update_project: (args) => project((args.project as Project).id).timeline,
 	asset_peaks: () => peaks(),
+	voiceprint: (args) => mockVoiceprint(String(args.projectId)),
+	save_poster_png: (args) => String(args.path ?? "voiceprint.png"),
 	list_models: () => models,
 	rescan_models: () => models,
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],

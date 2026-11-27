@@ -54,6 +54,7 @@ fn main() {
             show_commands::create_show,
             show_commands::set_current_show,
             commands::asset_peaks,
+            commands::voiceprint,
             commands::import_audio,
             commands::list_input_devices,
             commands::start_recording,

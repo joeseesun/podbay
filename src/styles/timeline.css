@@ -1,4 +1,9 @@
-/* [POS]: 时间线拖拽分隔条、波形画布、音轨头、三段居中式播控栏、立体声电平表与全屏录音室基础框架 */
+/*
+ * [INPUT]: 依赖 styles/tokens.css 令牌与 styles/workspace.css 的 .ink-pill 基础动效原语
+ * [OUTPUT]: 时间线抽屉、波形画布、音轨头、播控条、立体声电平表与录制台提词器墨迹（.pp）样式
+ * [POS]: 时间线与录制台基础视觉层，使提词器沿用 §8.1 墨色/淡墨与渐进填充语言
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 
 /* Resizable Splitter */
 .timeline-splitter {
@@ -498,10 +503,12 @@
 }
 
 .pp {
+	position: relative;
+	z-index: 1;
 	max-width: 30em;
 	margin: 0 auto 0.72em;
-	color: var(--text);
-	transition: opacity 0.35s, color 0.35s;
+	color: var(--muted);
+	transition: opacity 0.25s, color 0.25s;
 }
 
 .pp.gap {
@@ -509,12 +516,13 @@
 }
 
 .pp.read {
-	color: var(--faint);
-	opacity: 0.5;
+	color: var(--text-strong);
+	opacity: 0.72;
 }
 
 .pp.next {
-	opacity: 0.72;
+	color: var(--muted);
+	opacity: 0.82;
 }
 
 .pp.current {
@@ -523,16 +531,19 @@
 }
 
 .pp .sung {
-	color: var(--accent);
+	color: var(--text-strong);
 }
 
 .pp .singing {
 	--fill: 0%;
 	color: transparent;
-	background: linear-gradient(90deg, var(--accent) var(--fill), var(--text-strong) var(--fill));
+	background: linear-gradient(90deg, var(--text-strong) var(--fill), var(--muted) var(--fill));
 	-webkit-background-clip: text;
 	background-clip: text;
-	box-shadow: inset 0 -0.09em 0 var(--accent-border);
+}
+
+.pp .unseen {
+	color: var(--muted);
 }
 
 .prompter-progress {
@@ -681,7 +692,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.rec-clock.live .dot {
+	.rec-clock.live .dot,
+	.rec-timer .dot {
 		animation: none;
 	}
 
@@ -689,5 +701,12 @@
 	.progress > div,
 	.prompter-progress > div {
 		transition: none;
+	}
+
+	.pp .singing {
+		color: var(--text-strong);
+		background: none;
+		-webkit-background-clip: border-box;
+		background-clip: border-box;
 	}
 }

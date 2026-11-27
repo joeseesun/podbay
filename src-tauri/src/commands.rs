@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 AppState、store、show、media、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型与音频算法
- * [OUTPUT]: 导出全部常规 #[tauri::command]；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers 供流水线与测试复用
+ * [INPUT]: 依赖 AppState、store、show、media、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型、音频算法与 voiceprint 特征提取
+ * [OUTPUT]: 导出全部常规 #[tauri::command]（含声纹画特征与海报 PNG 导出）；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers 供流水线与测试复用
  * [POS]: 前端 IPC 的主体实现。节目（Show）命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移。已超 800 行，新功能放独立模块，这里只放薄命令
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -165,6 +165,46 @@ pub fn asset_peaks(
         std::fs::create_dir_all(store::cache_dir(&dir))?;
         std::fs::write(&cache, &peaks)?;
         Ok(tauri::ipc::Response::new(peaks))
+    })()
+    .or_fail()
+}
+
+/// 声纹画特征（PRODUCT.md §8.2）。从磁盘上的 project.json 读节目，不打开节目；
+/// 结果缓存在 cache/voiceprint.json，project.json 更新后失效。没有声音时返回 None
+#[tauri::command(async)]
+pub fn voiceprint(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> CmdResult<Option<podcast_core::voiceprint::Voiceprint>> {
+    use podcast_core::voiceprint::{VoiceSource, analyze};
+    (|| {
+        let dir = state.project_dir(&project_id)?;
+        let cache = store::cache_dir(&dir).join("voiceprint.json");
+        let fresh = match (std::fs::metadata(&cache), std::fs::metadata(dir.join(store::PROJECT_FILE))) {
+            (Ok(cached), Ok(project)) => cached.modified()? >= project.modified()?,
+            _ => false,
+        };
+        if fresh && let Ok(bytes) = std::fs::read(&cache) {
+            return Ok(serde_json::from_slice(&bytes).ok());
+        }
+        let project = store::load(&dir)?;
+        let duration = project.session_duration();
+        let mut assets = Vec::new();
+        for track in project.voice_tracks() {
+            let Some(name) = track.active_asset() else { continue };
+            valid_asset(name)?;
+            assets.push((state.asset(&store::assets_dir(&dir).join(name))?, track));
+        }
+        let print = (duration > 0.0 && !assets.is_empty()).then(|| {
+            let sources: Vec<VoiceSource> = assets
+                .iter()
+                .map(|(asset, track)| VoiceSource { asset, offset: track.offset, words: &track.words })
+                .collect();
+            analyze(&sources, duration)
+        });
+        std::fs::create_dir_all(store::cache_dir(&dir))?;
+        std::fs::write(&cache, serde_json::to_vec(&print)?)?;
+        Ok(print)
     })()
     .or_fail()
 }
