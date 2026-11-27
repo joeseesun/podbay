@@ -1,5 +1,59 @@
 /* [POS]: 专业播客录音室精密硬件风样式：广电级黄金区电平表、试音体检卡、实时多轨波形舞台、访谈提纲卡片与硬件风音效垫 */
 
+/* Precision Hardware Level Meter */
+.meter {
+	position: relative;
+	height: 14px;
+	border-radius: 4px;
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+	overflow: hidden;
+}
+
+.meter-fill {
+	height: 100%;
+	transition: width 0.04s linear;
+}
+
+.meter-fill.ok {
+	background: var(--ok);
+}
+
+.meter-fill.hot {
+	background: linear-gradient(90deg, var(--ok) 62%, var(--amber));
+}
+
+.meter-fill.clip {
+	background: linear-gradient(90deg, var(--ok) 50%, var(--amber) 78%, var(--rec));
+}
+
+.meter-label {
+	position: absolute;
+	right: 6px;
+	top: 0;
+	font-family: var(--font-mono);
+	font-size: 9.5px;
+	line-height: 12px;
+	color: var(--text-strong);
+	font-variant-numeric: tabular-nums;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.progress {
+	height: 3px;
+	margin-top: 6px;
+	border-radius: 999px;
+	background: var(--raise);
+	overflow: hidden;
+}
+
+.progress > div {
+	height: 100%;
+	background: var(--text-strong);
+	transition: width 0.2s ease;
+}
+
+
 .studio-meter-wrap {
 	display: flex;
 	flex-direction: column;

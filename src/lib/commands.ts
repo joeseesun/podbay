@@ -20,6 +20,7 @@ export type CommandId =
 	| "stage.publish"
 	| "timeline"
 	| "inspector"
+	| "outline"
 	| "find"
 	| "marker"
 	| "shortcuts";
@@ -43,6 +44,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
 	"stage.publish": { title: "发布台", accelerator: "CmdOrCtrl+3", menu: "view" },
 	timeline: { title: "显示/隐藏时间线", accelerator: "CmdOrCtrl+J", menu: "view" },
 	inspector: { title: "显示/隐藏检查器", accelerator: "CmdOrCtrl+\\", menu: "view" },
+	outline: { title: "显示/隐藏目录", accelerator: "CmdOrCtrl+Shift+\\", menu: "view" },
 	shortcuts: { title: "键盘快捷键", accelerator: "CmdOrCtrl+/", menu: "help" },
 };
 
@@ -122,6 +124,7 @@ export async function installAppMenu() {
 				await item("stage.publish"),
 				await sep(),
 				await item("timeline"),
+				await item("outline"),
 				await item("inspector"),
 				await sep(),
 				await Submenu.new({

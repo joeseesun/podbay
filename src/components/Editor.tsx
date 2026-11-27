@@ -27,11 +27,14 @@ import { newId, useClipEdits } from "../lib/useClipEdits";
 import { useProject } from "../lib/useProject";
 import { EditEmptyState } from "./EditEmptyState";
 import { EditorTimeline } from "./EditorTimeline";
-import { IconBookmark, IconScissors, IconUpload, IconWand } from "./Icons";
-import { CleanPanel, EnhancePanel, MarkersPanel } from "./Panels";
+import { IconScissors, IconUpload, IconWand } from "./Icons";
+import { OutlinePane } from "./OutlinePane";
+import { OverviewStrip } from "./OverviewStrip";
+import { EnhancePanel } from "./Panels";
 import { type PublishItem, PublishStage } from "./PublishStage";
 import { type RecordPhase, RecordStudio } from "./RecordStudio";
 import { RecoveryModal } from "./RecoveryModal";
+import { ReviewPanel } from "./ReviewPanel";
 import { SelectionPill } from "./SelectionPill";
 import type { SettingsLink } from "./SettingsView";
 import { ShortcutsModal } from "./ShortcutsModal";
@@ -40,12 +43,13 @@ import { type TranscriptFont, TranscriptToolbar } from "./TranscriptToolbar";
 import type { ViewMode } from "./TimelineCanvas";
 import { selectionKeys, TranscriptView, type WordSelection } from "./TranscriptView";
 import { TransportBar } from "./TransportBar";
+import { useEditorShortcuts } from "./useEditorShortcuts";
 import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
-type Tab = "clean" | "enhance" | "markers";
+type Tab = "clean" | "enhance";
 
 interface Props {
 	initial: ProjectView;
@@ -55,11 +59,6 @@ interface Props {
 	onSettings: (section?: SettingsLink) => void;
 }
 
-function isTyping(target: EventTarget | null): boolean {
-	const element = target as HTMLElement | null;
-	if (!element) return false;
-	return element.tagName === "INPUT" || element.tagName === "TEXTAREA" || element.tagName === "SELECT" || element.isContentEditable;
-}
 
 
 export function Editor({ initial, initialStage, settingsVersion, onBack, onSettings }: Props) {
@@ -74,6 +73,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [editTrigger, setEditTrigger] = useState(0);
 	const [tab, setTab] = useState<Tab>("clean");
 	const [sideOpen, setSideOpen] = useState(true);
+	const [outlineOpen, setOutlineOpen] = useState(true);
 	const [timelineOpen, setTimelineOpen] = useState(true);
 	const [timelineHeight, setTimelineHeight] = useState(256);
 	const [splitting, setSplitting] = useState(false);
@@ -258,6 +258,14 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	}, [fail, mode, selection, timeline]);
 
 	const merged = useMemo(() => mergedWords(project), [project]);
+	// 审阅面板的当前建议：映射成文稿里的字序号，复用搜索的高亮与滚动
+	const [reviewKeys, setReviewKeys] = useState<Array<[number, number]> | null>(null);
+	const reviewHits = useMemo(() => {
+		if (!reviewKeys?.length) return { set: null, first: -1 };
+		const wanted = new Set(reviewKeys.map(([t, i]) => `${t}:${i}`));
+		const set = new Set(merged.flatMap((m, n) => (wanted.has(`${m.track}:${m.index}`) ? [n] : [])));
+		return { set, first: Math.min(...set) };
+	}, [merged, reviewKeys]);
 
 	const search = useTranscriptSearch({ project, timeline, merged, seek, commit, say });
 
@@ -298,7 +306,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			const marker = { id: newId(), time: Math.max(0, sessionTime), label: (customLabel ?? fallback).trim() || fallback, kind };
 			commit({ ...project, markers: [...existing, marker].sort((a, b) => a.time - b.time) });
 			setSideOpen(true);
-			setTab("markers");
+			setOutlineOpen(true);
 			say(`已在 ${clock(sessionToOutput(timeline, marker.time))} 添加「${marker.label}」`);
 		},
 		[commit, project, say, timeline],
@@ -318,112 +326,34 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		[commit, project, say],
 	);
 
-	useEffect(() => {
-		const keydown = (event: KeyboardEvent) => {
-			const meta = event.metaKey || event.ctrlKey;
-			const key = event.key.toLowerCase();
-			// ⌘1/2/3 切台；Tauri 里原生菜单先接住，这里只服务浏览器开发环境
-			if (meta && ["1", "2", "3"].includes(key)) {
-				event.preventDefault();
-				if (!recLocked) setStage(key === "1" ? "record" : key === "2" ? "edit" : "publish");
-				return;
-			}
-			if (recording) return;
-			if (meta && key === "f") {
-				event.preventDefault();
-				search.show();
-				return;
-			}
-			if (meta && key === "\\") {
-				event.preventDefault();
-				setSideOpen((v) => !v);
-				return;
-			}
-			if (meta && key === "j") {
-				event.preventDefault();
-				setTimelineOpen((v) => !v);
-				return;
-			}
-			if (meta && key === "0") {
-				event.preventDefault();
-				setFitSignal((n) => n + 1);
-				return;
-			}
-			if (isTyping(event.target)) {
-				if (event.key === "Escape" && search.open) search.hide();
-				return;
-			}
-			if (meta && key === "z") {
-				event.preventDefault();
-				if (event.shiftKey) handle.redo();
-				else handle.undo();
-			} else if (meta && key === "y") {
-				event.preventDefault();
-				handle.redo();
-			} else if (event.key === " ") {
-				event.preventDefault();
-				togglePlay();
-			} else if (event.key === "Backspace" || event.key === "Delete") {
-				event.preventDefault();
-				if (wordSel) toggleWords();
-				else if (selection) cutSelection();
-				else if (selectedClip) deleteClip();
-			} else if (key === "c" && wordSel) {
-				event.preventDefault();
-				setEditTrigger((n) => n + 1);
-			} else if (key === "m") {
-				event.preventDefault();
-				addMarker("chapter");
-			} else if (key === "s" && selectedClip) {
-				event.preventDefault();
-				splitSelectedClip();
-			} else if (event.shiftKey && key === "j") {
-				event.preventDefault();
-				setSpeed(Math.max(0.75, (playback.get().speed || 1) - 0.25));
-			} else if (event.shiftKey && key === "k") {
-				event.preventDefault();
-				setSpeed(1);
-			} else if (event.shiftKey && key === "l") {
-				event.preventDefault();
-				setSpeed(Math.min(2, (playback.get().speed || 1) + 0.25));
-			} else if (event.key === "?") {
-				event.preventDefault();
-				setShortcutsOpen((v) => !v);
-			} else if (event.key === "Escape") {
-				setWordSel(null);
-				setSelection(null);
-				setSelectedClip(null);
-				search.hide();
-				setShortcutsOpen(false);
-			} else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-				event.preventDefault();
-				const step = event.shiftKey ? 1 : 5;
-				seek(playback.get().time + (event.key === "ArrowLeft" ? -step : step));
-			} else if (event.key === "=" || event.key === "+") {
-				setPps((value) => Math.min(400, value * 1.5));
-			} else if (event.key === "-") {
-				setPps((value) => Math.max(2, value / 1.5));
-			}
-		};
-		window.addEventListener("keydown", keydown);
-		return () => window.removeEventListener("keydown", keydown);
-	}, [
-		addMarker,
-		cutSelection,
-		deleteClip,
-		handle,
+	useEditorShortcuts({
 		recLocked,
 		recording,
+		setStage,
 		search,
-		seek,
-		selectedClip,
-		selection,
-		setSpeed,
-		splitSelectedClip,
+		setSideOpen,
+		setOutlineOpen,
+		setTimelineOpen,
+		setShortcutsOpen,
+		setFitSignal,
+		setEditTrigger,
+		setPps,
+		handle,
 		togglePlay,
-		toggleWords,
+		seek,
+		setSpeed,
 		wordSel,
-	]);
+		setWordSel,
+		toggleWords,
+		selection,
+		setSelection,
+		cutSelection,
+		selectedClip,
+		setSelectedClip,
+		deleteClip,
+		splitSelectedClip,
+		addMarker,
+	});
 
 	const startResize = (event: React.MouseEvent) => {
 		event.preventDefault();
@@ -497,12 +427,10 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 
 	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : "Whisper";
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
-	const markerCount = (project.markers ?? []).length;
 
 	const inspectorTabs: Array<{ id: Tab; label: string; title: string; icon: React.ReactNode; count?: number }> = [
 		{ id: "clean", label: "审阅", title: "审阅与精简", icon: <IconScissors size={16} /> },
 		{ id: "enhance", label: "声音", title: "声音美化与降噪", icon: <IconWand size={16} /> },
-		{ id: "markers", label: "标记", title: "章节与金句标记", icon: <IconBookmark size={16} />, count: markerCount },
 	];
 	const activeInspector = inspectorTabs.find((item) => item.id === tab) ?? inspectorTabs[0];
 
@@ -548,6 +476,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	useCommand("importSplit", canSwitch ? () => void importFiles("voice", true) : null);
 	useCommand("timeline", stage === "edit" ? () => setTimelineOpen((v) => !v) : null);
 	useCommand("inspector", stage === "edit" ? () => setSideOpen((v) => !v) : null);
+	useCommand("outline", stage === "edit" ? () => setOutlineOpen((v) => !v) : null);
 	useCommand("marker", stage !== "record" ? () => addMarker("chapter") : null);
 	useCommand("shortcuts", () => setShortcutsOpen((v) => !v));
 	useCommand("find", stage === "edit" && transcribed ? search.show : null);
@@ -621,6 +550,9 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			{stage === "edit" && (
 				<>
 			<div className="workspace">
+				{outlineOpen && voiceTracks.length > 0 && (
+					<OutlinePane project={project} timeline={timeline} commit={commit} onSeek={seek} onAdd={(kind) => addMarker(kind)} onInfo={say} />
+				)}
 				<section className="main-column">
 					{transcribed && (
 						<TranscriptToolbar
@@ -648,8 +580,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 						hideDeleted={hideDeleted}
 						fontFamily={txFont}
 						fontSize={txSize}
-						searchHits={search.hits}
-						activeHit={search.activeHit}
+						searchHits={search.open ? search.hits : reviewHits.set}
+						activeHit={search.open ? search.activeHit : reviewHits.first}
 						editTrigger={editTrigger}
 						empty={
 							<EditEmptyState
@@ -690,20 +622,18 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 							<div className="tab-body">
 								{tab === "clean" && !transcribed && <p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>}
 								{tab === "clean" && transcribed && (
-									<CleanPanel
+									<ReviewPanel
 										project={project}
 										timeline={timeline}
 										commit={commit}
-										onSeek={seek}
-										onAiReview={aiReview}
+										active={sideOpen && !search.open}
 										reviewing={busy("review")}
+										onAiReview={aiReview}
 										onRedetect={() => api.detectFillers(project.id).catch(fail)}
+										onFocus={setReviewKeys}
 									/>
 								)}
 								{tab === "enhance" && <EnhancePanel project={project} commit={commit} onError={fail} />}
-								{tab === "markers" && (
-									<MarkersPanel project={project} timeline={timeline} commit={commit} onSeek={seek} onAdd={(kind) => addMarker(kind)} onInfo={say} />
-								)}
 							</div>
 						</div>
 						<nav className="inspector-rail" role="tablist" aria-label="检查器工具">
@@ -767,6 +697,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				</>
 			)}
 
+			{stage !== "record" && project.tracks.length > 0 && <OverviewStrip project={project} timeline={timeline} onSeek={seek} />}
 			{stage !== "record" && (
 			<TransportBar
 				status={status}

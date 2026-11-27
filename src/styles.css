@@ -1,9 +1,11 @@
-/* [POS]: 全局样式入口，按令牌、弹窗、首页、工作台外壳、工作区、时间线、录音室与设置页八层模块化组合 */
+/* [POS]: 全局样式入口：令牌、弹窗、节目库、工作台外壳、剪辑台（含审阅/目录/概览）、时间线、录制台、设置页（含外观）按层组合 */
 @import "./styles/tokens.css";
 @import "./styles/modals.css";
 @import "./styles/home.css";
 @import "./styles/workbench.css";
 @import "./styles/workspace.css";
+@import "./styles/edit-panels.css";
 @import "./styles/timeline.css";
 @import "./styles/studio.css";
 @import "./styles/settings.css";
+@import "./styles/settings-appearance.css";

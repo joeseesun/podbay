@@ -1,0 +1,342 @@
+/* [POS]: 剪辑台的审阅队列卡片、左侧目录与全片概览条样式（DESIGN.md §4.2、§4.3、§3.2） */
+
+/* ============================== 审阅队列（DESIGN.md §4.3） ============================== */
+.review-card {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px 13px;
+	border: 1px solid var(--line-2);
+	border-radius: var(--radius-lg);
+	background: var(--panel-2);
+	box-shadow: var(--shadow-sm);
+}
+
+.review-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 12px;
+}
+
+.kind-tag {
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var(--amber-soft);
+	color: var(--amber);
+	font-weight: 600;
+}
+
+.review-time {
+	padding: 0;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.review-time:hover {
+	color: var(--text-strong);
+}
+
+.review-count {
+	margin-left: auto;
+	color: var(--faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.review-context {
+	font-family: var(--font-reading);
+	font-size: 15px;
+	line-height: 1.8;
+	color: var(--muted);
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+/* 建议剪的字：琥珀色虚下划线，不用色块底 */
+.review-context mark {
+	background: none;
+	color: var(--text-strong);
+	font-weight: 600;
+	text-decoration: underline dashed var(--amber);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 4px;
+}
+
+.review-decide {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+}
+
+.review-decide button {
+	justify-content: center;
+	height: 30px;
+}
+
+.review-nav {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-top: 6px;
+	border-top: 1px solid var(--line);
+}
+
+.flip-up {
+	transform: rotate(180deg);
+}
+
+.review kbd {
+	margin-left: 3px;
+	padding: 0 4px;
+	border-radius: 3px;
+	background: var(--line);
+	font-family: var(--font-mono);
+	font-size: 10px;
+	opacity: 0.8;
+}
+
+.review .primary kbd {
+	background: rgba(255, 255, 255, 0.16);
+}
+
+.review-done {
+	padding: 14px;
+	border-radius: var(--radius-lg);
+	background: var(--ok-soft);
+	color: var(--text-strong);
+	font-size: 12.5px;
+}
+
+.review-kinds {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	border-top: 1px solid var(--line);
+}
+
+.review-kinds li {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 0;
+	border-bottom: 1px solid var(--line);
+}
+
+.review-kind-name {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	font-size: 12.5px;
+}
+
+.review-kind-name strong {
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+.review-rule {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--panel-2);
+}
+
+.review-rule-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 9px 12px;
+	color: var(--text-strong);
+	font-size: 12.5px;
+	text-align: left;
+}
+
+.review-rule-head > span:nth-child(2) {
+	margin-left: auto;
+}
+
+.review-rule-head svg {
+	color: var(--muted);
+	transition: transform 0.2s ease-out;
+}
+
+.review-rule.open .review-rule-head svg {
+	transform: rotate(180deg);
+}
+
+.review-rule-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 0 12px 12px;
+}
+
+/* ============================== 目录（DESIGN.md §4.2） ============================== */
+.outline {
+	width: 220px;
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 12px 8px;
+	overflow-y: auto;
+	border-right: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.outline-head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0 4px 4px 8px;
+	color: var(--muted);
+	font-size: 11.5px;
+	font-weight: 600;
+}
+
+.outline-head > span {
+	flex: 1;
+}
+
+.outline-empty {
+	padding: 4px 8px;
+	color: var(--muted);
+	font-size: 12px;
+	line-height: 1.6;
+}
+
+.outline-empty kbd {
+	padding: 0 4px;
+	border-radius: 3px;
+	background: var(--line);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+}
+
+.outline-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.outline-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 28px;
+	padding: 0 4px 0 6px;
+	border-radius: var(--radius-sm);
+}
+
+.outline-row:hover,
+.outline-row:focus-within {
+	background: var(--raise);
+}
+
+/* 当前章节：底色 + 字重，不用竖条 */
+.outline-row.current {
+	background: var(--raise);
+}
+
+.outline-row.current .outline-label {
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+.outline-time {
+	flex: none;
+	padding: 0 2px;
+	color: var(--faint);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.outline-time:hover {
+	color: var(--text-strong);
+}
+
+.outline-label {
+	flex: 1;
+	min-width: 0;
+	height: 22px;
+	padding: 0 4px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--text);
+	font-size: 12.5px;
+	text-overflow: ellipsis;
+}
+
+.outline-label:focus {
+	border-color: var(--line-2);
+	background: var(--field-bg);
+	outline: none;
+}
+
+.outline-remove {
+	flex: none;
+	padding: 2px;
+	color: var(--faint);
+	opacity: 0;
+}
+
+.outline-row:hover .outline-remove,
+.outline-remove:focus-visible {
+	opacity: 1;
+}
+
+.outline-remove:hover {
+	color: var(--red);
+}
+
+.outline-group {
+	margin-top: 10px;
+}
+
+.outline-group-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 4px 8px;
+	color: var(--muted);
+	font-size: 11.5px;
+	font-weight: 600;
+}
+
+.outline-group-head svg {
+	transform: rotate(-90deg);
+	transition: transform 0.2s ease-out;
+}
+
+.outline-group.open .outline-group-head svg {
+	transform: none;
+}
+
+.outline-count {
+	margin-left: auto;
+	color: var(--faint);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ============================== 全片概览条（DESIGN.md §3.2） ============================== */
+.overview {
+	flex: none;
+	padding: 4px 14px 0;
+	border-top: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.overview-canvas {
+	display: block;
+	width: 100%;
+	cursor: col-resize;
+}
