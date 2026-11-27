@@ -579,13 +579,22 @@ fn record(
             let mutes_w = rt.mutes.clone();
             let gains_w = rt.gains.clone();
             let sc_w = rt.soundcheck.clone();
+            let stop_w = rt.stop.clone();
             let writer = std::thread::spawn(move || -> anyhow::Result<Vec<RawTake>> {
                 let mut targets = targets;
                 let mut mono = Vec::new();
                 let mut down = Downsample::new(rate);
                 let mut small = Vec::new();
                 let mut last_sync = Instant::now();
-                while let Ok(block) = rx.recv() {
+                // 不能只靠「发送端全部释放」来结束：cpal 在 macOS 上丢掉音频流后，
+                // 回调闭包（持有发送端）可能不会释放，rx.recv() 会永远阻塞，
+                // 进而卡死 stop_recording。改为带超时接收，停止后排空队列即退出。
+                loop {
+                    let block = match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(block) => block,
+                        Err(mpsc::RecvTimeoutError::Timeout) if !stop_w.load(Ordering::Relaxed) => continue,
+                        Err(_) => break,
+                    };
                     for target in &mut targets {
                         mono.clear();
                         let muted = mutes_w[target.level].load(Ordering::Relaxed);
@@ -654,8 +663,10 @@ fn record(
             let gains = rt.gains.clone();
             let elapsed = elapsed.clone();
             let primary = device_index == 0;
+            let stopped = rt.stop.clone();
             let handle = move |block: Vec<f32>| {
-                if paused.load(Ordering::Relaxed) {
+                // 停止后即使音频流没被真正释放，也不再送数据
+                if paused.load(Ordering::Relaxed) || stopped.load(Ordering::Relaxed) {
                     return;
                 }
                 let frames = block.len() / channels;

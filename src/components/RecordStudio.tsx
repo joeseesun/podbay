@@ -87,6 +87,11 @@ function initialStageFor(script: string): StageTab {
 	return "prompter";
 }
 
+/** 后端某一步若迟迟不返回，就报错而不是让录音队列无声地卡住 */
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+	return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
+}
+
 export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onPhase }: Props) {
 	const script = project.script ?? "";
 	const hasScript = script.trim().length > 0;
@@ -411,7 +416,10 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				}
 				if (monitoring.current) {
 					monitoring.current = false;
-					await api.stopRecording(true).catch(() => null);
+					await withTimeout(api.stopRecording(true), 8000, "停止试音监听超时，请重开录制台再试").catch((failure) => {
+						if (String(failure).includes("超时")) throw failure;
+						return null;
+					});
 				}
 				const at = position === "playhead" ? playback.get().time : 0;
 				const offset = await api.startRecording({

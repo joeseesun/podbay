@@ -5,7 +5,7 @@ Member list
 src/main.rs: Tauri 应用入口与全量 IPC 命令注册表
 src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨控音、试音体检、自定义音效垫、海报 PNG 导出、倍速、多风格文案）
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
-src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、定时头同步防丢档、macOS 防休眠、音效垫事件记录与 4 秒试音分析回放
+src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、定时头同步防丢档、macOS 防休眠、音效垫事件记录与 4 秒试音分析回放；写入线程按停止标志带超时退出，不依赖 cpal 释放音频流
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
