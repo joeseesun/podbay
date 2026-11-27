@@ -1,5 +1,11 @@
+//! [INPUT]: 依赖 commands、record_commands、state、player、recorder、retro、soundcheck、clap_align 等后端模块
+//! [OUTPUT]: 泊声 Podbay 桌面应用入口与全量 Tauri IPC 命令注册表
+//! [POS]: src-tauri 根入口，初始化全局 AppState 并挂载前端调用通道
+//! [PROTOCOL]: Update this header on change, then check GEMINI.md
+
 mod ai;
 mod asr;
+mod clap_align;
 mod commands;
 mod follower;
 mod llm;
@@ -8,8 +14,11 @@ mod models;
 #[cfg(test)]
 mod pipeline_tests;
 mod player;
+mod record_commands;
 mod recorder;
+mod retro;
 mod settings;
+mod soundcheck;
 mod state;
 mod store;
 mod tasks;
@@ -38,19 +47,20 @@ fn main() {
             commands::project_dir,
             commands::asset_peaks,
             commands::import_audio,
-            commands::list_input_devices,
-            commands::start_recording,
-            commands::set_record_source,
-            commands::run_soundcheck,
-            commands::play_soundcheck,
-            commands::pending_recovery,
-            commands::recover_recording,
-            commands::pause_recording,
-            commands::list_soundboard_pads,
-            commands::set_soundboard_pad,
-            commands::trigger_soundboard,
+            record_commands::list_input_devices,
+            record_commands::start_recording,
+            record_commands::set_record_source,
+            record_commands::run_soundcheck,
+            record_commands::play_soundcheck,
+            record_commands::pending_recovery,
+            record_commands::recover_recording,
+            record_commands::pause_recording,
+            record_commands::list_soundboard_pads,
+            record_commands::set_soundboard_pad,
+            record_commands::trigger_soundboard,
+            record_commands::align_by_clap,
             commands::save_poster_png,
-            commands::stop_recording,
+            record_commands::stop_recording,
             commands::play,
             commands::pause_playback,
             commands::seek,

@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 无外部依赖，纯格式化与音轨声学配色常量
- * [OUTPUT]: 导出 clock、duration、date、friendlyDate、isCjk、db 及 VOICE_COLORS/MUSIC_COLOR
- * [POS]: 前端通用时间码、声压分贝与克制型工作室音轨配色原语
+ * [INPUT]: 无外部依赖，纯格式化、时段问候与音轨声学配色常量
+ * [OUTPUT]: 导出 clock、duration、date、friendlyDate、isLateNight、studioGreeting、isCjk、db 及 VOICE_COLORS/MUSIC_COLOR
+ * [POS]: 前端通用时间码、录制台深夜问候、声压分贝与克制型工作室音轨配色原语
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 export function clock(seconds: number, fraction = false): string {
@@ -40,6 +40,17 @@ export function friendlyDate(value: string, now = new Date()): string {
 	if (parsed.getTime() >= startOfToday - day) return `昨天 ${time}`;
 	const md = `${parsed.getMonth() + 1} 月 ${parsed.getDate()} 日`;
 	return parsed.getFullYear() === now.getFullYear() ? md : `${parsed.getFullYear()} 年 ${md}`;
+}
+
+/** 23 点至凌晨 5 点前为深夜录音时段 */
+export function isLateNight(now = new Date()): boolean {
+	const hour = now.getHours();
+	return hour >= 23 || hour < 5;
+}
+
+/** 录制台问候语：23 点后切换为「夜深了，慢慢说」 */
+export function studioGreeting(now = new Date()): string {
+	return isLateNight(now) ? "夜深了，慢慢说" : "准备就绪，随时开讲";
 }
 
 export function isCjk(text: string): boolean {

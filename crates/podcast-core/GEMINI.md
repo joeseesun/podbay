@@ -13,12 +13,14 @@ src/cuts.rs: 字词与口水词边界防切字保护剪辑规划
 src/fillers.rs: 中英文口水词、叠词与语气词规则检测器
 src/disfluency.rs: 口吃、重复与半句重说启发式分析器
 src/bleed.rs: 多轨同室录音串音能量比剔除器
+src/clap.rs: 双系统录音三级由粗到细互相关对齐纯函数（align_by_clap，误差 < 1 ms）
+src/spoken.rs: 转写后口头指令识别纯函数（「这段重来」「这里剪掉」「标个重点」生成标记并置删指令词）
 src/energy.rs: 多轨人声能量包络与真实静音区间分析
 src/snap.rs: 剪辑边界静音吸附器
 src/peaks.rs: 200 点/秒有符号波形峰值概览生成器
 src/prompter.rs: 提词器语音流模糊对齐定位器
 src/sfx.rs: 6 款内置 48 kHz 立体声播客音效垫合成器（开场和弦/转场/叮咚/掌声/轻快提示/木鱼）
 src/ffmpeg.rs: FFmpeg 路径探测、解码与两遍 EBU R128 响度测量封装
-src/wav.rs: 内存映射 48 kHz 浮点 WAV 读写器，支持录音中定时 sync_header 防崩溃损坏
+src/wav.rs: 内存映射 48 kHz 浮点 WAV 读写器，支持定时 sync_header 与 sync_to_disk（fsync）防崩溃损坏
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

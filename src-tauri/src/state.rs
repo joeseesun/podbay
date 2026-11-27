@@ -1,3 +1,8 @@
+//! [INPUT]: 依赖 podcast_core（能量包络、混音、模型、时间线、WAV）与本地 player/recorder/retro/settings/store/tasks
+//! [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频 Asset 池、回溯缓冲与录音/播放会话
+//! [POS]: src-tauri 的共享状态中枢；所有 IPC 命令与后台任务通过它原子修改项目并推送 project 事件
+//! [PROTOCOL]: Update this header on change, then check GEMINI.md
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,6 +18,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::player::Player;
 use crate::recorder;
+use crate::retro::Retro;
 use crate::settings::{self, Settings};
 use crate::store;
 use crate::tasks::Tasks;
@@ -48,6 +54,7 @@ pub struct AppState {
     pub player: Player,
     pub recorder: Mutex<Option<recorder::Session>>,
     pub tap: Arc<recorder::Tap>,
+    pub retro: Arc<Retro>,
     pub follower: Mutex<Option<crate::follower::Follower>>,
     pub tasks: Tasks,
 }
@@ -65,6 +72,7 @@ impl AppState {
             player: Player::default(),
             recorder: Mutex::new(None),
             tap: Arc::new(recorder::Tap::default()),
+            retro: Arc::new(Retro::default()),
             follower: Mutex::new(None),
             tasks: Tasks::default(),
         })

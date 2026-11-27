@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke
+ * [OUTPUT]: 导出前端与 Rust IPC 共享的领域模型类型、事件载荷及 api 异步调用封装
+ * [POS]: 前后端边界契约层，与 src-tauri/{commands,record_commands,recorder,soundcheck,clap_align}.rs 保持字段同构
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { invoke } from "@tauri-apps/api/core";
 
 export type TrackKind = "voice" | "music";
@@ -159,6 +165,14 @@ export interface LevelEvent {
 	silentSeconds: number[];
 	elapsed: number;
 	paused: boolean;
+	buffered: number;
+	safe: number;
+}
+
+export interface RecordGainEvent {
+	index: number;
+	gainDb: number;
+	message: string;
 }
 
 export interface RecordErrorEvent {
@@ -181,6 +195,27 @@ export interface SoundcheckReport {
 	clipCount: number;
 	verdict: "great" | "too_quiet" | "too_loud" | "noisy" | "no_signal";
 	advice: string;
+	appliedGainDb: number | null;
+}
+
+export interface TrackClapResult {
+	trackId: string;
+	name: string;
+	offset: number;
+	lag: number;
+	confidence: number;
+	applied: boolean;
+}
+
+export interface ClapAlignSummary {
+	results: TrackClapResult[];
+	alignedCount: number;
+	referenceShifted: number;
+}
+
+export interface ClapAlignResponse {
+	summary: ClapAlignSummary;
+	view: ProjectView;
 }
 
 /** Where the follower thinks the reader is, as a UTF-16 offset into the script. */
@@ -280,7 +315,9 @@ export const api = {
 		playAlong: boolean;
 		monitor: boolean;
 		promptSource: number;
+		includeRetro?: boolean;
 	}) => invoke<number>("start_recording", { request }),
+	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>
 		invoke<void>("set_record_source", { index, muted, gainDb }),
 	runSoundcheck: (projectId: string, sourceIndex: number, sourceName: string, seconds?: number) =>

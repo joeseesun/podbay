@@ -1,3 +1,8 @@
+//! [INPUT]: 依赖 std 文件 IO、anyhow 与 memmap2::Mmap
+//! [OUTPUT]: 导出 SAMPLE_RATE、AudioAsset（只读内存映射）、WavWriter（含 sync_header/sync_to_disk）、write_wav 与 pcm16_wav_bytes
+//! [POS]: podcast-core 的 WAV 读写原语；录音写入线程通过 sync_to_disk 真实 fsync 落盘并防止崩溃丢档
+//! [PROTOCOL]: Update this header on change, then check GEMINI.md
+
 use std::{
     fs::File,
     io::{BufWriter, Seek, SeekFrom, Write},
@@ -261,6 +266,14 @@ impl WavWriter {
         file.write_all(&data_bytes.to_le_bytes())?;
         file.seek(SeekFrom::End(0))?;
         file.flush()?;
+        Ok(())
+    }
+
+    /// 在 sync_header 之后再要求操作系统把数据写到磁盘（fsync）。
+    /// 录音写入线程用它给出「已安全写入」时长：断电也不丢这部分。
+    pub fn sync_to_disk(&mut self) -> anyhow::Result<()> {
+        self.sync_header()?;
+        self.out.get_ref().sync_data()?;
         Ok(())
     }
 

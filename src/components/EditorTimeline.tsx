@@ -43,6 +43,7 @@ interface Props {
 	onTranscribe: (trackId: string) => void;
 	onEnhance: (trackId: string) => void;
 	onImportMusic: (trackId?: string) => void;
+	onAlignClap?: () => void;
 }
 
 export function EditorTimeline({
@@ -76,6 +77,7 @@ export function EditorTimeline({
 	onTranscribe,
 	onEnhance,
 	onImportMusic,
+	onAlignClap,
 }: Props) {
 	return (
 		<>
@@ -147,6 +149,7 @@ export function EditorTimeline({
 						onTranscribe={onTranscribe}
 						onEnhance={onEnhance}
 						onImportMusic={onImportMusic}
+						onAlignClap={onAlignClap}
 					/>
 					{project.tracks.length > 0 ? (
 						<TimelineCanvas

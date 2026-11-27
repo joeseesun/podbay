@@ -1,3 +1,8 @@
+//! [INPUT]: 依赖 podcast_core（混音、美化、口水词、口头指令、转写导出、FFmpeg）、ai/asr/clap_align/media/models/state/store/tasks
+//! [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐）、ASR 转写（含串音剔除与口头指令识别）、声音美化、AI 文案与导出 IPC 命令
+//! [POS]: src-tauri 核心工作台 IPC 命令层；录制台与崩溃恢复命令拆至 record_commands.rs
+//! [PROTOCOL]: Update this header on change, then check GEMINI.md
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -7,6 +12,7 @@ use podcast_core::enhance::{self, EnhanceOptions};
 use podcast_core::ffmpeg;
 use podcast_core::fillers;
 use podcast_core::model::{Clip, Project, Track, TrackKind, Word};
+use podcast_core::spoken::{self, SPOKEN_ID_PREFIX};
 use podcast_core::timeline::Timeline;
 use podcast_core::transcript;
 use serde::{Deserialize, Serialize};
@@ -15,23 +21,23 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::ai;
 use crate::asr::{doubao, qwen, whisper};
+use crate::clap_align;
 use crate::llm;
 use crate::media::{self, ExportOptions};
 use crate::models::{self, ModelInfo};
 use crate::player::PlaybackStatus;
-use crate::recorder::{self, InputDevice, RecoveryInfo, SoundcheckReport, SourceSpec};
 use crate::settings::{self, LlmSettings, Settings};
 use crate::state::{AppState, ProjectView};
 use crate::store::{self, ProjectSummary};
 use crate::tasks::{self, TaskCtx};
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
 fn fail(error: anyhow::Error) -> String {
     format!("{error:#}")
 }
 
-trait OrFail<T> {
+pub(crate) trait OrFail<T> {
     fn or_fail(self) -> CmdResult<T>;
 }
 
@@ -205,7 +211,7 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
             }
             let at = request.at.unwrap_or(0.0).max(0.0);
             let state = ctx.app().state::<AppState>();
-            let (added, view) = state.mutate(ctx.app(), &project_id, |project| {
+            let ((added, aligned), view) = state.mutate(ctx.app(), &project_id, |project| {
                 let mut added = Vec::new();
                 for item in voices {
                     let id = store::new_id();
@@ -219,6 +225,20 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
                         ..Track::default()
                     });
                 }
+                let aligned = if request.kind == TrackKind::Voice
+                    && at == 0.0
+                    && !(request.split_channels && request.paths.len() == 1)
+                    && project.voice_tracks().count() >= 2
+                {
+                    ctx.progress(0.95, "拍手互相关对齐");
+                    clap_align::align_tracks(project, &assets, Some(&added))?
+                        .results
+                        .into_iter()
+                        .filter(|item| item.applied)
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 if !music.is_empty() {
                     let mut cursor = at;
                     let clips: Vec<Clip> = music
@@ -263,346 +283,11 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
                         }
                     }
                 }
-                Ok(added)
+                Ok((added, aligned))
             })?;
-            Ok(json!({ "added": added, "view": view }))
+            Ok(json!({ "added": added, "view": view, "aligned": aligned }))
         },
     ))
-}
-
-#[tauri::command(async)]
-pub fn list_input_devices() -> CmdResult<Vec<InputDevice>> {
-    recorder::list_inputs().or_fail()
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecordRequest {
-    project_id: String,
-    sources: Vec<SourceSpec>,
-    #[serde(default)]
-    at: f64,
-    #[serde(default)]
-    play_along: bool,
-    #[serde(default)]
-    monitor: bool,
-    #[serde(default)]
-    prompt_source: usize,
-}
-
-/// Starts recording every source into its own track. The take lands at the
-/// session time under the playhead `at` (edited-timeline seconds).
-#[tauri::command(async)]
-pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64> {
-    let state = app.state::<AppState>();
-    let mut slot = state.recorder.lock().unwrap();
-    if slot.is_some() {
-        return Err("已经在录音".into());
-    }
-    let (_, timeline, dir) = state.snapshot(&request.project_id).or_fail()?;
-    let offset = if request.monitor {
-        0.0
-    } else {
-        timeline.output_to_session(request.at.max(0.0))
-    };
-    let target = if request.monitor {
-        store::cache_dir(&dir).join("monitor")
-    } else {
-        store::assets_dir(&dir)
-    };
-    std::fs::create_dir_all(&target).map_err(|error| error.to_string())?;
-    let manifest_path = if request.monitor {
-        None
-    } else {
-        Some(store::cache_dir(&dir).join(recorder::RECOVERY_FILE))
-    };
-    let play_along = request.play_along && !request.monitor;
-    state
-        .tap
-        .source
-        .store(request.prompt_source, std::sync::atomic::Ordering::Relaxed);
-    let session = recorder::start(
-        &app,
-        &target,
-        request.sources,
-        recorder::Options {
-            project_id: request.project_id,
-            offset,
-            play_along,
-            monitor: request.monitor,
-            manifest_path,
-        },
-        state.tap.clone(),
-    )
-    .or_fail()?;
-    if play_along {
-        state.player.ensure_started(&app).or_fail()?;
-        state.player.play(Some(request.at.max(0.0)));
-    }
-    *slot = Some(session);
-    Ok(offset)
-}
-
-#[tauri::command]
-pub fn set_record_source(
-    state: State<'_, AppState>,
-    index: usize,
-    muted: bool,
-    gain_db: f32,
-) -> CmdResult<()> {
-    if let Some(session) = state.recorder.lock().unwrap().as_ref() {
-        session.set_source_control(index, muted, gain_db);
-    }
-    Ok(())
-}
-
-#[tauri::command(async)]
-pub fn run_soundcheck(
-    app: AppHandle,
-    project_id: String,
-    source_index: usize,
-    source_name: String,
-    seconds: Option<f64>,
-) -> CmdResult<SoundcheckReport> {
-    let state = app.state::<AppState>();
-    let dir = state.project_dir(&project_id).or_fail()?;
-    let cache = store::cache_dir(&dir);
-    std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
-    let (samples, rate) = {
-        let slot = state.recorder.lock().unwrap();
-        let session = slot.as_ref().ok_or("请先开启试音")?;
-        session
-            .capture_soundcheck(source_index, seconds.unwrap_or(4.0))
-            .or_fail()?
-    };
-    let wav_path = cache.join("soundcheck.wav");
-    recorder::analyze_soundcheck(&samples, rate, source_name, &wav_path).or_fail()
-}
-
-#[tauri::command(async)]
-pub fn play_soundcheck(state: State<'_, AppState>, project_id: String) -> CmdResult<()> {
-    let dir = state.project_dir(&project_id).or_fail()?;
-    let wav_path = store::cache_dir(&dir).join("soundcheck.wav");
-    if !wav_path.is_file() {
-        return Err("还没有试音录音".into());
-    }
-    recorder::play_wav_once(&wav_path).or_fail()
-}
-
-#[tauri::command(async)]
-pub fn pending_recovery(
-    state: State<'_, AppState>,
-    project_id: String,
-) -> CmdResult<Option<RecoveryInfo>> {
-    if state.recorder.lock().unwrap().is_some() {
-        return Ok(None);
-    }
-    let dir = state.project_dir(&project_id).or_fail()?;
-    Ok(recorder::read_recovery(&store::cache_dir(&dir)).map(|(_, info)| info))
-}
-
-#[tauri::command(async)]
-pub fn recover_recording(
-    app: AppHandle,
-    project_id: String,
-    keep: bool,
-) -> CmdResult<Option<ProjectView>> {
-    let state = app.state::<AppState>();
-    let dir = state.project_dir(&project_id).or_fail()?;
-    let cache = store::cache_dir(&dir);
-    let Some((manifest, _)) = recorder::read_recovery(&cache) else {
-        return Ok(None);
-    };
-    let manifest_path = cache.join(recorder::RECOVERY_FILE);
-    if !keep {
-        for track in &manifest.tracks {
-            let _ = std::fs::remove_file(&track.path);
-        }
-        let _ = std::fs::remove_file(&manifest_path);
-        return Ok(None);
-    }
-    (|| {
-        let assets = store::assets_dir(&dir);
-        let ffmpeg_path = state.ffmpeg().ok();
-        let mut imported = Vec::new();
-        for track in &manifest.tracks {
-            let p = PathBuf::from(&track.path);
-            let Ok(asset) = podcast_core::wav::AudioAsset::open(&p) else {
-                continue;
-            };
-            let take = recorder::RawTake {
-                index: track.index,
-                device_index: track.index,
-                path: p,
-                rate: track.rate,
-                frames: asset.frames() as u64,
-                spec: SourceSpec {
-                    device: String::new(),
-                    channel: None,
-                    name: track.name.clone(),
-                    gain_db: 0.0,
-                    muted: false,
-                },
-            };
-            if let Some(item) = media::finalize_take(ffmpeg_path.as_deref(), &take, &assets, None)?
-            {
-                imported.push(item);
-            }
-        }
-        let _ = std::fs::remove_file(&manifest_path);
-        anyhow::ensure!(!imported.is_empty(), "没有可恢复的有效音轨");
-        let (_, view) = state.mutate(&app, &project_id, |project| {
-            let existing = project
-                .tracks
-                .iter()
-                .filter(|t| t.kind == TrackKind::Voice)
-                .count();
-            for (index, item) in imported.into_iter().enumerate() {
-                project.tracks.push(Track {
-                    id: store::new_id(),
-                    name: if item.name.trim().is_empty() {
-                        format!("恢复录音 {}", existing + index + 1)
-                    } else {
-                        item.name
-                    },
-                    asset: Some(item.file),
-                    duration: item.duration,
-                    offset: manifest.offset,
-                    ..Track::default()
-                });
-            }
-            Ok(())
-        })?;
-        Ok(Some(view))
-    })()
-    .or_fail()
-}
-
-#[tauri::command]
-pub fn pause_recording(state: State<'_, AppState>, paused: bool) -> CmdResult<()> {
-    let slot = state.recorder.lock().unwrap();
-    let session = slot.as_ref().ok_or("当前没有在录音")?;
-    session
-        .paused
-        .store(paused, std::sync::atomic::Ordering::Relaxed);
-    if session.play_along {
-        if paused {
-            state.player.pause();
-        } else {
-            state.player.play(None);
-        }
-    }
-    Ok(())
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SoundboardPadInfo {
-    id: String,
-    name: String,
-    custom: bool,
-}
-
-fn custom_pad_path(data_dir: &std::path::Path, pad_id: &str) -> anyhow::Result<PathBuf> {
-    anyhow::ensure!(
-        podcast_core::sfx::find_pad(pad_id).is_some(),
-        "未知音效垫 {pad_id}"
-    );
-    Ok(data_dir.join("soundboard").join(format!("custom-{pad_id}.wav")))
-}
-
-#[tauri::command(async)]
-pub fn list_soundboard_pads(state: State<'_, AppState>) -> Vec<SoundboardPadInfo> {
-    podcast_core::sfx::PADS
-        .iter()
-        .map(|pad| {
-            let custom = custom_pad_path(&state.data_dir, pad.id)
-                .map(|p| p.is_file())
-                .unwrap_or(false);
-            SoundboardPadInfo {
-                id: pad.id.to_string(),
-                name: pad.name.to_string(),
-                custom,
-            }
-        })
-        .collect()
-}
-
-#[tauri::command(async)]
-pub fn set_soundboard_pad(
-    state: State<'_, AppState>,
-    pad_id: String,
-    source_path: Option<String>,
-) -> CmdResult<bool> {
-    (|| {
-        let target = custom_pad_path(&state.data_dir, &pad_id)?;
-        match source_path {
-            None => {
-                if target.is_file() {
-                    std::fs::remove_file(&target)?;
-                }
-                Ok(false)
-            }
-            Some(src) => {
-                let ffmpeg_path = state.ffmpeg()?;
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                ffmpeg::decode_to_wav(&ffmpeg_path, std::path::Path::new(&src), &target, 2)?;
-                Ok(true)
-            }
-        }
-    })()
-    .or_fail()
-}
-
-#[tauri::command(async)]
-pub fn trigger_soundboard(
-    state: State<'_, AppState>,
-    project_id: String,
-    pad_id: String,
-    elapsed: Option<f64>,
-) -> CmdResult<f64> {
-    let dir = state.project_dir(&project_id).or_fail()?;
-    let assets = store::assets_dir(&dir);
-    std::fs::create_dir_all(&assets).map_err(|e| e.to_string())?;
-    let pad = podcast_core::sfx::find_pad(&pad_id).ok_or_else(|| format!("未知音效垫 {pad_id}"))?;
-    let custom_path = custom_pad_path(&state.data_dir, &pad_id).or_fail()?;
-    let (asset_name, wav_path, duration) = if custom_path.is_file() {
-        let asset_name = format!("sfx-custom-{pad_id}.wav");
-        let wav_path = assets.join(&asset_name);
-        let needs_copy = match (std::fs::metadata(&wav_path), std::fs::metadata(&custom_path)) {
-            (Ok(dst), Ok(src)) => dst.modified().ok() < src.modified().ok(),
-            _ => true,
-        };
-        if needs_copy {
-            std::fs::copy(&custom_path, &wav_path).map_err(|e| format!("复制自定义音效失败: {e}"))?;
-        }
-        let dur = podcast_core::wav::AudioAsset::open(&wav_path)
-            .map(|a| a.duration())
-            .unwrap_or(pad.duration_secs);
-        (asset_name, wav_path, dur)
-    } else {
-        let asset_name = format!("sfx-{pad_id}.wav");
-        let wav_path = assets.join(&asset_name);
-        podcast_core::sfx::ensure_pad_wav(&pad_id, &wav_path).or_fail()?;
-        (asset_name, wav_path, pad.duration_secs)
-    };
-    if let Some(elapsed) = elapsed
-        && let Some(session) = state.recorder.lock().unwrap().as_ref()
-    {
-        session.record_cue(recorder::SoundboardCue {
-            name: pad.name.to_string(),
-            asset: asset_name,
-            start: (session.offset + elapsed.max(0.0)).max(0.0),
-            duration,
-        });
-    }
-    let play_path = wav_path;
-    std::thread::spawn(move || {
-        let _ = recorder::play_wav_once(&play_path);
-    });
-    Ok(duration)
 }
 
 #[tauri::command(async)]
@@ -617,110 +302,6 @@ pub fn save_poster_png(path: String, png_base64: String) -> CmdResult<String> {
             .context("海报图片编码无效")?;
         std::fs::write(&path, bytes).with_context(|| format!("保存海报失败: {path}"))?;
         Ok(path)
-    })()
-    .or_fail()
-}
-
-#[tauri::command(async)]
-pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option<ProjectView>> {
-    let state = app.state::<AppState>();
-    let session = state
-        .recorder
-        .lock()
-        .unwrap()
-        .take()
-        .ok_or("当前没有在录音")?;
-    if session.play_along {
-        state.player.pause();
-    }
-    let (project_id, offset, monitor) =
-        (session.project_id.clone(), session.offset, session.monitor);
-    let cues = session.take_cues();
-    let takes = session.finish().or_fail()?;
-    if monitor || discard.unwrap_or(false) {
-        for take in &takes {
-            let _ = std::fs::remove_file(&take.path);
-        }
-        return Ok(None);
-    }
-    (|| {
-        let dir = state.project_dir(&project_id)?;
-        let assets = store::assets_dir(&dir);
-        let ffmpeg_path = state.ffmpeg().ok();
-        let primary = takes.first();
-        let ref_duration = primary.map_or(0.0, |t| t.frames as f64 / f64::from(t.rate.max(1)));
-        let primary_device = primary.map_or(0, |t| t.device_index);
-        let mut imported = Vec::new();
-        for take in &takes {
-            let effective_rate = if take.device_index != primary_device && ffmpeg_path.is_some() {
-                media::drift_effective_rate(take.frames, take.rate, ref_duration).map(|(rate, _)| rate)
-            } else {
-                None
-            };
-            if let Some(item) =
-                media::finalize_take(ffmpeg_path.as_deref(), take, &assets, effective_rate)?
-            {
-                imported.push(item);
-            }
-        }
-        anyhow::ensure!(!imported.is_empty(), "没有录到声音");
-        let (_, view) = state.mutate(&app, &project_id, |project| {
-            let existing = project
-                .tracks
-                .iter()
-                .filter(|track| track.kind == TrackKind::Voice)
-                .count();
-            for (index, item) in imported.into_iter().enumerate() {
-                project.tracks.push(Track {
-                    id: store::new_id(),
-                    name: if item.name.trim().is_empty() {
-                        format!("录音 {}", existing + index + 1)
-                    } else {
-                        item.name
-                    },
-                    asset: Some(item.file),
-                    duration: item.duration,
-                    offset,
-                    ..Track::default()
-                });
-            }
-            if !cues.is_empty() {
-                let clips: Vec<Clip> = cues
-                    .into_iter()
-                    .map(|cue| Clip {
-                        id: store::new_id(),
-                        name: cue.name,
-                        asset: cue.asset,
-                        asset_duration: cue.duration,
-                        source_in: 0.0,
-                        source_out: cue.duration,
-                        start: cue.start,
-                        gain_db: -2.0,
-                        fade_in: 0.02,
-                        fade_out: 0.08,
-                    })
-                    .collect();
-                if let Some(track) = project
-                    .tracks
-                    .iter_mut()
-                    .find(|t| t.kind == TrackKind::Music && t.name == "音效垫")
-                {
-                    track.clips.extend(clips);
-                } else {
-                    project.tracks.push(Track {
-                        id: store::new_id(),
-                        name: "音效垫".into(),
-                        kind: TrackKind::Music,
-                        gain_db: -3.0,
-                        duck: false,
-                        clips,
-                        ..Track::default()
-                    });
-                }
-            }
-            Ok(())
-        })?;
-        Ok(Some(view))
     })()
     .or_fail()
 }
@@ -894,6 +475,39 @@ fn remove_crosstalk(app: &AppHandle, project_id: &str) -> anyhow::Result<usize> 
     Ok(removed)
 }
 
+/// 在去除串音后的文稿上识别口头指令（「这段重来」「这里剪掉」「标个重点」），
+/// 将指令词标为已删并把生成的标记合并进项目（重转写时按轨道前缀去重）。
+pub(crate) fn apply_spoken_to_project(project: &mut Project, track_ids: &[String]) -> usize {
+    let mut total = 0usize;
+    for id in track_ids {
+        let prefix = format!("{SPOKEN_ID_PREFIX}-{id}-");
+        project.markers.retain(|m| !m.id.starts_with(&prefix));
+        let Some(track) = project.tracks.iter_mut().find(|t| &t.id == id) else {
+            continue;
+        };
+        let markers = spoken::apply_spoken_commands(&mut track.words, track.offset, id);
+        total += markers.len();
+        project.markers.extend(markers);
+    }
+    project.markers.sort_by(|a, b| a.time.total_cmp(&b.time));
+    total
+}
+
+fn apply_spoken_to_tracks(
+    app: &AppHandle,
+    project_id: &str,
+    track_ids: &[String],
+) -> anyhow::Result<usize> {
+    if track_ids.is_empty() {
+        return Ok(0);
+    }
+    let state = app.state::<AppState>();
+    let (count, _) = state.mutate(app, project_id, |project| {
+        Ok(apply_spoken_to_project(project, track_ids))
+    })?;
+    Ok(count)
+}
+
 fn transcribe_whisper(
     ctx: Arc<TaskCtx>,
     project_id: String,
@@ -914,6 +528,7 @@ fn transcribe_whisper(
     let ffmpeg_path = state.ffmpeg()?;
     let count = jobs.len();
     let mut words = 0;
+    let mut done_ids = Vec::with_capacity(count);
     for (index, job) in jobs.iter().enumerate() {
         anyhow::ensure!(!ctx.cancelled(), "已取消");
         let base = index as f32 / count as f32;
@@ -937,10 +552,12 @@ fn transcribe_whisper(
             None => whisper::transcribe(&model, &samples, options, report, &ctx.cancel)?,
         };
         words += store_words(&app, &project_id, &job.id, result, language)?;
+        done_ids.push(job.id.clone());
     }
-    ctx.progress(0.99, "去除串音");
+    ctx.progress(0.98, "去除串音");
     let crosstalk = remove_crosstalk(&app, &project_id)?;
-    Ok(json!({ "words": words, "crosstalk": crosstalk }))
+    let spoken = apply_spoken_to_tracks(&app, &project_id, &done_ids)?;
+    Ok(json!({ "words": words, "crosstalk": crosstalk, "spoken": spoken }))
 }
 
 async fn transcribe_doubao(
@@ -954,6 +571,7 @@ async fn transcribe_doubao(
     let ffmpeg_path = state.ffmpeg()?;
     let count = jobs.len();
     let mut words = 0;
+    let mut done_ids = Vec::with_capacity(count);
     for (index, job) in jobs.into_iter().enumerate() {
         anyhow::ensure!(!ctx.cancelled(), "已取消");
         let base = index as f32 / count as f32;
@@ -986,10 +604,12 @@ async fn transcribe_doubao(
             settings.language.clone()
         };
         words += store_words(&app, &project_id, &job.id, result, language)?;
+        done_ids.push(job.id);
     }
-    ctx.progress(0.99, "去除串音");
+    ctx.progress(0.98, "去除串音");
     let crosstalk = remove_crosstalk(&app, &project_id)?;
-    Ok(json!({ "words": words, "crosstalk": crosstalk }))
+    let spoken = apply_spoken_to_tracks(&app, &project_id, &done_ids)?;
+    Ok(json!({ "words": words, "crosstalk": crosstalk, "spoken": spoken }))
 }
 
 #[tauri::command]
@@ -1330,4 +950,47 @@ pub fn update_prompter(
 pub fn stop_prompter(state: State<'_, AppState>) {
     let follower = state.follower.lock().unwrap().take();
     drop(follower);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use podcast_core::model::{Marker, MarkerKind};
+
+    #[test]
+    fn spoken_commands_dedup_on_retranscribe_and_keep_manual_markers() {
+        let mut project = Project {
+            markers: vec![
+                Marker {
+                    id: "manual-1".into(),
+                    time: 5.0,
+                    label: "开场".into(),
+                    kind: MarkerKind::Chapter,
+                },
+                Marker {
+                    id: format!("{SPOKEN_ID_PREFIX}-t1-999"),
+                    time: 0.999,
+                    label: "旧指令".into(),
+                    kind: MarkerKind::Todo,
+                },
+            ],
+            tracks: vec![Track {
+                id: "t1".into(),
+                offset: 10.0,
+                words: vec![
+                    Word { text: "聊".into(), start: 0.0, end: 0.2, ..Word::default() },
+                    Word { text: "标个重点".into(), start: 0.8, end: 1.5, ..Word::default() },
+                    Word { text: "继续".into(), start: 2.0, end: 2.3, ..Word::default() },
+                ],
+                ..Track::default()
+            }],
+            ..Project::default()
+        };
+        let count = apply_spoken_to_project(&mut project, &["t1".into()]);
+        assert_eq!(count, 1);
+        assert!(project.tracks[0].words[1].deleted);
+        assert!(!project.tracks[0].words[0].deleted);
+        let ids: Vec<&str> = project.markers.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["manual-1", "spoken-t1-10800"]);
+    }
 }
