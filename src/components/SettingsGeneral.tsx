@@ -99,7 +99,8 @@ export function SettingsAbout({ info }: { info: AppInfo | null }) {
 	return (
 		<section className="about">
 			<img src="/icon.png" alt="" width={72} height={72} className="about-icon" />
-			<h2>乔木播客助手</h2>
+			<h2>泊声</h2>
+			<p className="about-en">Podbay</p>
 			<p className="muted">版本 {info?.version ?? "—"}</p>
 			<p className="about-line">从录音、转写、文稿式精剪到母带与宣发，一台 Mac 上做完一期播客。</p>
 			<p className="about-line muted small-text">录音与模型都在本机处理；只有你启用云端转写或 AI 时，相应数据才会发送到对应服务。</p>

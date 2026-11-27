@@ -13,7 +13,7 @@ src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: Whisper GGML 模型目录探测、自动优先级解析与断点安全下载器
 src/settings.rs: 本地加密权限 settings.json 持久化
 src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包络懒刷新协调器
-src/store.rs: 节目目录原子读写与列表摘要扫描
+src/store.rs: 节目目录原子读写与列表摘要扫描；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
 src/asr/mod.rs: ASR 引擎模块入口
 src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器

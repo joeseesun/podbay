@@ -3071,19 +3071,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "podcast-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "cap-rnnoise",
- "memmap2",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "podcast-helper"
+name = "podbay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3104,6 +3092,18 @@ dependencies = [
  "trash",
  "uuid",
  "whisper-rs",
+]
+
+[[package]]
+name = "podcast-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cap-rnnoise",
+ "memmap2",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
-	"productName": "乔木播客助手",
+	"productName": "泊声",
 	"version": "0.1.0",
 	"identifier": "ai.qiaomu.podcast",
 	"build": {
@@ -13,7 +13,7 @@
 		"windows": [
 			{
 				"label": "main",
-				"title": "乔木播客助手",
+				"title": "泊声",
 				"width": 1400,
 				"height": 880,
 				"minWidth": 1080,

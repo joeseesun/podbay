@@ -83,16 +83,16 @@ export async function installAppMenu() {
 		const sep = () => PredefinedMenuItem.new({ item: "Separator" });
 
 		const app = await Submenu.new({
-			text: "乔木播客助手",
+			text: "泊声",
 			items: [
-				await PredefinedMenuItem.new({ item: { About: null }, text: "关于乔木播客助手" }),
+				await PredefinedMenuItem.new({ item: { About: null }, text: "关于泊声" }),
 				await sep(),
 				await item("settings"),
 				await sep(),
 				await PredefinedMenuItem.new({ item: "Hide", text: "隐藏" }),
 				await PredefinedMenuItem.new({ item: "HideOthers", text: "隐藏其他" }),
 				await sep(),
-				await PredefinedMenuItem.new({ item: "Quit", text: "退出乔木播客助手" }),
+				await PredefinedMenuItem.new({ item: "Quit", text: "退出泊声" }),
 			],
 		});
 		const file = await Submenu.new({

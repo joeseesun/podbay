@@ -72,5 +72,5 @@ fn main() {
             commands::stop_prompter,
         ])
         .run(tauri::generate_context!())
-        .expect("启动乔木播客助手失败");
+        .expect("启动泊声失败");
 }

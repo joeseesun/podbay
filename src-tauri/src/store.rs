@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 podcast_core::model::Project；依赖 dirs 定位系统「音乐」目录
+ * [OUTPUT]: 导出 default_root、create/load/save/list 与 assets_dir/cache_dir 等节目目录工具
+ * [POS]: 节目在磁盘上的唯一读写层。state.rs 在用户未设目录时回落到 default_root
+ *        default_root 负责改名迁移：旧根目录只改名，不复制，失败则继续用旧目录
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::path::{Path, PathBuf};
 
 use podcast_core::model::Project;
@@ -5,11 +12,31 @@ use serde::Serialize;
 
 pub const PROJECT_FILE: &str = "project.json";
 
+/* ============================== 节目根目录 ============================== */
+
+const ROOT_NAME: &str = "泊声";
+/// 改名前（乔木播客助手时期）的根目录名，只用于一次性迁移
+const LEGACY_ROOT_NAME: &str = "乔木播客助手";
+
 pub fn default_root() -> PathBuf {
-    dirs::audio_dir()
+    let base = dirs::audio_dir()
         .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("乔木播客助手")
+        .unwrap_or_else(|| PathBuf::from("."));
+    resolve_root(&base)
+}
+
+/// 新目录不存在而旧目录存在时，把旧目录改名为新目录。
+/// 改名失败（如跨卷、权限）时继续使用旧目录，绝不在旁边新建空目录。
+fn resolve_root(base: &Path) -> PathBuf {
+    let root = base.join(ROOT_NAME);
+    let legacy = base.join(LEGACY_ROOT_NAME);
+    if root.exists() || !legacy.is_dir() {
+        return root;
+    }
+    match std::fs::rename(&legacy, &root) {
+        Ok(()) => root,
+        Err(_) => legacy,
+    }
 }
 
 pub fn assets_dir(dir: &Path) -> PathBuf {
@@ -99,4 +126,44 @@ pub fn list(root: &Path) -> Vec<ProjectSummary> {
         .collect();
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("podbay-root-{tag}-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn legacy_root_moves_to_new_name() {
+        let base = scratch("move");
+        std::fs::create_dir_all(base.join(LEGACY_ROOT_NAME).join("p1")).unwrap();
+        let root = resolve_root(&base);
+        assert_eq!(root, base.join(ROOT_NAME));
+        assert!(root.join("p1").is_dir());
+        assert!(!base.join(LEGACY_ROOT_NAME).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn existing_new_root_wins_and_legacy_is_untouched() {
+        let base = scratch("keep");
+        std::fs::create_dir_all(base.join(ROOT_NAME)).unwrap();
+        std::fs::create_dir_all(base.join(LEGACY_ROOT_NAME)).unwrap();
+        assert_eq!(resolve_root(&base), base.join(ROOT_NAME));
+        assert!(base.join(LEGACY_ROOT_NAME).is_dir());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn fresh_install_uses_new_name_without_creating_it() {
+        let base = scratch("fresh");
+        assert_eq!(resolve_root(&base), base.join(ROOT_NAME));
+        assert!(!base.join(ROOT_NAME).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

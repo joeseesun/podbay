@@ -242,7 +242,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 				<div className="sidebar-drag" data-tauri-drag-region />
 				<div className="sidebar-brand" data-tauri-drag-region>
 					<img src="/icon.png" alt="" width={20} height={20} className="sidebar-logo" />
-					<span>乔木播客</span>
+					<span>泊声</span>
 				</div>
 				<nav className="sidebar-section" aria-label="节目筛选">
 					{FILTERS.map(([id, label]) => (

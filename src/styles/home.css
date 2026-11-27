@@ -50,8 +50,9 @@
 	font-weight: 650;
 }
 
+/* 图标 PNG 自带 squircle 透明边角，无需再裁圆角 */
 .sidebar-logo {
-	border-radius: 5px;
+	flex: none;
 }
 
 .sidebar-section {

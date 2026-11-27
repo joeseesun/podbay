@@ -1,13 +1,13 @@
 [package]
-name = "podcast-helper"
+name = "podbay"
 version = "0.1.0"
-description = "乔木播客助手：录音、多轨剪辑、声音美化与 AI 去口水词"
+description = "泊声 Podbay：录音、多轨剪辑、声音美化与 AI 去口水词"
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [[bin]]
-name = "podcast-helper"
+name = "podbay"
 path = "src/main.rs"
 
 [build-dependencies]
