@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri 的 serde 结构、podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、Settings、PipelineRecord、VoiceprintFeatures 等）、api IPC 调用表与 errorText 工具
+ * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -281,6 +281,14 @@ export interface LevelEvent {
 	silentSeconds: number[];
 	elapsed: number;
 	paused: boolean;
+	buffered: number;
+	safe: number;
+}
+
+export interface RecordGainEvent {
+	index: number;
+	gainDb: number;
+	message: string;
 }
 
 export interface RecordErrorEvent {
@@ -303,6 +311,27 @@ export interface SoundcheckReport {
 	clipCount: number;
 	verdict: "great" | "too_quiet" | "too_loud" | "noisy" | "no_signal";
 	advice: string;
+	appliedGainDb: number | null;
+}
+
+export interface TrackClapResult {
+	trackId: string;
+	name: string;
+	offset: number;
+	lag: number;
+	confidence: number;
+	applied: boolean;
+}
+
+export interface ClapAlignSummary {
+	results: TrackClapResult[];
+	alignedCount: number;
+	referenceShifted: number;
+}
+
+export interface ClapAlignResponse {
+	summary: ClapAlignSummary;
+	view: ProjectView;
 }
 
 /** Where the follower thinks the reader is, as a UTF-16 offset into the script. */
@@ -407,7 +436,9 @@ export const api = {
 		playAlong: boolean;
 		monitor: boolean;
 		promptSource: number;
+		includeRetro?: boolean;
 	}) => invoke<number>("start_recording", { request }),
+	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>
 		invoke<void>("set_record_source", { index, muted, gainDb }),
 	runSoundcheck: (projectId: string, sourceIndex: number, sourceName: string, seconds?: number) =>

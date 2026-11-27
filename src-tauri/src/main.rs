@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖全部后端模块；依赖 tauri 插件 dialog 与 opener
+ * [INPUT]: 依赖全部后端模块（commands、record_commands、show_commands、pipeline、state 等）；依赖 tauri 插件 dialog 与 opener
  * [OUTPUT]: 无导出；构建 Tauri 应用，托管 AppState 与 pipeline::Runs，注册全量 IPC 命令
  * [POS]: 后端唯一入口。启动时在后台线程续跑上次被中断的流水线
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 mod ai;
 mod asr;
+mod clap_align;
 mod commands;
 mod follower;
 mod llm;
@@ -15,10 +16,13 @@ mod pipeline;
 #[cfg(test)]
 mod pipeline_tests;
 mod player;
+mod record_commands;
 mod recorder;
+mod retro;
 mod settings;
 mod show;
 mod show_commands;
+mod soundcheck;
 mod state;
 mod store;
 mod tasks;
@@ -56,19 +60,20 @@ fn main() {
             commands::asset_peaks,
             commands::voiceprint,
             commands::import_audio,
-            commands::list_input_devices,
-            commands::start_recording,
-            commands::set_record_source,
-            commands::run_soundcheck,
-            commands::play_soundcheck,
-            commands::pending_recovery,
-            commands::recover_recording,
-            commands::pause_recording,
-            commands::list_soundboard_pads,
-            commands::set_soundboard_pad,
-            commands::trigger_soundboard,
+            record_commands::list_input_devices,
+            record_commands::start_recording,
+            record_commands::set_record_source,
+            record_commands::run_soundcheck,
+            record_commands::play_soundcheck,
+            record_commands::pending_recovery,
+            record_commands::recover_recording,
+            record_commands::pause_recording,
+            record_commands::list_soundboard_pads,
+            record_commands::set_soundboard_pad,
+            record_commands::trigger_soundboard,
+            record_commands::align_by_clap,
             commands::save_poster_png,
-            commands::stop_recording,
+            record_commands::stop_recording,
             commands::play,
             commands::pause_playback,
             commands::seek,

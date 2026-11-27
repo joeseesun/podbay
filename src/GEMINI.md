@@ -19,14 +19,14 @@ styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平�
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
 styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义与异步调用封装；含流水线记录 PipelineRecord、每处修改 PipelineEdit，以及与 src-tauri/src/show.rs 一一对应的 Show / ShowLibrary / CoverStyle（Project 与摘要带 showId）
+lib/api.ts: 全量 Tauri IPC 类型定义（含流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
 lib/pipeline.ts: 一键成片流水线的前端读模型：把后端 PipelineRecord 折成标题栏要的「第几步 · 哪一步 · 进度」或「停在哪一步」
 lib/pipeline.test.ts: 流水线事实推导单测（运行中、两步之间、失败、取消）
 lib/notify.ts: 全局唯一的操作结果与错误吐司通道，取代底部 banner
 lib/commands.ts: 命令表与 useCommand 注册；构建 macOS 原生菜单（设置、新建、导入、双声道导入、三台、时间线、目录、检查器、外观、快捷键）
 lib/theme.ts: 外观状态（模式浅色/深色/跟随系统 × 强调色），同步 DOM、原生标题栏与 Canvas 取色 cssVar
-lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目、两档播客与确定性声纹画特征；不进生产包
+lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目、两档播客、录制台模拟与确定性声纹画特征；不进生产包
 lib/inkFollow.ts: 墨迹跟随高亮状态机：二分查找、区间前沿、跳过已剪字与倍速外推（与 DOM 解耦）
 lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 词 / 216,000 帧）性能压测
 lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章色块，确定性 mulberry32）、霞鹜文楷封面合成与并发缓存
@@ -34,12 +34,12 @@ lib/voiceprint.test.ts: 声纹画三种画风确定性单测与霞鹜文楷按�
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
 lib/timeline.ts: 剪辑前后时间轴双向映射、词级删除/恢复与范围剪辑纯函数
-lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿回退）与一键清理纯函数
-lib/retakes.test.ts: 口误重录识别与批量清理单测
+lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿回退，跳过已删口头指令词）与一键清理纯函数
+lib/retakes.test.ts: 口误重录识别（含口头指令标记）与批量清理单测
 lib/review.ts: 审阅队列数据层：把口水词标注与口误重录统一成待审建议；接受即剪、拒绝即去标注，都进撤销历史
 lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
-lib/format.ts: 时间码、口语化日期 friendlyDate、dB 换算与人声轨配色（首轨蓝色，避开朱红）
-lib/format.test.ts: friendlyDate 单测（今天/昨天/午夜/跨年）
+lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
+lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
 components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、声纹画作品墙缩略图与画风切换、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
@@ -49,7 +49,7 @@ components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪�
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
-components/RecordStudio.tsx: 录制台：三模态舞台、试音、口误重录、补录；录音态收敛控件并局部强制深色，「放弃这条」在 ⋯ 菜单里且需确认
+components/RecordStudio.tsx: 录制台：三模态舞台、60 秒回溯（「把刚才那段也带上」）、自动设增益与削波降 3 dB、每 5 秒同步「已安全写入 MM:SS」、23 点后深夜问候；录音态局部强制深色，「放弃这条」在 ⋯ 菜单里且需确认
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词
 components/TranscriptToolbar.tsx: 文稿视图工具条（统计、显示删改/纯享终稿、字体字号、查找、加标记），仅在有文稿时出现
@@ -59,7 +59,7 @@ components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听�
 components/EditorTimeline.tsx: 底部可拖拽高度时间线面板，封装视图切换、选区/片段检查器与画布联动
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、倍速与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎，按当前令牌取色，支持标记旗帜、点击恢复与音乐片段裁剪
-components/TrackHeaders.tsx: 音轨控制头（色点、命名、M/S、音量、声像、美化对比、对齐偏移、加音乐轨）
+components/TrackHeaders.tsx: 音轨控制头（色点、命名、M/S、音量、声像、美化对比、对齐偏移、按拍手自动对齐、加音乐轨）
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
 components/Panels.tsx: EnhancePanel（检查器「声音」）与 ExportPanel（发布台），并转出 NotesPanel
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑与可点击时间戳预览
@@ -72,8 +72,8 @@ components/OutlineStage.tsx: 访谈提纲卡片舞台，切换话题自动打章
 components/OutlineStage.test.ts: 访谈提纲 Markdown 解析单测
 components/Prompter.tsx: 跟读/匀速/手动提词器渲染核心（沿用 §8.1 墨迹跟随高亮语言）
 components/Prompter.test.ts: 提词器分句单测
-components/StudioMeter.tsx: 广电级黄金区电平表与 4 秒试音体检回放卡
-components/StudioSourcesPane.tsx: 录制台音源侧栏：设备、单轨静音增益、补录与对齐选项
+components/StudioMeter.tsx: 广电级黄金区电平表（5 秒无声告警）与 4 秒试音体检回放卡（展示自动设增益结果）
+components/StudioSourcesPane.tsx: 录制台音源侧栏：设备、单轨静音、-24~+18 dB 增益、多轨试音选择、补录与对齐选项
 components/SoundboardBar.tsx: 录制台 6 键音效垫，快捷键 1–6
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库

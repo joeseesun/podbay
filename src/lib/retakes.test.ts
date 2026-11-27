@@ -99,4 +99,20 @@ describe("detectRetakes", () => {
 		expect(found[0].matchedByPrefix).toBe(false);
 		expect(found[0].snippet).toBe("口误的半截话");
 	});
+
+	it("skips deleted spoken-command phrase at marker when pairing with preceding retake", () => {
+		const words = [
+			makeWord("今天", 0.0, 0.3),
+			makeWord("聊错", 0.3, 0.7),
+			{ ...makeWord("这段重来", 1.0, 1.8), deleted: true },
+			makeWord("今天", 2.2, 2.5),
+			makeWord("聊聊", 2.5, 2.9),
+		];
+		const project = makeProject(words, 1.0);
+		project.markers[0].label = "口头指令：这段重来";
+		const found = detectRetakes(project);
+		expect(found).toHaveLength(1);
+		expect(found[0].matchedByPrefix).toBe(true);
+		expect(found[0].snippet).toBe("今天聊错");
+	});
 });

@@ -1,6 +1,9 @@
-//! [INPUT]: 依赖 cpal 音频输入流、podcast_core::wav::WavWriter、tauri 事件与 serde
-//! [OUTPUT]: 导出多轨录音会话 Session、设备探测、5 秒试音体检分析、防休眠锁与崩溃恢复清单
-//! [POS]: src-tauri 核心采集层，支撑试音零写盘、实时波形/电平遥测、流掉线告警与定时头同步落盘
+//! [INPUT]: 依赖 cpal 音频输入流、podcast_core::wav::WavWriter、tauri 事件与 serde；
+//!          依赖 retro::Retro（回溯缓冲）与 soundcheck::ClipGuard（连续削波守卫）
+//! [OUTPUT]: 导出多轨录音会话 Session、设备探测、试音采样、防休眠锁与崩溃恢复清单
+//! [POS]: src-tauri 核心采集层，支撑试音零写盘、回溯录音、实时波形/电平遥测、流掉线告警、
+//!        录音中连续削波自动降增益，以及每 2 秒 fsync 落盘并上报「已安全写入」时长。
+//!        写入线程按停止标志带超时退出，不依赖 cpal 释放音频流（见 f42b65d）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::collections::{BTreeMap, VecDeque};
@@ -15,9 +18,12 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use podcast_core::model::db_to_gain;
-use podcast_core::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
+use podcast_core::wav::{AudioAsset, WavWriter};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
+
+use crate::retro::{self, Retro};
+use crate::soundcheck::{CLIP_STEP_DB, ClipGuard, GAIN_MAX_DB, GAIN_MIN_DB};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -236,19 +242,6 @@ pub fn read_recovery(cache_dir: &Path) -> Option<(RecoveryManifest, RecoveryInfo
     Some((manifest, info))
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SoundcheckReport {
-    pub source_name: String,
-    pub duration: f64,
-    pub noise_floor_db: f32,
-    pub speech_rms_db: f32,
-    pub peak_db: f32,
-    pub clip_count: usize,
-    pub verdict: &'static str,
-    pub advice: String,
-}
-
 struct SoundcheckJob {
     source_index: usize,
     target_frames: usize,
@@ -323,16 +316,24 @@ impl Session {
             flag.store(muted, Ordering::Relaxed);
         }
         if let Some(gain) = self.gains.get(index) {
-            let linear = db_to_gain(gain_db.clamp(-24.0, 18.0));
+            let linear = db_to_gain(gain_db.clamp(GAIN_MIN_DB, GAIN_MAX_DB));
             gain.store(linear.to_bits(), Ordering::Relaxed);
         }
     }
 
-    pub fn capture_soundcheck(
+    /// 第 index 轨当前的 (静音, 增益 dB)，自动设增益据此计算新值
+    pub fn source_control(&self, index: usize) -> Option<(bool, f32)> {
+        let muted = self.mutes.get(index)?.load(Ordering::Relaxed);
+        let linear = f32::from_bits(self.gains.get(index)?.load(Ordering::Relaxed));
+        Some((muted, gain_to_db(linear)))
+    }
+
+    /// 启动一次异步试音采集，返回接收端与超时时长，调用方应先释放 Session 锁再等待结果
+    pub fn start_soundcheck(
         &self,
         source_index: usize,
         seconds: f64,
-    ) -> anyhow::Result<(Vec<f32>, u32)> {
+    ) -> (mpsc::Receiver<(Vec<f32>, u32)>, Duration) {
         let (tx, rx) = mpsc::sync_channel(1);
         let seconds = seconds.clamp(2.0, 8.0);
         *self.soundcheck.lock().unwrap() = Some(SoundcheckJob {
@@ -342,8 +343,7 @@ impl Session {
             rate: 0,
             done_tx: Some(tx),
         });
-        rx.recv_timeout(Duration::from_secs_f64(seconds + 3.0))
-            .context("试音采集超时，请检查麦克风权限或设备状态")
+        (rx, Duration::from_secs_f64(seconds + 3.0))
     }
 
     pub fn finish(mut self) -> anyhow::Result<Vec<RawTake>> {
@@ -370,6 +370,18 @@ struct LevelEvent {
     silent_seconds: Vec<f32>,
     elapsed: f64,
     paused: bool,
+    /// 回溯缓冲里可带入的秒数（只在试音监听时有意义）
+    buffered: f64,
+    /// 已 fsync 到磁盘的录音时长（秒），多设备取最短
+    safe: f64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GainEvent {
+    index: usize,
+    gain_db: f32,
+    message: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -394,6 +406,8 @@ pub struct Options {
     pub play_along: bool,
     pub monitor: bool,
     pub manifest_path: Option<PathBuf>,
+    /// 把回溯缓冲写到录音开头（「把刚才那段也带上」）
+    pub include_retro: bool,
 }
 
 pub fn start(
@@ -402,6 +416,7 @@ pub fn start(
     specs: Vec<SourceSpec>,
     options: Options,
     tap: Arc<Tap>,
+    retro: Arc<Retro>,
 ) -> anyhow::Result<Session> {
     let Options {
         project_id,
@@ -409,6 +424,7 @@ pub fn start(
         play_along,
         monitor,
         manifest_path,
+        include_retro,
     } = options;
     anyhow::ensure!(!specs.is_empty(), "请至少选择一个录音源");
     tap.clear();
@@ -423,7 +439,7 @@ pub fn start(
     let gains: Arc<Vec<AtomicU32>> = Arc::new(
         specs
             .iter()
-            .map(|s| AtomicU32::new(db_to_gain(s.gain_db.clamp(-24.0, 18.0)).to_bits()))
+            .map(|s| AtomicU32::new(db_to_gain(s.gain_db.clamp(GAIN_MIN_DB, GAIN_MAX_DB)).to_bits()))
             .collect(),
     );
     let soundcheck: Arc<Mutex<Option<SoundcheckJob>>> = Arc::new(Mutex::new(None));
@@ -456,6 +472,8 @@ pub fn start(
                         gains,
                         soundcheck,
                         tap,
+                        retro,
+                        include_retro,
                     },
                     ready_tx,
                 )
@@ -502,6 +520,8 @@ struct RecordRuntime {
     gains: Arc<Vec<AtomicU32>>,
     soundcheck: Arc<Mutex<Option<SoundcheckJob>>>,
     tap: Arc<Tap>,
+    retro: Arc<Retro>,
+    include_retro: bool,
 }
 
 fn record(
@@ -528,6 +548,19 @@ fn record(
         let clips: Arc<Vec<AtomicBool>> =
             Arc::new((0..n_sources).map(|_| AtomicBool::new(false)).collect());
         let elapsed = Arc::new(AtomicU64::new(0));
+        // 回溯缓冲：监听时重建；正式录音时要么取出写到开头，要么丢弃
+        let topology = retro::topology(&specs);
+        let tails = if rt.monitor {
+            rt.retro.reset(topology);
+            None
+        } else if rt.include_retro {
+            rt.retro.take(&topology)
+        } else {
+            rt.retro.clear();
+            None
+        };
+        let mut retro_us = 0u64;
+        let mut safe_marks = Vec::new();
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
         let mut streams = Vec::new();
         let mut writers = Vec::new();
@@ -544,13 +577,14 @@ fn record(
             let channels = usize::from(config.channels.max(1));
             let rate = config.sample_rate.0;
             let mut targets = Vec::new();
+            let mut device_safe = u64::MAX;
             for (level, spec) in sources {
                 let path = dir.join(format!("rec-{stamp}-{level}.raw.wav"));
                 let channel = spec
                     .channel
                     .map(usize::from)
                     .filter(|channel| *channel < channels);
-                let writer = if rt.monitor {
+                let mut writer = if rt.monitor {
                     None
                 } else {
                     recovery_tracks.push(RecoveryTrack {
@@ -561,13 +595,29 @@ fn record(
                     });
                     Some(WavWriter::create(&path, 1, rate)?)
                 };
+                let mut frames_written = 0u64;
+                let mut initial_synced = 0u64;
+                if let (Some(w), Some(tail)) = (
+                    writer.as_mut(),
+                    tails.as_ref().and_then(|t| t.get(level)),
+                ) {
+                    w.write(tail)?;
+                    frames_written = tail.len() as u64;
+                    retro_us = retro_us.max(frames_written * 1_000_000 / u64::from(rate.max(1)));
+                    if w.sync_to_disk().is_ok() {
+                        initial_synced = frames_written;
+                    }
+                }
+                if writer.is_some() {
+                    device_safe = device_safe.min(initial_synced);
+                }
                 targets.push(Target {
                     channel,
                     level,
                     writer,
                     path,
                     spec,
-                    frames_written: 0,
+                    frames_written,
                 });
             }
             let (tx, rx) = mpsc::channel::<Vec<f32>>();
@@ -580,60 +630,93 @@ fn record(
             let gains_w = rt.gains.clone();
             let sc_w = rt.soundcheck.clone();
             let stop_w = rt.stop.clone();
+            let retro_w = rt.monitor.then(|| rt.retro.clone());
+            let init_safe_us = if device_safe == u64::MAX {
+                0
+            } else {
+                device_safe * 1_000_000 / u64::from(rate.max(1))
+            };
+            let safe_us = Arc::new(AtomicU64::new(init_safe_us));
+            safe_marks.push(safe_us.clone());
             let writer = std::thread::spawn(move || -> anyhow::Result<Vec<RawTake>> {
                 let mut targets = targets;
                 let mut mono = Vec::new();
                 let mut down = Downsample::new(rate);
                 let mut small = Vec::new();
                 let mut last_sync = Instant::now();
+                let mut dirty = false;
                 // 不能只靠「发送端全部释放」来结束：cpal 在 macOS 上丢掉音频流后，
                 // 回调闭包（持有发送端）可能不会释放，rx.recv() 会永远阻塞，
                 // 进而卡死 stop_recording。改为带超时接收，停止后排空队列即退出。
                 loop {
+                    let mut timed_out = false;
                     let block = match rx.recv_timeout(Duration::from_millis(100)) {
-                        Ok(block) => block,
-                        Err(mpsc::RecvTimeoutError::Timeout) if !stop_w.load(Ordering::Relaxed) => continue,
+                        Ok(block) => Some(block),
+                        Err(mpsc::RecvTimeoutError::Timeout) if !stop_w.load(Ordering::Relaxed) => {
+                            timed_out = true;
+                            None
+                        }
                         Err(_) => break,
                     };
-                    for target in &mut targets {
-                        mono.clear();
-                        let muted = mutes_w[target.level].load(Ordering::Relaxed);
-                        let gain = f32::from_bits(gains_w[target.level].load(Ordering::Relaxed));
-                        extract(&block, channels, target.channel, muted, gain, &mut mono);
-                        if let Some(w) = target.writer.as_mut() {
-                            w.write(&mono)?;
-                            target.frames_written += mono.len() as u64;
-                        }
-                        if target.level == tap.source.load(Ordering::Relaxed) {
-                            small.clear();
-                            down.process(&mono, &mut small);
-                            tap.push(&small);
-                        }
-                        if let Ok(mut guard) = sc_w.try_lock()
-                            && let Some(job) = guard.as_mut()
-                            && job.source_index == target.level
-                        {
-                            if job.rate == 0 {
-                                job.rate = rate;
-                                let secs = job.target_frames as f64 / 48_000.0;
-                                job.target_frames = (secs * f64::from(rate)).round() as usize;
+                    if let Some(block) = block {
+                        for target in &mut targets {
+                            mono.clear();
+                            let muted = mutes_w[target.level].load(Ordering::Relaxed);
+                            let gain = f32::from_bits(gains_w[target.level].load(Ordering::Relaxed));
+                            extract(&block, channels, target.channel, muted, gain, &mut mono);
+                            if let Some(w) = target.writer.as_mut() {
+                                w.write(&mono)?;
+                                target.frames_written += mono.len() as u64;
+                                dirty = true;
                             }
-                            job.samples.extend_from_slice(&mono);
-                            if job.samples.len() >= job.target_frames {
-                                let finished = guard.take().unwrap();
-                                if let Some(tx) = finished.done_tx {
-                                    let _ = tx.send((finished.samples, finished.rate));
+                            if let Some(retro) = &retro_w {
+                                retro.push(target.level, rate, &mono);
+                            }
+                            if target.level == tap.source.load(Ordering::Relaxed) {
+                                small.clear();
+                                down.process(&mono, &mut small);
+                                tap.push(&small);
+                            }
+                            if let Ok(mut guard) = sc_w.try_lock()
+                                && let Some(job) = guard.as_mut()
+                                && job.source_index == target.level
+                            {
+                                if job.rate == 0 {
+                                    job.rate = rate;
+                                    let secs = job.target_frames as f64 / 48_000.0;
+                                    job.target_frames = (secs * f64::from(rate)).round() as usize;
+                                }
+                                job.samples.extend_from_slice(&mono);
+                                if job.samples.len() >= job.target_frames {
+                                    let finished = guard.take().unwrap();
+                                    if let Some(tx) = finished.done_tx {
+                                        let _ = tx.send((finished.samples, finished.rate));
+                                    }
                                 }
                             }
                         }
                     }
-                    if last_sync.elapsed() >= Duration::from_secs(2) {
+                    if dirty && last_sync.elapsed() >= Duration::from_secs(2) {
+                        // fsync 成功的帧才算「已安全写入」；任何一轨失败就不推进
+                        let mut synced = u64::MAX;
                         for target in &mut targets {
                             if let Some(w) = target.writer.as_mut() {
-                                let _ = w.sync_header();
+                                synced = match w.sync_to_disk() {
+                                    Ok(()) => synced.min(target.frames_written),
+                                    Err(_) => 0,
+                                };
                             }
                         }
+                        if synced != u64::MAX {
+                            safe_us.store(
+                                synced * 1_000_000 / u64::from(rate.max(1)),
+                                Ordering::Relaxed,
+                            );
+                            dirty = false;
+                        }
                         last_sync = Instant::now();
+                    } else if timed_out {
+                        continue;
                     }
                 }
                 targets
@@ -779,13 +862,15 @@ fn record(
             let _ = std::fs::write(manifest_path, serde_json::to_vec_pretty(&manifest)?);
         }
 
+        // 计时从回溯时长起算，标记与音效垫的时间因此与录音文件对齐
+        elapsed.store(retro_us, Ordering::Relaxed);
         for stream in &streams {
             stream.play()?;
         }
-        Ok((streams, writers, levels, rms_peaks, clips, elapsed))
+        Ok((streams, writers, levels, rms_peaks, clips, elapsed, safe_marks))
     })();
 
-    let (streams, writers, levels, rms_peaks, clips, elapsed) = match setup {
+    let (streams, writers, levels, rms_peaks, clips, elapsed, safe_marks) = match setup {
         Ok(parts) => {
             let _ = ready.send(Ok(()));
             parts
@@ -797,6 +882,7 @@ fn record(
     };
 
     let mut silent_seconds = vec![0.0f32; levels.len()];
+    let mut guards: Vec<ClipGuard> = levels.iter().map(|_| ClipGuard::default()).collect();
     while !rt.stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));
         let is_paused = rt.paused.load(Ordering::Relaxed);
@@ -819,6 +905,14 @@ fn record(
                 silent_seconds[i] += 0.05;
             }
         }
+        if !rt.monitor && !is_paused {
+            auto_lower_gain(&app, &rt, &specs, &mut guards, &cur_clips);
+        }
+        let safe = safe_marks
+            .iter()
+            .map(|mark| mark.load(Ordering::Relaxed))
+            .min()
+            .unwrap_or(0);
         let event = LevelEvent {
             levels: cur_levels,
             rms: cur_rms,
@@ -826,6 +920,8 @@ fn record(
             silent_seconds: silent_seconds.clone(),
             elapsed: elapsed.load(Ordering::Relaxed) as f64 / 1_000_000.0,
             paused: is_paused,
+            buffered: if rt.monitor { rt.retro.seconds() } else { 0.0 },
+            safe: safe as f64 / 1_000_000.0,
         };
         let _ = app.emit("record-levels", event);
     }
@@ -840,7 +936,45 @@ fn record(
         );
     }
     takes.sort_by_key(|take| take.index);
+    if rt.monitor {
+        rt.retro.mark_ended();
+    }
     Ok(takes)
+}
+
+fn gain_to_db(linear: f32) -> f32 {
+    20.0 * linear.max(1e-6).log10()
+}
+
+/// 连续削波时把该轨增益降 3 dB，并通知前端更新增益滑块与提示
+fn auto_lower_gain(
+    app: &AppHandle,
+    rt: &RecordRuntime,
+    specs: &[SourceSpec],
+    guards: &mut [ClipGuard],
+    clipped: &[bool],
+) {
+    for (index, guard) in guards.iter_mut().enumerate() {
+        let muted = rt.mutes[index].load(Ordering::Relaxed);
+        if !guard.observe(clipped[index] && !muted) {
+            continue;
+        }
+        let current = gain_to_db(f32::from_bits(rt.gains[index].load(Ordering::Relaxed)));
+        if current <= GAIN_MIN_DB + 0.01 {
+            continue;
+        }
+        let next = (current - CLIP_STEP_DB).max(GAIN_MIN_DB).round();
+        rt.gains[index].store(db_to_gain(next).to_bits(), Ordering::Relaxed);
+        let name = specs.get(index).map_or("", |spec| spec.name.as_str());
+        let _ = app.emit(
+            "record-gain",
+            GainEvent {
+                index,
+                gain_db: next,
+                message: format!("「{name}」连续爆音，已自动把增益降 3 dB（现在 {next:+.0} dB）"),
+            },
+        );
+    }
 }
 
 fn extract(
@@ -865,143 +999,4 @@ fn extract(
         };
         out.push((raw * gain).clamp(-1.0, 1.0));
     }
-}
-
-/// Analyzes a short soundcheck clip and returns human-friendly gain & noise guidance.
-pub fn analyze_soundcheck(
-    samples: &[f32],
-    rate: u32,
-    source_name: String,
-    out_wav: &Path,
-) -> anyhow::Result<SoundcheckReport> {
-    let duration = samples.len() as f64 / f64::from(rate.max(1));
-    let mut writer = WavWriter::create(out_wav, 1, rate.max(1))?;
-    writer.write(samples)?;
-    writer.finish()?;
-
-    let mut peak = 0.0f32;
-    let mut clip_count = 0usize;
-    for &s in samples {
-        let a = s.abs();
-        if a > peak {
-            peak = a;
-        }
-        if a >= 0.985 {
-            clip_count += 1;
-        }
-    }
-    let win = (rate as usize / 20).max(1); // 50ms windows
-    let mut window_dbs = Vec::new();
-    for chunk in samples.chunks(win) {
-        let power = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len().max(1) as f32;
-        window_dbs.push(10.0 * power.max(1e-10).log10());
-    }
-    window_dbs.sort_by(f32::total_cmp);
-    let noise_floor_db = window_dbs
-        .get(window_dbs.len() / 8)
-        .copied()
-        .unwrap_or(-90.0);
-    let speech_rms_db = window_dbs
-        .get(window_dbs.len() * 85 / 100)
-        .copied()
-        .unwrap_or(-90.0);
-    let peak_db = 20.0 * peak.max(1e-6).log10();
-
-    let (verdict, advice) = if peak_db < -48.0 {
-        (
-            "no_signal",
-            "几乎没有收到声音：请检查是否选对了麦克风、或硬件静音键是否开启。".to_string(),
-        )
-    } else if clip_count > 3 || peak_db > -1.0 {
-        (
-            "too_loud",
-            format!("检测到 {clip_count} 处爆音（峰值 {peak_db:.1} dB）：请调小声卡增益或离麦克风稍远一拳。"),
-        )
-    } else if peak_db < -24.0 {
-        (
-            "too_quiet",
-            format!("音量偏轻（峰值 {peak_db:.1} dB）：建议靠近麦克风 15–20 cm，或把软件增益提高 +4~+8 dB。"),
-        )
-    } else if noise_floor_db > -45.0 {
-        (
-            "noisy",
-            format!("环境底噪偏高（{noise_floor_db:.0} dB）：建议关闭空调/风扇或更靠近麦克风；后期也可开启 Studio Sound 降噪。"),
-        )
-    } else {
-        (
-            "great",
-            format!("收音极佳 ✓ 峰值 {peak_db:.1} dB 处于黄金区间，底噪 {noise_floor_db:.0} dB 很干净，可以放心开录！"),
-        )
-    };
-
-    Ok(SoundcheckReport {
-        source_name,
-        duration,
-        noise_floor_db,
-        speech_rms_db,
-        peak_db,
-        clip_count,
-        verdict,
-        advice,
-    })
-}
-
-/// Plays a standalone mono/stereo WAV file once through the default output device.
-pub fn play_wav_once(path: &Path) -> anyhow::Result<()> {
-    let asset = AudioAsset::open(path)?;
-    let frames = asset.frames();
-    let src_rate = asset.sample_rate().max(1);
-    let host = cpal::default_host();
-    let device = host.default_output_device().context("没有可用的输出设备")?;
-    let supported = device
-        .supported_output_configs()?
-        .filter(|range| range.sample_format() == cpal::SampleFormat::F32)
-        .find(|range| {
-            range.min_sample_rate().0 <= SAMPLE_RATE && range.max_sample_rate().0 >= SAMPLE_RATE
-        })
-        .map(|range| range.with_sample_rate(cpal::SampleRate(SAMPLE_RATE)))
-        .unwrap_or(device.default_output_config()?);
-    let config: cpal::StreamConfig = supported.into();
-    let out_channels = usize::from(config.channels.max(1));
-    let out_rate = config.sample_rate.0.max(1);
-    let samples = Arc::new(asset.mono_samples());
-    let done = Arc::new(AtomicBool::new(false));
-    let done_cb = done.clone();
-    let mut pos = 0.0f64;
-    let step = f64::from(src_rate) / f64::from(out_rate);
-    let stream = device.build_output_stream(
-        &config,
-        move |data: &mut [f32], _| {
-            let count = data.len() / out_channels;
-            for frame in 0..count {
-                let idx = pos.floor() as usize;
-                let value = if idx < frames {
-                    let frac = (pos - idx as f64) as f32;
-                    let a = samples[idx];
-                    let b = samples.get(idx + 1).copied().unwrap_or(a);
-                    (a + (b - a) * frac).clamp(-1.0, 1.0)
-                } else {
-                    done_cb.store(true, Ordering::Relaxed);
-                    0.0
-                };
-                let slot = &mut data[frame * out_channels..(frame + 1) * out_channels];
-                for sample in slot.iter_mut().take(2) {
-                    *sample = value;
-                }
-                if out_channels > 2 {
-                    slot[2..].fill(0.0);
-                }
-                pos += step;
-            }
-        },
-        |error| eprintln!("soundcheck playback error: {error}"),
-        None,
-    )?;
-    stream.play()?;
-    let max_wait = Duration::from_secs_f64((frames as f64 / f64::from(src_rate)) + 1.5);
-    let start = Instant::now();
-    while !done.load(Ordering::Relaxed) && start.elapsed() < max_wait {
-        std::thread::sleep(Duration::from_millis(40));
-    }
-    Ok(())
 }

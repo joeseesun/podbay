@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/{api,format,stores}、StudioMeter、Icons
  * [OUTPUT]: 导出 StudioSourcesPane 录音室右侧音源/试音/补录/提词状态面板组件
- * [POS]: RecordStudio 的侧边控制栏，集中管理设备热刷新、单轨静音与增益微调、试音体检与远程嘉宾指引
+ * [POS]: RecordStudio 的侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 增益微调、自动设增益试音体检与远程连线指引
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useState } from "react";
@@ -38,6 +38,7 @@ interface Props {
 	follow: FollowState;
 	checkingSc: boolean;
 	playingSc: boolean;
+	scSource: number;
 	scReport: SoundcheckReport | null;
 	onRefreshDevices: () => void;
 	onAddSource: () => void;
@@ -47,6 +48,7 @@ interface Props {
 	onGainChange: (index: number, gainDb: number) => void;
 	onResetClips: (index: number) => void;
 	onChoosePromptSource: (index: number) => void;
+	onSelectSoundcheckSource: (index: number) => void;
 	onRunSoundcheck: () => void;
 	onPlaySoundcheck: () => void;
 	onPosition: (pos: "start" | "playhead") => void;
@@ -172,8 +174,8 @@ export function StudioSourcesPane(props: Props) {
 								<span>增益</span>
 								<input
 									type="range"
-									min={-12}
-									max={12}
+									min={-24}
+									max={18}
 									step={1}
 									value={source.gainDb}
 									onChange={(event) => props.onGainChange(index, Number(event.target.value))}
@@ -239,7 +241,10 @@ export function StudioSourcesPane(props: Props) {
 						checking={props.checkingSc}
 						playing={props.playingSc}
 						disabled={sources.length === 0}
+						sources={sources.map((s) => s.name)}
+						sourceIndex={props.scSource}
 						report={props.scReport}
+						onSelectSource={props.onSelectSoundcheckSource}
 						onCheck={props.onRunSoundcheck}
 						onPlay={props.onPlaySoundcheck}
 					/>

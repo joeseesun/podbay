@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 store 的 load/save/now；依赖 podcast_core 的 Project、Timeline、Mixer、AudioAsset、EnergyEnvelope；依赖 tauri 的 AppHandle
- * [OUTPUT]: 导出 AppState（打开节目的缓存、资产池、播放器）与 ProjectView
+ * [INPUT]: 依赖 store 的 load/save/now；依赖 podcast_core 的 Project、Timeline、Mixer、AudioAsset、EnergyEnvelope；依赖本地 player/recorder/retro/settings/store/tasks 与 tauri 的 AppHandle
+ * [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频资产池、回溯缓冲 Retro 与录音/播放会话
  * [POS]: 已打开节目的内存真相。update / mutate 都经 commit 落盘；commit 是回写 Project 的唯一入口，
  *        收到空 show_id 时保留原归属（keep_show_id），前端漏传字段不会把节目踢回默认节目
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -20,6 +20,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::player::Player;
 use crate::recorder;
+use crate::retro::Retro;
 use crate::settings::{self, Settings};
 use crate::store;
 use crate::tasks::Tasks;
@@ -55,6 +56,7 @@ pub struct AppState {
     pub player: Player,
     pub recorder: Mutex<Option<recorder::Session>>,
     pub tap: Arc<recorder::Tap>,
+    pub retro: Arc<Retro>,
     pub follower: Mutex<Option<crate::follower::Follower>>,
     pub tasks: Tasks,
 }
@@ -72,6 +74,7 @@ impl AppState {
             player: Player::default(),
             recorder: Mutex::new(None),
             tap: Arc::new(recorder::Tap::default()),
+            retro: Arc::new(Retro::default()),
             follower: Mutex::new(None),
             tasks: Tasks::default(),
         })

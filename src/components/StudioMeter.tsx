@@ -41,7 +41,7 @@ export function StudioMeter({ level, clips, silentSeconds, recording, muted, onR
 	const tone = value > -1.5 ? "clip" : value > -9 ? "hot" : "ok";
 	const sweetStart = dbToPct(-18);
 	const sweetWidth = dbToPct(-12) - sweetStart;
-	const silentAlert = recording && !muted && silentSeconds >= 8;
+	const silentAlert = recording && !muted && silentSeconds >= 5;
 
 	return (
 		<div className="studio-meter-wrap">
@@ -83,7 +83,10 @@ interface SoundcheckProps {
 	checking: boolean;
 	playing: boolean;
 	disabled: boolean;
+	sources: string[];
+	sourceIndex: number;
 	report: SoundcheckReport | null;
+	onSelectSource: (index: number) => void;
 	onCheck: () => void;
 	onPlay: () => void;
 }
@@ -96,10 +99,34 @@ const VERDICT_LABEL: Record<SoundcheckReport["verdict"], { text: string; cls: st
 	no_signal: { text: "无声音输入", cls: "err" },
 };
 
-export function SoundcheckCard({ checking, playing, disabled, report, onCheck, onPlay }: SoundcheckProps) {
+export function SoundcheckCard({
+	checking,
+	playing,
+	disabled,
+	sources,
+	sourceIndex,
+	report,
+	onSelectSource,
+	onCheck,
+	onPlay,
+}: SoundcheckProps) {
 	const meta = report ? VERDICT_LABEL[report.verdict] : null;
 	return (
 		<div className="soundcheck-card">
+			{sources.length > 1 && (
+				<select
+					aria-label="选择试音音轨"
+					value={sourceIndex}
+					disabled={checking}
+					onChange={(event) => onSelectSource(Number(event.target.value))}
+				>
+					{sources.map((name, idx) => (
+						<option key={`${idx}-${name}`} value={idx}>
+							体检音轨：{name}
+						</option>
+					))}
+				</select>
+			)}
 			<div className="row">
 				<button type="button" className="secondary small icon-btn grow" disabled={disabled || checking} onClick={onCheck}>
 					<IconWaveform size={13} />
@@ -115,9 +142,11 @@ export function SoundcheckCard({ checking, playing, disabled, report, onCheck, o
 			{report && meta && (
 				<div className={`sc-report ${meta.cls}`}>
 					<div className="row">
-						<span className={`badge ${meta.cls === "ok" ? "ok" : "warn"}`}>
-							{meta.cls === "ok" && <IconCheck size={10} />}
-							{meta.text}
+						<span className={`badge ${meta.cls === "ok" || report.appliedGainDb !== null ? "ok" : "warn"}`}>
+							{(meta.cls === "ok" || report.appliedGainDb !== null) && <IconCheck size={10} />}
+							{report.appliedGainDb !== null
+								? `已自动设增益 ${report.appliedGainDb > 0 ? "+" : ""}${report.appliedGainDb} dB`
+								: meta.text}
 						</span>
 						<span className="muted small-text mono">
 							峰值 {report.peakDb.toFixed(1)} dB · 底噪 {report.noiseFloorDb.toFixed(0)} dB

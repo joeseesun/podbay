@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖 styles/tokens.css 令牌与 styles/workspace.css 的 .ink-pill 基础动效原语
- * [OUTPUT]: 时间线抽屉、波形画布、音轨头、播控条、立体声电平表与录制台提词器墨迹（.pp）样式
+ * [OUTPUT]: 时间线拖拽分隔条、波形画布、音轨头、三段居中播控栏、立体声电平表、提词器墨迹（.pp）与录制台计时/安全落盘/回溯控件样式
  * [POS]: 时间线与录制台基础视觉层，使提词器沿用 §8.1 墨色/淡墨与渐进填充语言
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -384,6 +384,13 @@
 }
 
 /* 录音态：大号计时器是全屏最大的数字（DESIGN.md §5.2） */
+.rec-timer-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 14px;
+	flex-wrap: wrap;
+}
+
 .rec-timer {
 	display: inline-flex;
 	align-items: center;
@@ -394,6 +401,49 @@
 	font-variant-numeric: tabular-nums;
 	color: var(--text-strong);
 	letter-spacing: -0.02em;
+}
+
+.rec-safe {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.rec-safe .safe-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--ok);
+}
+
+.studio-greeting {
+	color: var(--muted);
+	font-size: 12px;
+	white-space: nowrap;
+}
+
+.studio-greeting.night {
+	color: var(--text);
+}
+
+.retro-toggle {
+	padding: 5px 10px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	color: var(--text);
+	transition:
+		background-color 0.12s ease,
+		border-color 0.12s ease;
+}
+
+.retro-toggle.active {
+	background: var(--raise);
+	border-color: var(--line-strong);
+	color: var(--text-strong);
+	font-weight: 500;
 }
 
 .rec-timer .dot {

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/useProject、Icons 与 TimelineCanvas 布局常量
  * [OUTPUT]: 导出 TrackHeaders 组件，管理每条音轨的命名、静音/独奏、音量、声像、美化对比与对齐偏移
- * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条
+ * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +16,7 @@ interface Props {
 	onTranscribe: (trackId: string) => void;
 	onEnhance: (trackId: string) => void;
 	onImportMusic: (trackId?: string) => void;
+	onAlignClap?: () => void;
 }
 
 function Menu({
@@ -55,8 +56,9 @@ function Menu({
 	);
 }
 
-export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImportMusic }: Props) {
+export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImportMusic, onAlignClap }: Props) {
 	const [menu, setMenu] = useState<string | null>(null);
+	const multiVoice = project.tracks.filter((track) => track.kind === "voice" && track.asset).length >= 2;
 	const change = (trackId: string, patch: Partial<Track>, coalesce?: string) =>
 		commit(
 			{ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, ...patch } : track)) },
@@ -94,6 +96,7 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 					? [
 							["转写此轨", () => onTranscribe(track.id)],
 							["Studio Sound 美化", () => onEnhance(track.id)],
+							...(multiVoice && onAlignClap ? ([["按拍手自动对齐（多轨同步）", onAlignClap]] as Array<[string, () => void]>) : []),
 							["提前 0.05 秒（多轨对齐）", () => change(track.id, { offset: Math.max(0, track.offset - 0.05) })],
 							["延后 0.05 秒（多轨对齐）", () => change(track.id, { offset: track.offset + 0.05 })],
 							...(track.offset > 0.001 ? ([["对齐偏移归零", () => change(track.id, { offset: 0 })]] as Array<[string, () => void]>) : []),

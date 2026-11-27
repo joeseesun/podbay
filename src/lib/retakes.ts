@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api（Marker, Project, Span）与 lib/timeline（cutRanges, mergedWords, restoreRange, setWordsDeleted）
  * [OUTPUT]: 导出 RetakeCandidate 类型、detectRetakes 识别算法及单条/批量清理纯函数
- * [POS]: 剪辑台「精简」面板的口误重录自动识别核心，通过前缀复述匹配或句末停顿界定重录前一遍区间
+ * [POS]: 剪辑台「精简」面板的口误重录自动识别核心，通过前缀复述匹配或句末停顿界定重录前一遍区间（跳过口头指令已删词）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Marker, Project, Span } from "./api";
@@ -58,11 +58,13 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 			continue;
 		}
 
-		// Last word ending at or just around marker.time
+		// Last word ending at or just around marker.time (skip spoken-command words already deleted at marker)
 		let beforeEnd = -1;
 		for (let i = 0; i < merged.length; i++) {
-			if (merged[i].start <= mTime + 0.15) beforeEnd = i;
-			else break;
+			if (merged[i].start > mTime + 0.15) break;
+			const w = project.tracks[merged[i].track].words[merged[i].index];
+			if (w.deleted && merged[i].start >= mTime - 0.05) continue;
+			beforeEnd = i;
 		}
 		if (beforeEnd < 0) continue;
 

@@ -9,7 +9,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, type Settings, type Span, type TrackKind } from "../lib/api";
+import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, type Settings, type Span, type TrackClapResult, type TrackKind } from "../lib/api";
 import { clock } from "../lib/format";
 import { useCommand } from "../lib/commands";
 import { notify } from "../lib/notify";
@@ -171,12 +171,21 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		() =>
 			onTask((task) => {
 				if (task.projectId !== project.id) return;
-				const result = (task.result ?? {}) as Record<string, number | string>;
+				const result = (task.result ?? {}) as Record<string, unknown>;
 				if (task.status === "error") say(task.error ?? "任务失败", "error");
 				if (task.status !== "done") return;
-				if (task.kind === "transcribe") {
+				if (task.kind === "import") {
+					const aligned = Array.isArray(result.aligned) ? (result.aligned as TrackClapResult[]) : [];
+					if (aligned.length > 0) {
+						const ms = Math.round(aligned[0].lag * 1000);
+						say(`已导入并按拍手自动对齐 ${aligned.length} 条音轨（偏移 ${ms >= 0 ? "+" : ""}${ms} ms）`);
+					}
+				} else if (task.kind === "transcribe") {
 					const crosstalk = Number(result.crosstalk ?? 0);
-					say(`转写完成，共 ${result.words} 个字词${crosstalk > 0 ? `，已去掉 ${crosstalk} 个串音字` : ""}。口水词已标黄。`);
+					const spoken = Number(result.spoken ?? 0);
+					say(
+						`转写完成，共 ${result.words} 个字词${crosstalk > 0 ? `，已去掉 ${crosstalk} 个串音字` : ""}${spoken > 0 ? `，已处理 ${spoken} 条口头指令` : ""}。口水词已标黄。`,
+					);
 				} else if (task.kind === "review") {
 					say(`AI 精修完成：剪掉 ${result.hidden} 处口水词，修正 ${result.rewritten} 处错字。可随时点字恢复。`);
 				} else if (task.kind === "enhance") {
@@ -427,6 +436,22 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		setSideOpen(true);
 		setTab("enhance");
 		api.enhanceTrack(project.id, trackId, { denoise: true, strength: 0.85, highpass: true, deess: false, compress: true, normalize: true, targetLufs: -16 }).catch(fail);
+	};
+
+	const alignClap = async () => {
+		try {
+			const res = await api.alignByClap(project.id);
+			handle.replace(res.view);
+			if (res.summary.alignedCount > 0) {
+				const first = res.summary.results.find((item) => item.applied);
+				const ms = first ? Math.round(first.lag * 1000) : 0;
+				say(`已按拍手对齐 ${res.summary.alignedCount} 条音轨（偏移 ${ms >= 0 ? "+" : ""}${ms} ms）`);
+			} else {
+				say("未检测到明显的同步拍手信号，音轨保持原位置。", "error");
+			}
+		} catch (failure) {
+			fail(failure);
+		}
 	};
 
 	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
@@ -708,6 +733,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onTranscribe={(id) => void transcribe([id])}
 					onEnhance={enhanceOne}
 					onImportMusic={(id) => void importFiles("music", false, id ?? null)}
+					onAlignClap={() => void alignClap()}
 				/>
 			)}
 				</>

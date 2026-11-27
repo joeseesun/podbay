@@ -1,8 +1,9 @@
 /**
- * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,stores} 与 LiveWaveformStage、OutlineStage、Prompter、StudioSourcesPane
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
- * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态可切三模态舞台（波形/提纲/提词）与试音；
- *        录音态收敛为计时器、舞台与少量按钮，并强制深色令牌（容器 data-theme="dark"）。通过 onPhase 告诉外壳锁定切台
+ * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态支持 60 秒回溯缓冲（「把刚才那段也带上」）、
+ *        自动设增益试音体检、三模态舞台与 23 点后深夜问候；录音态收敛为 28px 计时器 + 每 5 秒更新的「已安全写入 MM:SS」、
+ *        连续削波自动降 3 dB 提示与局部深色令牌（data-theme="dark"）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -19,11 +20,13 @@ import {
 	type PrompterEvent,
 	type PrompterStatus,
 	type RecordErrorEvent,
+	type RecordGainEvent,
 	type SoundcheckReport,
 	type SourceSpec,
 	type Timeline,
 } from "../lib/api";
-import { clock, duration } from "../lib/format";
+import { clock, duration, studioGreeting } from "../lib/format";
+import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
 import { IconBookmark, IconMore, IconStop } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
@@ -131,7 +134,12 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [cueCount, setCueCount] = useState(0);
 	const [checkingSc, setCheckingSc] = useState(false);
 	const [playingSc, setPlayingSc] = useState(false);
+	const [scSource, setScSource] = useState(0);
 	const [scReport, setScReport] = useState<SoundcheckReport | null>(null);
+	const [buffered, setBuffered] = useState(0);
+	const [includeRetro, setIncludeRetro] = useState(false);
+	const [safeWritten, setSafeWritten] = useState(0);
+	const [greeting, setGreeting] = useState(() => studioGreeting());
 
 	const offsetKey = `prompter.offset.${project.id}`;
 	const positionRef = useRef(Math.min(stored(offsetKey, 0), script.length));
@@ -140,6 +148,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const waveHistoryRef = useRef<LiveSample[]>([]);
 	const monitorClockRef = useRef(0);
 	const recordOffsetRef = useRef(0);
+	const latestSafeRef = useRef(0);
 
 	const chain = useRef<Promise<unknown>>(Promise.resolve());
 	const prompterChain = useRef<Promise<unknown>>(Promise.resolve());
@@ -223,10 +232,14 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				);
 			}
 			const isRec = phaseRef.current === "recording";
+			latestSafeRef.current = payload.safe ?? 0;
 			if (isRec) {
 				setElapsed(payload.elapsed);
+				setSafeWritten((prev) => (prev === 0 && latestSafeRef.current >= 1 ? latestSafeRef.current : prev));
 			} else {
 				monitorClockRef.current += 0.05;
+				const nextBuf = payload.buffered ?? 0;
+				setBuffered((prev) => (Math.abs(nextBuf - prev) >= 0.5 || (nextBuf === 0 && prev !== 0) ? nextBuf : prev));
 			}
 			if (!payload.paused) {
 				const arr = waveHistoryRef.current;
@@ -241,6 +254,11 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		const errOff = listen<RecordErrorEvent>("record-error", (event) => {
 			setError(event.payload.message);
 		});
+		const gainOff = listen<RecordGainEvent>("record-gain", (event) => {
+			const { index, gainDb, message } = event.payload;
+			setSources((prev) => prev.map((s, i) => (i === index ? { ...s, gainDb } : s)));
+			notify(message);
+		});
 		const prompterOff = listen<PrompterEvent>("prompter", (event) => {
 			if (!followOnRef.current) return;
 			setHeard(event.payload.heard);
@@ -253,7 +271,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			setFollow(ready ? { state: "ready", model } : { state: "error", error: error ?? "提词识别不可用" });
 		});
 		return () => {
-			for (const off of [levelsOff, errOff, prompterOff, statusOff]) void off.then((unlisten) => unlisten());
+			for (const off of [levelsOff, errOff, gainOff, prompterOff, statusOff]) void off.then((unlisten) => unlisten());
 			store(offsetKey, Math.round(positionRef.current));
 			if (monitoring.current) {
 				monitoring.current = false;
@@ -261,6 +279,21 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			}
 		};
 	}, [loadDevices, offsetKey]);
+
+	useEffect(() => {
+		const timer = setInterval(() => setGreeting(studioGreeting()), 30_000);
+		return () => clearInterval(timer);
+	}, []);
+
+	// 每 5 秒从写入线程同步一次真实已 fsync 的安全落盘时长
+	useEffect(() => {
+		if (phase !== "recording") return;
+		setSafeWritten(latestSafeRef.current);
+		const timer = setInterval(() => {
+			setSafeWritten(latestSafeRef.current);
+		}, 5000);
+		return () => clearInterval(timer);
+	}, [phase]);
 
 	// Restart zero-disk monitor whenever setup device topology changes.
 	const sourceTopologyKey = useMemo(
@@ -272,6 +305,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 	useEffect(() => {
 		if (phase !== "setup" || sourcesRef.current.length === 0) return;
+		setBuffered(0);
+		setIncludeRetro(false);
 		const timer = setTimeout(() => {
 			void enqueue(async () => {
 				if (monitoring.current) {
@@ -319,7 +354,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 	useEffect(() => {
 		if (promptSource >= sources.length && sources.length > 0) setPromptSource(0);
-	}, [promptSource, sources.length]);
+		if (scSource >= sources.length && sources.length > 0) setScSource(0);
+	}, [promptSource, scSource, sources.length]);
 
 	const choosePromptSource = (index: number) => {
 		setPromptSource(index);
@@ -383,11 +419,17 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 	const runSoundcheck = async () => {
 		if (sources.length === 0 || checkingSc) return;
+		const idx = Math.min(scSource, sources.length - 1);
 		setCheckingSc(true);
 		setError(null);
 		try {
-			const report = await api.runSoundcheck(project.id, 0, sources[0].name, 4.0);
+			const report = await api.runSoundcheck(project.id, idx, sources[idx].name, 4.0);
 			setScReport(report);
+			if (report.appliedGainDb !== null && report.appliedGainDb !== undefined) {
+				const applied = report.appliedGainDb;
+				setSources((prev) => prev.map((s, i) => (i === idx ? { ...s, gainDb: applied } : s)));
+				notify(report.advice);
+			}
 		} catch (failure) {
 			setError(errorText(failure));
 		} finally {
@@ -422,6 +464,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					});
 				}
 				const at = position === "playhead" ? playback.get().time : 0;
+				const useRetro = includeRetro && (!hasVoice || position === "start") && buffered >= 1;
+				const retroSecs = useRetro ? Math.min(60, buffered) : 0;
 				const offset = await api.startRecording({
 					projectId: project.id,
 					sources: sourcesRef.current,
@@ -429,19 +473,34 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					playAlong: playAlong && hasVoice,
 					monitor: false,
 					promptSource: promptSourceRef.current,
+					includeRetro: useRetro,
 				});
 				recordOffsetRef.current = offset;
-				waveHistoryRef.current = [];
+				if (useRetro && retroSecs > 0) {
+					const keepCount = Math.min(waveHistoryRef.current.length, Math.round(retroSecs * 20));
+					const tail = waveHistoryRef.current.slice(-keepCount);
+					const base = tail[0]?.time ?? 0;
+					waveHistoryRef.current = tail.map((sample, i) => ({
+						...sample,
+						time: Math.max(0, sample.time - base || i * 0.05),
+					}));
+				} else {
+					waveHistoryRef.current = [];
+				}
+				latestSafeRef.current = 0;
+				setSafeWritten(0);
+				setBuffered(0);
+				setIncludeRetro(false);
 				setClipCounts(sourcesRef.current.map(() => 0));
 				setLiveMarkers([]);
 				setCueCount(0);
-				setElapsed(0);
+				setElapsed(retroSecs);
 				setPaused(false);
 				setRehearsing(false);
 				setTakeNotice(null);
 				setPhase("recording");
 			}),
-		[enqueue, hasVoice, playAlong, position, prerollActive, project.id],
+		[buffered, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id],
 	);
 
 	useEffect(() => {
@@ -599,11 +658,17 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		<div className={`studio ${recordingNow ? "live" : ""}`} data-theme={recordingNow ? "dark" : undefined} aria-label="录制台">
 			<header className="studio-top">
 				{recordingNow && (
-					<span className={`rec-timer ${paused ? "paused" : ""}`} aria-live="off">
-						<span className="dot" />
-						{clock(elapsed, true)}
-						{paused && <em>已暂停</em>}
-					</span>
+					<div className="rec-timer-group">
+						<span className={`rec-timer ${paused ? "paused" : ""}`} aria-live="off">
+							<span className="dot" />
+							{clock(elapsed, true)}
+							{paused && <em>已暂停</em>}
+						</span>
+						<span className="rec-safe mono" title="录音写入线程每 2 秒真实落盘（fsync），界面每 5 秒同步一次">
+							<span className="safe-dot" aria-hidden />
+							已安全写入 {clock(safeWritten)}
+						</span>
+					</div>
 				)}
 				{!recordingNow && (
 				<div className="segmented" role="tablist" aria-label="录音舞台模式">
@@ -619,6 +684,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				</div>
 				)}
 				<div className="spacer" />
+				<span className={`studio-greeting${greeting === "夜深了，慢慢说" ? " night" : ""}`}>{greeting}</span>
 				{stageTab === "prompter" && hasScript && !editing && (
 					<div className="menu-anchor">
 						<button type="button" className={`ghost small ${displayOpen ? "active" : ""}`} aria-expanded={displayOpen} onClick={() => setDisplayOpen(!displayOpen)}>
@@ -790,6 +856,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					follow={follow}
 					checkingSc={checkingSc}
 					playingSc={playingSc}
+					scSource={scSource}
 					scReport={scReport}
 					onRefreshDevices={() => loadDevices(false)}
 					onAddSource={addSource}
@@ -799,6 +866,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					onGainChange={changeGain}
 					onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
 					onChoosePromptSource={choosePromptSource}
+					onSelectSoundcheckSource={setScSource}
 					onRunSoundcheck={() => void runSoundcheck()}
 					onPlaySoundcheck={() => void playSoundcheck()}
 					onPosition={setPosition}
@@ -856,6 +924,15 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 								<button type="button" className="ghost" onClick={() => jump(0)}>
 									回到开头
 								</button>
+							)}
+							{buffered >= 1.5 && (!hasVoice || position === "start") && (
+								<label
+									className={`retro-toggle inline small-text ${includeRetro ? "active" : ""}`}
+									title="试音监听时内存已自动缓存最近 60 秒；勾选后开录会把这段写到录音开头并保持多轨对齐"
+								>
+									<input type="checkbox" checked={includeRetro} onChange={(event) => setIncludeRetro(event.target.checked)} />
+									<span>把刚才那段也带上（{Math.min(60, Math.round(buffered))} 秒）</span>
+								</label>
 							)}
 							<button
 								type="button"
