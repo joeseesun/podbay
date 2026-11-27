@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api 的 cancelTask；依赖 lib/stores 的 tasks；依赖 lib/notify 的 notices
  * [OUTPUT]: 导出 TaskToasts，右下角统一渲染后台任务进度与操作结果吐司
- * [POS]: 全局反馈层的唯一视图（DESIGN.md §3.4），由 App 挂载一次
+ * [POS]: 全局反馈层的唯一视图（DESIGN.md §3.4），由 App 挂载一次。流水线步骤（kind = pipeline）只在失败时出吐司，进度在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { api, type TaskEvent } from "../lib/api";
@@ -16,6 +16,7 @@ const KIND_LABEL: Record<string, string> = {
 	enhance: "声音美化",
 	export: "导出",
 	model: "下载模型",
+	pipeline: "一键整理",
 };
 
 function Toast({ task }: { task: TaskEvent }) {
@@ -80,7 +81,8 @@ function NoticeToast({ notice }: { notice: Notice }) {
 }
 
 export function TaskToasts() {
-	const list = useStore(tasks);
+	// 流水线的进度在标题栏；这里只留它的失败
+	const list = useStore(tasks).filter((task) => task.kind !== "pipeline" || task.status === "error");
 	const messages = useStore(notices);
 	if (list.length === 0 && messages.length === 0) return null;
 	return (

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖全部后端模块；依赖 tauri 插件 dialog 与 opener
+ * [OUTPUT]: 无导出；构建 Tauri 应用，托管 AppState 与 pipeline::Runs，注册全量 IPC 命令
+ * [POS]: 后端唯一入口。启动时在后台线程续跑上次被中断的流水线
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 mod ai;
 mod asr;
 mod commands;
@@ -5,6 +11,7 @@ mod follower;
 mod llm;
 mod media;
 mod models;
+mod pipeline;
 #[cfg(test)]
 mod pipeline_tests;
 mod player;
@@ -23,6 +30,10 @@ fn main() {
         .setup(|app| {
             let state = state::AppState::new(app.handle())?;
             app.manage(state);
+            app.manage(pipeline::Runs::default());
+            // 上次被杀掉时正在跑的流水线，从中断的步骤继续
+            let handle = app.handle().clone();
+            std::thread::spawn(move || pipeline::recover_all(&handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,6 +82,12 @@ fn main() {
             commands::start_prompter,
             commands::update_prompter,
             commands::stop_prompter,
+            pipeline::pipeline_status,
+            pipeline::pipeline_start,
+            pipeline::pipeline_resume,
+            pipeline::pipeline_rerun,
+            pipeline::pipeline_cancel,
+            pipeline::pipeline_decide_likely,
         ])
         .run(tauri::generate_context!())
         .expect("启动泊声失败");

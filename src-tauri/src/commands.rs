@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 AppState、store、media、recorder、asr、ai、models、settings、tasks 等后端模块；依赖 podcast_core 的模型与音频算法
+ * [OUTPUT]: 导出全部常规 #[tauri::command]；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers 供流水线与测试复用
+ * [POS]: 前端 IPC 的主体实现。已超 800 行，新功能放独立模块（如 pipeline/），这里只放薄命令
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -794,13 +800,13 @@ pub fn detect_fillers(app: AppHandle, project_id: String) -> CmdResult<ProjectVi
     Ok(view)
 }
 
-struct Job {
-    id: String,
+pub(crate) struct Job {
+    pub(crate) id: String,
     name: String,
     path: PathBuf,
 }
 
-fn jobs(state: &AppState, project_id: &str, track_ids: &[String]) -> anyhow::Result<Vec<Job>> {
+pub(crate) fn jobs(state: &AppState, project_id: &str, track_ids: &[String]) -> anyhow::Result<Vec<Job>> {
     let (project, _, dir) = state.snapshot(project_id)?;
     let jobs: Vec<Job> = project
         .voice_tracks()
@@ -894,7 +900,7 @@ fn remove_crosstalk(app: &AppHandle, project_id: &str) -> anyhow::Result<usize> 
     Ok(removed)
 }
 
-fn transcribe_whisper(
+pub(crate) fn transcribe_whisper(
     ctx: Arc<TaskCtx>,
     project_id: String,
     jobs: Vec<Job>,
@@ -943,7 +949,7 @@ fn transcribe_whisper(
     Ok(json!({ "words": words, "crosstalk": crosstalk }))
 }
 
-async fn transcribe_doubao(
+pub(crate) async fn transcribe_doubao(
     ctx: Arc<TaskCtx>,
     project_id: String,
     jobs: Vec<Job>,

@@ -18,8 +18,10 @@ styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平�
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
 styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义与异步调用封装
-lib/stores.ts: 轻量 Store 原语与后端 playback / task 事件桥
+lib/api.ts: 全量 Tauri IPC 类型定义与异步调用封装；含流水线记录 PipelineRecord 与每处修改 PipelineEdit（审阅队列与成片报告读它）
+lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
+lib/pipeline.ts: 一键成片流水线的前端读模型：把后端 PipelineRecord 折成标题栏要的「第几步 · 哪一步 · 进度」或「停在哪一步」
+lib/pipeline.test.ts: 流水线事实推导单测（运行中、两步之间、失败、取消）
 lib/notify.ts: 全局唯一的操作结果与错误吐司通道，取代底部 banner
 lib/commands.ts: 命令表与 useCommand 注册；构建 macOS 原生菜单（设置、新建、导入、双声道导入、三台、时间线、目录、检查器、外观、快捷键）
 lib/theme.ts: 外观状态（模式浅色/深色/跟随系统 × 强调色），同步 DOM、原生标题栏与 Canvas 取色 cssVar
@@ -36,9 +38,10 @@ lib/format.test.ts: friendlyDate 单测（今天/昨天/午夜/跨年）
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
 components/Home.tsx: 节目库：筛选侧栏、新建四卡、继续上次、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
-components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（目录 + 文稿 + 检查器）、发布台与概览条；推导标题栏状态并注册菜单命令
+components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（目录 + 文稿 + 检查器）、发布台与概览条；推导标题栏状态并注册菜单命令；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
-components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作）
+components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
+components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台：三模态舞台、试音、口误重录、补录；录音态收敛控件并局部强制深色，「放弃这条」在 ⋯ 菜单里且需确认
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
@@ -74,6 +77,6 @@ components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表�
 components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady
 components/SettingsGeneral.tsx: 剪辑（口水词）、存储（保存位置、运行环境）与关于三个低频分区
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
-components/TaskToasts.tsx: 右下角统一反馈层：后台任务进度与 notify 结果（可带撤销）
+components/TaskToasts.tsx: 右下角统一反馈层：后台任务进度与 notify 结果（可带撤销）；流水线步骤只在失败时出吐司
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

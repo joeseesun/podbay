@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject} 与工作台各子组件
+ * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -44,6 +45,7 @@ import type { ViewMode } from "./TimelineCanvas";
 import { selectionKeys, TranscriptView, type WordSelection } from "./TranscriptView";
 import { TransportBar } from "./TransportBar";
 import { useEditorShortcuts } from "./useEditorShortcuts";
+import { usePipeline } from "./usePipeline";
 import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
@@ -98,6 +100,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 
 	const say = useCallback((text: string, kind: "info" | "error" = "info") => void notify(text, { kind }), []);
 	const fail = useCallback((error: unknown) => say(errorText(error), "error"), [say]);
+	const pipeline = usePipeline({ projectId: project.id, settings, onSettings: setSettings, say, fail });
 
 	useEffect(() => {
 		if (handle.error) notify(handle.error, { kind: "error" });
@@ -399,6 +402,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const transcribe = async (trackIds: string[] = []) => {
 		const targets = trackIds.length > 0 ? voiceTracks.filter((track) => trackIds.includes(track.id)) : voiceTracks;
 		if (targets.length === 0) return say("先录音或导入人声，再转写。", "error");
+		if (pipeline.facts?.state === "running") return say("一键整理正在进行，转写会自动完成。要重来请先在标题栏取消。", "error");
 		if (targets.some((track) => track.words.length > 0)) {
 			const confirmed = await ask("重新转写会替换现有逐字稿，已删除的字也会恢复。继续吗？", { title: "重新转写", kind: "warning" });
 			if (!confirmed) return;
@@ -439,6 +443,13 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		[voiceTracks],
 	);
 	const transcribeTask = running.find((task) => task.kind === "transcribe");
+	// 流水线正在转写时，它就是这次转写：进度与取消都走流水线
+	const pipelineTranscribing = pipeline.facts?.state === "running" && pipeline.facts.step === "transcribe";
+	const transcribing = pipelineTranscribing
+		? (pipeline.facts?.progress ?? 0)
+		: transcribeTask
+			? Math.round(transcribeTask.progress * 100)
+			: null;
 	const trimmed = Math.max(0, timeline.sessionDuration - timeline.outputDuration);
 
 	const bar = deriveBar(
@@ -447,23 +458,27 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			recording: recLocked,
 			voiceTracks: voiceTracks.length,
 			transcribed,
-			transcribing: transcribeTask ? Math.round(transcribeTask.progress * 100) : null,
+			transcribing,
 			pending,
 			trimmed,
 			chars: transcriptStats.chars,
 			outputDuration: timeline.outputDuration,
 			onAudioItem: publishItem === "audio",
+			pipeline: pipeline.facts,
 		},
 		{
 			importVoice: () => void importFiles("voice"),
 			transcribe: () => void transcribe(),
-			cancelTranscribe: () => transcribeTask && void api.cancelTask(transcribeTask.id),
+			cancelTranscribe: () => (pipelineTranscribing ? pipeline.cancel() : transcribeTask && void api.cancelTask(transcribeTask.id)),
 			review: () => {
 				setSideOpen(true);
 				setTab("clean");
 			},
 			publish: () => setStage("publish"),
 			exportAudio: () => setPublishItem("audio"),
+			cancelPipeline: pipeline.cancel,
+			retryPipeline: pipeline.retry,
+			resumePipeline: pipeline.resume,
 		},
 	);
 
@@ -498,6 +513,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				stage={stage}
 				locked={recLocked}
 				status={bar.status}
+				detail={bar.detail}
 				primary={bar.primary}
 				canUndo={handle.canUndo}
 				canRedo={handle.canRedo}
@@ -520,8 +536,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
 						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
-							say(`录好了 ${addedIds.length} 条音轨，正在自动转写…`);
-							void api.transcribe(project.id, addedIds, settings?.asrEngine).catch(fail);
+							say(`录好了 ${addedIds.length} 条音轨，正在自动整理：对齐、转写、精简…`);
+							pipeline.start();
 						} else {
 							say(`录好了 ${Math.max(1, addedTracks.length)} 条音轨。接下来可以转写文稿。`);
 						}
@@ -588,7 +604,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 								voiceTracks={voiceTracks.length}
 								duration={timeline.sessionDuration}
 								engine={engineLabel}
-								transcribing={transcribeTask ? Math.round(transcribeTask.progress * 100) : null}
+								transcribing={transcribing}
 								onRecord={() => setStage("record")}
 								onImport={() => void importFiles("voice")}
 								onImportSplit={() => void importFiles("voice", true)}

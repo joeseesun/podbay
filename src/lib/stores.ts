@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/event 的 listen；依赖 react 的 useSyncExternalStore
- * [OUTPUT]: 导出 Store 类、useStore、playback 与 tasks 存储、onTask、startEventBridges、dismissTask
+ * [OUTPUT]: 导出 Store 类、useStore、playback、tasks 与 pipelines 存储、onTask、startEventBridges、dismissTask
  * [POS]: 前端唯一的轻量状态原语与后端事件桥。notify、theme、commands 都建立在 Store 之上
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
-import type { PlaybackStatus, TaskEvent } from "./api";
+import type { PipelineEvent, PipelineRecord, PlaybackStatus, TaskEvent } from "./api";
 
 type Listener = () => void;
 
@@ -32,6 +32,12 @@ export function useStore<T>(store: Store<T>): T {
 
 export const playback = new Store<PlaybackStatus>({ time: 0, playing: false, duration: 0, speed: 1, levelL: 0, levelR: 0 });
 export const tasks = new Store<TaskEvent[]>([]);
+/** 节目 id → 一键成片流水线的最新记录（后端 "pipeline" 事件推送） */
+export const pipelines = new Store<Record<string, PipelineRecord>>({});
+
+export function setPipeline(projectId: string, record: PipelineRecord) {
+	pipelines.set({ ...pipelines.get(), [projectId]: record });
+}
 
 type TaskHandler = (event: TaskEvent) => void;
 const taskHandlers = new Set<TaskHandler>();
@@ -49,6 +55,7 @@ export function startEventBridges() {
 	if (started) return;
 	started = true;
 	void listen<PlaybackStatus>("playback", (event) => playback.set(event.payload));
+	void listen<PipelineEvent>("pipeline", (event) => setPipeline(event.payload.projectId, event.payload.record));
 	void listen<TaskEvent>("task", (event) => {
 		const task = event.payload;
 		const others = tasks.get().filter((item) => item.id !== task.id);

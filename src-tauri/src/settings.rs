@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 serde 落盘
+ * [OUTPUT]: 导出 Settings、DoubaoSettings、LlmSettings、PipelinePolicy 与 load/save
+ * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。PipelinePolicy 由 pipeline 读取
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::path::{Path, PathBuf};
 
 use podcast_core::fillers::DEFAULT_FILLERS;
@@ -30,6 +36,28 @@ impl Default for LlmSettings {
     }
 }
 
+/// 一键成片的分级自动策略（PRODUCT.md §2.2）
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PipelinePolicy {
+    /// 「较确定」修改是否自动执行。None = 还没问过用户，首次出现时问一次
+    pub auto_likely: Option<bool>,
+    /// 静音长于它（秒）算「确定」可剪的长静音
+    pub long_pause: f64,
+    /// 长静音缩短后保留的秒数
+    pub pause_keep: f64,
+}
+
+impl Default for PipelinePolicy {
+    fn default() -> Self {
+        Self {
+            auto_likely: None,
+            long_pause: 2.0,
+            pause_keep: 0.5,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -43,6 +71,7 @@ pub struct Settings {
     pub doubao: DoubaoSettings,
     pub llm: LlmSettings,
     pub hf_mirror: bool,
+    pub pipeline: PipelinePolicy,
 }
 
 impl Default for Settings {
@@ -61,6 +90,7 @@ impl Default for Settings {
             doubao: DoubaoSettings::default(),
             llm: LlmSettings::default(),
             hf_mirror: false,
+            pipeline: PipelinePolicy::default(),
         }
     }
 }

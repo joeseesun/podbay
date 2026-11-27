@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke
+ * [OUTPUT]: 导出全部后端数据类型（Project、Settings、TaskEvent、PipelineRecord 等）与 api 调用表、errorText
+ * [POS]: 前端与 Rust 后端之间唯一的 IPC 层。类型与 src-tauri 的 serde 结构一一对应（camelCase）
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { invoke } from "@tauri-apps/api/core";
 
 export type TrackKind = "voice" | "music";
@@ -133,6 +139,67 @@ export interface Settings {
 	doubao: { apiKey: string; appId: string; accessToken: string; resourceId: string };
 	llm: { baseUrl: string; apiKey: string; model: string };
 	hfMirror: boolean;
+	/** 一键成片分级自动策略；autoLikely 为 null 表示还没问过用户 */
+	pipeline?: PipelinePolicy;
+}
+
+/* ============================== 一键成片流水线 ============================== */
+
+export interface PipelinePolicy {
+	autoLikely: boolean | null;
+	longPause: number;
+	pauseKeep: number;
+}
+
+export type PipelineStepId = "align" | "repair" | "transcribe" | "trim" | "package";
+export type PipelineStepStatus = "pending" | "running" | "done" | "skipped" | "failed" | "cancelled";
+
+export interface PipelineStep {
+	id: PipelineStepId;
+	status: PipelineStepStatus;
+	startedAt: string | null;
+	finishedAt: string | null;
+	/** 一句话结果；失败时是原因与修复方法 */
+	message: string;
+	summary: unknown;
+	rerun: boolean;
+}
+
+/** 确定 / 较确定 / 需判断（PRODUCT.md §2.2） */
+export type EditConfidence = "certain" | "likely" | "judgment";
+export type EditKind = "hesitation" | "repetition" | "falseStart" | "discourse" | "ai" | "retake" | "longPause";
+
+export type EditTarget =
+	| { type: "words"; words: Array<{ trackId: string; index: number; text: string }> }
+	| { type: "cut"; span: Span };
+
+/** 流水线的一处修改或建议，审阅队列与成片报告读它 */
+export interface PipelineEdit {
+	id: string;
+	step: PipelineStepId;
+	kind: EditKind;
+	confidence: EditConfidence;
+	reason: string;
+	/** 会话时间轴上的区间 */
+	span: Span;
+	target: EditTarget;
+	applied: boolean;
+	/** 用户恢复过这处自动修改，重跑不再自动执行 */
+	declined: boolean;
+}
+
+export interface PipelineRecord {
+	version: number;
+	active: boolean;
+	steps: PipelineStep[];
+	edits: PipelineEdit[];
+	askLikely: boolean;
+	updatedAt: string;
+}
+
+export interface PipelineEvent {
+	projectId: string;
+	record: PipelineRecord;
 }
 
 export interface InputDevice {
@@ -327,6 +394,12 @@ export const api = {
 	rescanModels: () => invoke<ModelInfo[]>("rescan_models"),
 	downloadModel: (id: string) => invoke<string>("download_model", { id }),
 	testLlm: (settings: Settings["llm"]) => invoke<string>("test_llm", { settings }),
+	pipelineStatus: (projectId: string) => invoke<PipelineRecord | null>("pipeline_status", { projectId }),
+	pipelineStart: (projectId: string) => invoke<PipelineRecord>("pipeline_start", { projectId }),
+	pipelineResume: (projectId: string) => invoke<PipelineRecord>("pipeline_resume", { projectId }),
+	pipelineRerun: (projectId: string, step: PipelineStepId) => invoke<PipelineRecord>("pipeline_rerun", { projectId, step }),
+	pipelineCancel: (projectId: string) => invoke<void>("pipeline_cancel", { projectId }),
+	pipelineDecideLikely: (projectId: string, auto: boolean) => invoke<PipelineRecord>("pipeline_decide_likely", { projectId, auto }),
 };
 
 export function errorText(error: unknown): string {
