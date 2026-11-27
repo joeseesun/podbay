@@ -13,6 +13,7 @@ import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, t
 import { clock } from "../lib/format";
 import { useCommand } from "../lib/commands";
 import { notify } from "../lib/notify";
+import { buildQueue } from "../lib/review";
 import { onTask, playback, tasks, useStore } from "../lib/stores";
 import {
 	cutRanges,
@@ -73,6 +74,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [selectedClip, setSelectedClip] = useState<string | null>(null);
 	const [wordSel, setWordSel] = useState<WordSelection | null>(null);
 	const [editTrigger, setEditTrigger] = useState(0);
+	const [reviewSignal, setReviewSignal] = useState(0);
 	const [tab, setTab] = useState<Tab>("clean");
 	const [sideOpen, setSideOpen] = useState(true);
 	const [outlineOpen, setOutlineOpen] = useState(true);
@@ -457,10 +459,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
-	const pending = useMemo(
-		() => voiceTracks.reduce((sum, track) => sum + track.words.filter((word) => word.filler && !word.deleted).length, 0),
-		[voiceTracks],
-	);
+	const pending = useMemo(() => buildQueue(project).length, [project]);
 	const inspectorTabs: Array<{ id: Tab; label: string; title: string; count?: number }> = [
 		{ id: "clean", label: "审阅", title: "审阅与精简", count: pending },
 		{ id: "enhance", label: "声音", title: "声音美化与降噪" },
@@ -496,6 +495,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			review: () => {
 				setSideOpen(true);
 				setTab("clean");
+				setReviewSignal((n) => n + 1);
 			},
 			publish: () => setStage("publish"),
 			exportAudio: () => setPublishItem("audio"),
@@ -681,6 +681,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 										timeline={timeline}
 										commit={commit}
 										active={sideOpen && !search.open}
+										startSignal={reviewSignal}
 										reviewing={busy("review")}
 										onAiReview={aiReview}
 										onRedetect={() => api.detectFillers(project.id).catch(fail)}

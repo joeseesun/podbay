@@ -61,7 +61,7 @@ export interface BarState {
 
 /** 按节目所处阶段给出一行状态与唯一主动作（DESIGN.md §3.1 表） */
 export function deriveBar(f: BarFacts, a: BarActions): BarState {
-	if (f.stage === "record") return { status: f.recording ? "正在录音" : "试音中", primary: null };
+	if (f.stage === "record") return { status: f.recording ? "正在录音" : "准备就绪", primary: null };
 	if (f.stage === "publish") {
 		// 已经在成片页时，导出按钮就在眼前，标题栏不再重复
 		const primary = f.onAudioItem || f.voiceTracks === 0 ? null : { label: "导出成片", run: a.exportAudio };

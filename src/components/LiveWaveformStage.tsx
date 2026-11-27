@@ -1,14 +1,13 @@
 /**
- * [INPUT]: 依赖 lib/api（MarkerKind, SourceSpec）、lib/format（clock, VOICE_COLORS）、lib/theme（cssVar，按画布所在的局部主题取色）与 Icons
+ * [INPUT]: 依赖 lib/api（MarkerKind, SourceSpec）、lib/format（clock, VOICE_COLORS）、lib/theme（cssVar，按画布所在的局部主题取色）
  * [OUTPUT]: 导出 LiveWaveformStage 实时多轨滚动波形舞台及 LiveSample/LiveMarker 类型
- * [POS]: 录制台主舞台的「波形」视图，为无稿自由对谈与访谈提供高帧率波形安全感与实时标记旗帜
+ * [POS]: 录制台主舞台的「波形」视图，去掉顶部技术参数冗余条，为无稿自由对谈提供纯净波形与实时标记旗帜
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type MutableRefObject, useEffect, useRef } from "react";
 import type { MarkerKind, SourceSpec } from "../lib/api";
 import { clock, VOICE_COLORS } from "../lib/format";
 import { cssVar } from "../lib/theme";
-import { IconBookmark, IconWaveform } from "./Icons";
 
 export interface LiveSample {
 	time: number;
@@ -30,8 +29,6 @@ interface Props {
 	phase: "setup" | "recording" | "stopping";
 	elapsed: number;
 	paused: boolean;
-	onDropMarker: (kind: MarkerKind) => void;
-	onRetake: () => void;
 }
 
 const MARKER_COLOR: Record<MarkerKind, string> = {
@@ -47,8 +44,6 @@ export function LiveWaveformStage({
 	phase,
 	elapsed,
 	paused,
-	onDropMarker,
-	onRetake,
 }: Props) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
 	const latestRef = useRef({ sources, markers, phase, elapsed, paused });
@@ -193,27 +188,6 @@ export function LiveWaveformStage({
 
 	return (
 		<div className="live-wave-stage">
-			<div className="live-wave-banner">
-				<span className="badge ok">
-					<IconWaveform size={11} />
-					{phase === "recording" ? (paused ? "已暂停 · 本地已实时落盘" : "实时落盘防丢档 · 防系统休眠已开启") : "试音监听中（不占磁盘空间）"}
-				</span>
-				<span className="muted small-text mono">48 kHz · 32-bit 浮点多轨无损</span>
-				<div className="spacer" />
-				{phase === "recording" && (
-					<div className="row-nowrap">
-						<button type="button" className="secondary small icon-btn" onClick={() => onDropMarker("chapter")}>
-							<IconBookmark size={12} /> 章节 (M)
-						</button>
-						<button type="button" className="secondary small" onClick={() => onDropMarker("highlight")}>
-							金句 (H)
-						</button>
-						<button type="button" className="secondary small danger" onClick={onRetake}>
-							口误重录 (R)
-						</button>
-					</div>
-				)}
-			</div>
 			<canvas ref={canvasRef} className="live-wave-canvas" />
 			{markers.length > 0 && (
 				<div className="live-markers-bar">

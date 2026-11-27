@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 lib/review 的建议队列与接受/拒绝；依赖 lib/api、lib/stores 的 playback 做片段试听；依赖 lib/notify 提供批量撤销；依赖 lib/timeline、lib/format 与 Icons
  * [OUTPUT]: 导出 ReviewPanel 审阅面板
  * [POS]: 剪辑台检查器「审阅」标签（DESIGN.md §4.3），本产品的标志性交互：像审代码 diff 一样逐条过剪辑建议。
- *        active 时在捕获阶段接管 J/K/Enter/X/Space/O，优先于 Editor 的全局快捷键；进入一条建议即自动试听剪掉后的效果
+ *        active 时在捕获阶段接管 J/K/Enter/X/Space/O，优先于 Editor 的全局快捷键；响应 startSignal 立即聚焦、高亮并试听当前建议
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +59,8 @@ interface Props {
 	commit: ProjectHandle["commit"];
 	/** 只有检查器正显示审阅标签、且在剪辑台时才接管键盘 */
 	active: boolean;
+	/** 外部点击「开始审阅」递增信号：立即聚焦第 1 条建议、高亮文稿并试听 */
+	startSignal?: number;
 	reviewing: boolean;
 	onAiReview: () => void;
 	onRedetect: () => void;
@@ -66,14 +68,16 @@ interface Props {
 	onFocus: (keys: Array<[number, number]> | null) => void;
 }
 
-export function ReviewPanel({ project, timeline, commit, active, reviewing, onAiReview, onRedetect, onFocus }: Props) {
+export function ReviewPanel({ project, timeline, commit, active, startSignal = 0, reviewing, onAiReview, onRedetect, onFocus }: Props) {
 	const queue = useMemo(() => buildQueue(project), [project]);
 	const [cursor, setCursor] = useState(0);
 	const [ruleOpen, setRuleOpen] = useState(project.pauseRule.enabled);
+	const [pulsing, setPulsing] = useState(false);
 	const index = Math.min(cursor, Math.max(0, queue.length - 1));
 	const current: Suggestion | undefined = queue[index];
 	const stopPreview = useRef<() => void>(() => undefined);
-	/** 打开面板不自动出声；用户动过队列之后才「进入即试听」 */
+	const cardRef = useRef<HTMLElement>(null);
+	/** 打开面板不自动出声；用户动过队列或点击「开始审阅」后「进入即试听」 */
 	const armed = useRef(false);
 
 	const out = useCallback((session: number) => sessionToOutput(timeline, session), [timeline]);
@@ -105,6 +109,24 @@ export function ReviewPanel({ project, timeline, commit, active, reviewing, onAi
 	useEffect(() => {
 		if (active && armed.current && current) preview(current);
 	}, [active, current?.id, preview]);
+
+	const triggerRef = useRef({ current, preview, onFocus });
+	triggerRef.current = { current, preview, onFocus };
+	useEffect(() => {
+		if (!startSignal) return;
+		const { current: item, preview: playItem, onFocus: focus } = triggerRef.current;
+		if (!item) {
+			notify("没有待审的建议了。");
+			return;
+		}
+		armed.current = true;
+		focus(item.keys);
+		playItem(item);
+		cardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+		setPulsing(true);
+		const timer = setTimeout(() => setPulsing(false), 650);
+		return () => clearTimeout(timer);
+	}, [startSignal]);
 
 	const move = useCallback((delta: number) => {
 		armed.current = true;
@@ -172,7 +194,7 @@ export function ReviewPanel({ project, timeline, commit, active, reviewing, onAi
 			</div>
 
 			{current ? (
-				<section className="review-card" aria-label="当前建议">
+				<section ref={cardRef} className={`review-card${pulsing ? " pulse" : ""}`} aria-label="当前建议">
 					<header className="review-head">
 						<span className="kind-tag">{LABEL[current.kind]}</span>
 						<button type="button" className="review-time mono" onClick={() => preview(current, true)} title="听原声 (O)">

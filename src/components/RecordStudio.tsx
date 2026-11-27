@@ -1,9 +1,8 @@
 /**
  * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
- * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态支持 60 秒回溯开关、按需展开音效垫、
- *        自动设增益试音体检、三模态舞台与 23 点后深夜问候；录音态收敛为 28px 计时器 + 每 5 秒更新的「已安全写入 MM:SS」、
- *        顶部迷你实时电平表与局部深色令牌（data-theme="dark"），提示与报错统一走右下角 notify 吐司
+ * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供极简麦克风胶囊（向上弹出音频与录制设置）、
+ *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平表与每 5 秒「已安全写入 MM:SS」
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -28,7 +27,7 @@ import {
 import { clock, db, duration, studioGreeting } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
-import { IconBookmark, IconMore, IconMusic, IconStop } from "./Icons";
+import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
@@ -54,7 +53,6 @@ export type RecordPhase = "setup" | "recording" | "stopping";
 type Phase = RecordPhase;
 type StageTab = "wave" | "outline" | "prompter";
 
-const COUNTDOWN = 3;
 const MAX_WAVE_HISTORY = 1200; // 60 seconds at 20Hz
 
 function stored<T>(key: string, fallback: T): T {
@@ -111,11 +109,12 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
 	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.asset);
-	const [position, setPosition] = useState<"start" | "playhead">(hasVoice ? "playhead" : "start");
+	const [position, setPosition] = useState<"start" | "playhead">("start");
 	const [playAlong, setPlayAlong] = useState(false);
-	const [preroll, setPreroll] = useState(true);
+	const [preroll, setPreroll] = useState(false);
 	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => stored("studio.autoTranscribe", true));
 	const [soundboardOpen, setSoundboardOpenState] = useState<boolean>(() => stored("studio.soundboardOpen", false));
+	const [audioOpen, setAudioOpen] = useState(false);
 	const [countdown, setCountdown] = useState<number | null>(null);
 	const [prerollActive, setPrerollActive] = useState(false);
 
@@ -144,6 +143,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const positionRef = useRef(Math.min(stored(offsetKey, 0), script.length));
 	const [target, setTarget] = useState<PrompterTarget>({ offset: positionRef.current, snap: true, id: 0 });
 	const fileInput = useRef<HTMLInputElement>(null);
+	const audioRef = useRef<HTMLDivElement>(null);
 	const waveHistoryRef = useRef<LiveSample[]>([]);
 	const monitorClockRef = useRef(0);
 	const recordOffsetRef = useRef(0);
@@ -525,6 +525,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 	const start = () => {
 		if (editing && hasScript) setEditing(false);
+		setAudioOpen(false);
 		const playhead = playback.get().time;
 		const usePreroll = hasVoice && position === "playhead" && preroll && playhead > 0.3;
 		if (usePreroll) {
@@ -532,8 +533,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			setPrerollActive(true);
 			setCountdown(lead);
 			void api.play(Math.max(0, playhead - lead)).catch(() => undefined);
-		} else if (stageTab === "prompter" && hasScript) {
-			setCountdown(COUNTDOWN);
 		} else {
 			void begin();
 		}
@@ -605,12 +604,23 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	);
 
 	useEffect(() => {
+		if (!audioOpen) return;
+		const onDown = (event: MouseEvent) => {
+			if (audioRef.current && !audioRef.current.contains(event.target as Node)) setAudioOpen(false);
+		};
+		window.addEventListener("mousedown", onDown);
+		return () => window.removeEventListener("mousedown", onDown);
+	}, [audioOpen]);
+
+	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			const el = event.target as HTMLElement | null;
 			if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
 			const key = event.key.toLowerCase();
 			if (event.key === "Escape" && countdown !== null) {
 				cancelCountdown();
+			} else if (event.key === "Escape" && audioOpen) {
+				setAudioOpen(false);
 			} else if (event.key === " " && phase === "recording") {
 				event.preventDefault();
 				void togglePause();
@@ -627,7 +637,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [cancelCountdown, countdown, dropMarker, phase, togglePause, triggerRetake]);
+	}, [audioOpen, cancelCountdown, countdown, dropMarker, phase, togglePause, triggerRetake]);
 
 	const importScript = async (file: File) => {
 		const raw = await file.text();
@@ -647,6 +657,16 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	};
 
 	const recordingNow = phase !== "setup";
+	const primaryDb = db(levels[0] ?? 0);
+	const primaryPct = Math.max(0, Math.min(100, ((primaryDb + 54) / 54) * 100));
+	const primaryTone = primaryDb > -1.5 ? "clip" : primaryDb > -9 ? "hot" : "ok";
+	const hasMicIssue = sources.length === 0 || clipCounts.some((c) => c > 0) || sources.some((s) => s.muted);
+	const micSummary =
+		sources.length === 0
+			? "无麦克风"
+			: sources.length === 1
+				? sources[0].device.replace(/\s*麦克风$/, " 麦")
+				: `${sources.length} 路音源`;
 	const rolling = stageTab === "prompter" && mode === "steady" && (phase === "recording" ? !paused : rehearsing);
 	const progress = script.length > 0 ? Math.min(1, target.offset / script.length) : 0;
 	const remainingSecs =
@@ -656,7 +676,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const topicCount = useMemo(() => parseTopics(script).length, [script]);
 
 	return (
-		<div className={`studio ${recordingNow ? "live" : ""}`} data-theme={recordingNow ? "dark" : undefined} aria-label="录制台">
+		<div className={`studio ${recordingNow ? "live" : ""}`} aria-label="录制台">
 			<header className="studio-top">
 				{recordingNow ? (
 					<>
@@ -819,8 +839,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							phase={phase}
 							elapsed={elapsed}
 							paused={paused}
-							onDropMarker={(kind) => dropMarker(kind)}
-							onRetake={triggerRetake}
 						/>
 					) : stageTab === "outline" ? (
 						<OutlineStage
@@ -878,50 +896,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						</button>
 					)}
 				</section>
-
-				{!recordingNow && (
-					<StudioSourcesPane
-						devices={devices}
-						sources={sources}
-						levels={levels}
-						clipCounts={clipCounts}
-						silentSeconds={silentSeconds}
-						recordingNow={recordingNow}
-						hasVoice={hasVoice}
-						hasScript={hasScript && stageTab === "prompter"}
-						timeline={timeline}
-						position={position}
-						playAlong={playAlong}
-						preroll={preroll}
-						autoTranscribe={autoTranscribe}
-						promptSource={promptSource}
-						mode={mode}
-						editing={editing}
-						follow={follow}
-						checkingSc={checkingSc}
-						playingSc={playingSc}
-						scSource={scSource}
-						scReport={scReport}
-						onRefreshDevices={() => loadDevices(false)}
-						onAddSource={addSource}
-						onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
-						onUpdateSource={updateSource}
-						onToggleMute={toggleMute}
-						onGainChange={changeGain}
-						onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
-						onChoosePromptSource={choosePromptSource}
-						onSelectSoundcheckSource={setScSource}
-						onRunSoundcheck={() => void runSoundcheck()}
-						onPlaySoundcheck={() => void playSoundcheck()}
-						onPosition={setPosition}
-						onPlayAlong={setPlayAlong}
-						onPreroll={setPreroll}
-						onAutoTranscribe={setAutoTranscribe}
-						onSettings={onSettings}
-						onRetryFollow={() => setRetry((r) => r + 1)}
-						onManualMode={() => setMode("manual")}
-					/>
-				)}
 			</div>
 
 			<SoundboardBar
@@ -934,6 +908,70 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 			<footer className="studio-controls">
 				<div className="studio-foot-left">
+					{!recordingNow && (
+						<div ref={audioRef} className="mic-anchor">
+							{audioOpen && (
+								<div className="studio-audio-pop" role="dialog" aria-label="音频与录制设置">
+									<StudioSourcesPane
+										devices={devices}
+										sources={sources}
+										levels={levels}
+										clipCounts={clipCounts}
+										silentSeconds={silentSeconds}
+										recordingNow={recordingNow}
+										hasVoice={hasVoice}
+										hasScript={hasScript && stageTab === "prompter"}
+										timeline={timeline}
+										position={position}
+										playAlong={playAlong}
+										preroll={preroll}
+										autoTranscribe={autoTranscribe}
+										promptSource={promptSource}
+										mode={mode}
+										editing={editing}
+										follow={follow}
+										checkingSc={checkingSc}
+										playingSc={playingSc}
+										scSource={scSource}
+										scReport={scReport}
+										onRefreshDevices={() => loadDevices(false)}
+										onAddSource={addSource}
+										onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
+										onUpdateSource={updateSource}
+										onToggleMute={toggleMute}
+										onGainChange={changeGain}
+										onResetClips={(idx) => setClipCounts((prev) => prev.map((c, i) => (i === idx ? 0 : c)))}
+										onChoosePromptSource={choosePromptSource}
+										onSelectSoundcheckSource={setScSource}
+										onRunSoundcheck={() => void runSoundcheck()}
+										onPlaySoundcheck={() => void playSoundcheck()}
+										onPosition={setPosition}
+										onPlayAlong={setPlayAlong}
+										onPreroll={setPreroll}
+										onAutoTranscribe={setAutoTranscribe}
+										onSettings={onSettings}
+										onRetryFollow={() => setRetry((r) => r + 1)}
+										onManualMode={() => setMode("manual")}
+									/>
+								</div>
+							)}
+							<button
+								type="button"
+								className={`mic-pill ${audioOpen ? "active" : ""}`}
+								aria-expanded={audioOpen}
+								onClick={() => setAudioOpen((v) => !v)}
+								title={sources.length > 0 ? `音频与录制设置（${sources.map((s) => s.device).join(" / ")}）` : "选择麦克风与音频设置"}
+							>
+								<IconMic size={13} />
+								<span className="mic-pill-label">{micSummary}</span>
+								<span className="mic-pill-meter" aria-hidden="true">
+									<span className={`mic-pill-fill ${primaryTone}`} style={{ width: `${sources[0]?.muted ? 0 : primaryPct}%` }} />
+								</span>
+								{hasMicIssue && <span className="mic-pill-warn" title="麦克风已静音、爆音或未连接" />}
+								<IconChevronDown size={12} className="mic-pill-caret" />
+							</button>
+						</div>
+					)}
 					<button
 						type="button"
 						className={`ghost small icon-btn soundboard-toggle ${soundboardOpen ? "active" : ""}`}
@@ -1016,7 +1054,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					{phase === "stopping" && <span className="muted">正在写入并对齐音轨…</span>}
 				</div>
 				<div className="studio-foot-right">
-					{phase === "setup" && buffered >= 1.5 && (!hasVoice || position === "start") ? (
+					{phase === "setup" && buffered >= 10 && (!hasVoice || position === "start") ? (
 						<label
 							className={`retro-switch small-text ${includeRetro ? "active" : ""}`}
 							title="试音监听时内存已自动缓存最近 60 秒；开启后开录会把这段写到录音开头并保持多轨对齐"

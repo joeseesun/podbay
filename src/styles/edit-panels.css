@@ -10,6 +10,14 @@
 	border-radius: var(--radius-lg);
 	background: var(--panel-2);
 	box-shadow: var(--shadow-sm);
+	transition:
+		border-color 180ms ease-out,
+		box-shadow 180ms ease-out;
+}
+
+.review-card.pulse {
+	border-color: var(--text-strong);
+	box-shadow: 0 0 0 3px var(--raise), var(--shadow-md);
 }
 
 .review-head {

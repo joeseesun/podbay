@@ -52,4 +52,10 @@ describe("审阅队列", () => {
 		const next = acceptKind(p, buildQueue(p), "hesitation");
 		expect(buildQueue(next).map((item) => item.kind)).toEqual(["repetition"]);
 	});
+	it("连续语气词合并为一条建议，保证队列计数稳定", () => {
+		const p = project([word("呃", 0, "hesitation"), word("嗯", 1, "hesitation"), word("好", 2)]);
+		const queue = buildQueue(p);
+		expect(queue).toHaveLength(1);
+		expect(queue[0].context[1]).toBe("呃嗯");
+	});
 });

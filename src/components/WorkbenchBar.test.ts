@@ -51,6 +51,7 @@ describe("deriveBar", () => {
 		expect(deriveBar({ ...base, stage: "record", recording: true, pipeline: { ...step, state: "running", progress: 1 } }, actions).status).toBe("正在录音");
 	});
 	it("录制台不在标题栏放主动作；发布台在成片页时不重复导出按钮", () => {
+		expect(deriveBar({ ...base, stage: "record", recording: false }, actions)).toEqual({ status: "准备就绪", primary: null });
 		expect(deriveBar({ ...base, stage: "record", recording: true }, actions)).toEqual({ status: "正在录音", primary: null });
 		expect(deriveBar({ ...base, stage: "publish", onAudioItem: true }, actions).primary).toBeNull();
 		expect(deriveBar({ ...base, stage: "publish" }, actions).primary?.label).toBe("导出成片");

@@ -718,12 +718,113 @@
 	font-size: 148px;
 	font-weight: 700;
 	line-height: 1;
-	color: var(--text-strong);
+	color: #ffffff;
 	font-variant-numeric: tabular-nums;
 }
 
 .countdown small {
+	color: rgba(255, 255, 255, 0.72);
+}
+
+.studio.live .studio-top {
+	border-top: 2px solid var(--rec);
+}
+
+.mic-anchor {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+.studio-audio-pop {
+	position: absolute;
+	left: 0;
+	bottom: calc(100% + 10px);
+	z-index: 40;
+	width: 344px;
+	max-height: min(560px, 72vh);
+	overflow-y: auto;
+	border-radius: var(--radius-lg);
+	border: 1px solid var(--line-2);
+	background: var(--panel);
+	box-shadow: var(--shadow-lg);
+}
+
+.studio-audio-pop .studio-side {
+	width: 100%;
+	border-left: 0;
+	background: transparent;
+	padding: 14px;
+	overflow: visible;
+}
+
+.mic-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 30px;
+	padding: 0 10px;
+	border-radius: 999px;
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	color: var(--text);
+	font-size: 12px;
+	max-width: 240px;
+}
+
+.mic-pill:hover,
+.mic-pill.active {
+	border-color: var(--line-2);
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+.mic-pill-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.mic-pill-meter {
+	width: 28px;
+	height: 4px;
+	flex: none;
+	border-radius: 999px;
+	background: var(--line-2);
+	overflow: hidden;
+}
+
+.mic-pill-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--ok);
+	transition: width 0.06s linear;
+}
+
+.mic-pill-fill.hot {
+	background: var(--amber);
+}
+
+.mic-pill-fill.clip {
+	background: var(--rec);
+}
+
+.mic-pill-warn {
+	width: 6px;
+	height: 6px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--amber);
+}
+
+.mic-pill-caret {
+	transform: rotate(180deg);
 	color: var(--muted);
+	transition: transform 0.12s ease-out;
+}
+
+.mic-pill.active .mic-pill-caret {
+	transform: rotate(0deg);
 }
 
 .studio-side {

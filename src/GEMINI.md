@@ -49,7 +49,7 @@ components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪�
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
-components/RecordStudio.tsx: 录制台：准备态去噪（按需展开音效垫、严格居中「开始录音」、右侧回溯开关）与录音态全宽舞台（28px 计时器 + 顶部迷你电平表 + 每 5 秒安全写入），提示走 notify 吐司
+components/RecordStudio.tsx: 录制台：准备态纯净全宽舞台 + 底栏麦克风胶囊（按需弹出音频/试音/多麦/补录面板）与渐进回溯开关；点击开始立刻开录且保持当前主题，提示走 notify 吐司
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词
 components/TranscriptToolbar.tsx: 文稿视图工具条（统计、显示删改/纯享终稿、字体字号、查找、加标记），仅在有文稿时出现
@@ -63,11 +63,11 @@ components/TrackHeaders.tsx: 音轨控制头（色点、命名、M/S、音量、
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
 components/Panels.tsx: EnhancePanel（检查器「声音」）与 ExportPanel（发布台），并转出 NotesPanel
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑与可点击时间戳预览
-components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片、J/K/Enter/X/Space/O 键盘流、进入即试听剪后效果、按类批量剪掉（吐司可撤销）、长停顿规则
+components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片（响应开始审阅信号立即聚焦试听）、J/K/Enter/X/Space/O 键盘流、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
 components/PosterStudio.tsx: 封面与金句海报工坊（自动联动当前播客名/主播/封面风格 + 声纹画底图 + 本地霞鹜文楷等字体 + 高清 PNG 导出），装在发布台；导出 THEMES
-components/LiveWaveformStage.tsx: 实时多轨滚动波形画布，按画布所在局部主题取色
+components/LiveWaveformStage.tsx: 实时多轨滚动波形画布，去掉冗余参数条，按画布所在局部主题取色
 components/OutlineStage.tsx: 访谈提纲卡片舞台：准备态只预览与编辑；录音态开启进度计数、话题计时与切话题自动打章节标记
 components/OutlineStage.test.ts: 访谈提纲 Markdown 解析与准备态/录音态切题单测
 components/Prompter.tsx: 跟读/匀速/手动提词器渲染核心（沿用 §8.1 墨色跟随高亮语言）
