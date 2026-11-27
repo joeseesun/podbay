@@ -1,4 +1,9 @@
-/* [POS]: 剪辑工作区、极简文稿区、悬浮选区栏、右侧垂直图标轨检查器、标记与 Show Notes 预览样式 */
+/*
+ * [INPUT]: 依赖 styles/tokens.css 的颜色、圆角与字体令牌
+ * [OUTPUT]: 剪辑台工作区、文稿排版、墨迹跟随高亮（.ink-pill/.ink-now/.para.ink-read）及右侧检查器样式
+ * [POS]: 剪辑台核心布局与墨迹跟随视觉实现（PRODUCT.md §8.1），.ink-pill 与 .ink-pill-body 同时被录制台提词器复用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 .editor {
 	position: relative;
 	display: flex;
@@ -124,6 +129,7 @@
 
 /* Document-First Editorial Transcript Stage */
 .transcript {
+	position: relative;
 	flex: 1;
 	overflow: auto;
 	padding: 32px 48px 96px;
@@ -207,6 +213,8 @@
 }
 
 .para {
+	position: relative;
+	z-index: 1;
 	max-width: 680px;
 	margin: 0 auto 26px;
 }
@@ -272,9 +280,20 @@
 .para-text {
 	font-size: var(--para-size, 17px);
 	line-height: 1.9;
-	color: var(--text);
+	color: var(--muted);
 	cursor: text;
 	letter-spacing: 0.01em;
+	transition: color 120ms ease-out;
+}
+
+/* 墨迹跟随（PRODUCT.md §8.1）：已读段落为墨色，当前段由 .w.ink-now 分界为墨色/淡墨 */
+.para.ink-read .para-text,
+.para.ink-cur .para-text {
+	color: var(--text-strong);
+}
+
+.para.ink-cur .w.ink-now ~ .w:not(.del):not(.hit-current):not(.sel) {
+	color: var(--muted);
 }
 
 .w {
@@ -319,10 +338,110 @@
 	color: var(--text-strong);
 }
 
-.w.now {
+.w.ink-now:not(.del):not(.hit):not(.hit-current):not(.sel) {
+	--ink-fill: 0%;
+	color: transparent;
+	background-color: transparent;
+	background-image: linear-gradient(90deg, var(--text-strong) var(--ink-fill), var(--muted) var(--ink-fill));
+	-webkit-background-clip: text;
+	background-clip: text;
+}
+
+/* 单个绝对定位圆角底色块：在字间滑动伸缩，停顿轻呼吸，跳过已剪字小跃迁 */
+.ink-pill {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 0;
+	pointer-events: none;
+	opacity: 0;
+	will-change: transform, width;
+	transition:
+		transform 120ms ease-out,
+		width 120ms ease-out,
+		height 120ms ease-out,
+		opacity 120ms ease-out;
+}
+
+.ink-pill-body {
+	width: 100%;
+	height: 100%;
+	border-radius: var(--radius-sm);
 	background: var(--accent-soft);
-	color: var(--text-strong);
-	box-shadow: inset 0 -1.5px 0 var(--accent);
+	background: color-mix(in srgb, var(--accent) 11%, transparent);
+	transform-origin: center center;
+}
+
+.ink-pill[data-mode="breathe"] .ink-pill-body {
+	animation: ink-breathe 2.2s ease-in-out infinite;
+}
+
+.ink-pill[data-mode="still"] .ink-pill-body {
+	animation: none;
+}
+
+.ink-pill .ink-pill-body.leap-a {
+	animation: ink-leap-a 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ink-pill .ink-pill-body.leap-b {
+	animation: ink-leap-b 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ink-breathe {
+	0%,
+	100% {
+		opacity: 0.72;
+		transform: scale(0.985);
+	}
+	50% {
+		opacity: 1;
+		transform: scale(1.035);
+	}
+}
+
+@keyframes ink-leap-a {
+	0% {
+		transform: translateY(0) scale(1);
+	}
+	42% {
+		transform: translateY(-4px) scale(1.07);
+	}
+	100% {
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes ink-leap-b {
+	0% {
+		transform: translateY(0) scale(1);
+	}
+	42% {
+		transform: translateY(-4px) scale(1.07);
+	}
+	100% {
+		transform: translateY(0) scale(1);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.para-text,
+	.ink-pill {
+		transition: none;
+	}
+
+	.ink-pill[data-mode="breathe"] .ink-pill-body,
+	.ink-pill .ink-pill-body.leap-a,
+	.ink-pill .ink-pill-body.leap-b {
+		animation: none;
+	}
+
+	.w.ink-now:not(.del):not(.hit):not(.hit-current):not(.sel) {
+		color: var(--text-strong);
+		background-image: none;
+		-webkit-background-clip: border-box;
+		background-clip: border-box;
+	}
 }
 
 .word-edit {

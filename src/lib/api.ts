@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/src/commands.rs、podcast_core 模型字段一一对应
+ * [OUTPUT]: 导出全套前端数据类型（Project、Timeline、VoiceprintFeatures 等）、api IPC 调用表与 errorText 工具
+ * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 import { invoke } from "@tauri-apps/api/core";
 
 export type TrackKind = "voice" | "music";
@@ -108,6 +114,16 @@ export interface ProjectSummary {
 	duration: number;
 	tracks: number;
 	transcribed: boolean;
+}
+
+/** 声纹画特征（Rust podcast_core::voiceprint::Voiceprint）。turns 中 255 表示无人说话 */
+export interface VoiceprintFeatures {
+	duration: number;
+	energy: number[];
+	turns: number[];
+	pitch: number[];
+	speakers: number;
+	switches: number;
 }
 
 export interface TaskEvent {
@@ -264,6 +280,7 @@ export const api = {
 	deleteProject: (id: string) => invoke<void>("delete_project", { id }),
 	projectDir: (id: string) => invoke<string>("project_dir", { id }),
 	assetPeaks: (projectId: string, asset: string) => invoke<ArrayBuffer>("asset_peaks", { projectId, asset }),
+	voiceprint: (projectId: string) => invoke<VoiceprintFeatures | null>("voiceprint", { projectId }),
 	importAudio: (request: {
 		projectId: string;
 		paths: string[];

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 声明并组织 podcast-core 内部全部纯 Rust 音频与文稿子模块
+ * [OUTPUT]: 对外导出 timeline、mixer、enhance、voiceprint 等全套核心模块
+ * [POS]: 音频核心库的唯一入口（crate root），供 src-tauri 宿主及基准/单元测试调用
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 pub mod bleed;
 pub mod cuts;
 pub mod disfluency;
@@ -14,4 +20,5 @@ pub mod snap;
 pub mod stretch;
 pub mod timeline;
 pub mod transcript;
+pub mod voiceprint;
 pub mod wav;

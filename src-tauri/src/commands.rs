@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 state::AppState、store、media、player、recorder、models、settings、ai、asr 与 podcast_core 核心能力
+ * [OUTPUT]: 导出全部 #[tauri::command] 前端 IPC 处理函数（含项目管理、录音控制、波形峰值、声纹画特征与导出）
+ * [POS]: Tauri 前后端 IPC 命令契约实现层，由 src/main.rs 注册到 invoke_handler
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -150,6 +156,46 @@ pub fn asset_peaks(
         std::fs::create_dir_all(store::cache_dir(&dir))?;
         std::fs::write(&cache, &peaks)?;
         Ok(tauri::ipc::Response::new(peaks))
+    })()
+    .or_fail()
+}
+
+/// 声纹画特征（PRODUCT.md §8.2）。从磁盘上的 project.json 读节目，不打开节目；
+/// 结果缓存在 cache/voiceprint.json，project.json 更新后失效。没有声音时返回 None
+#[tauri::command(async)]
+pub fn voiceprint(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> CmdResult<Option<podcast_core::voiceprint::Voiceprint>> {
+    use podcast_core::voiceprint::{VoiceSource, analyze};
+    (|| {
+        let dir = state.project_dir(&project_id)?;
+        let cache = store::cache_dir(&dir).join("voiceprint.json");
+        let fresh = match (std::fs::metadata(&cache), std::fs::metadata(dir.join(store::PROJECT_FILE))) {
+            (Ok(cached), Ok(project)) => cached.modified()? >= project.modified()?,
+            _ => false,
+        };
+        if fresh && let Ok(bytes) = std::fs::read(&cache) {
+            return Ok(serde_json::from_slice(&bytes).ok());
+        }
+        let project = store::load(&dir)?;
+        let duration = project.session_duration();
+        let mut assets = Vec::new();
+        for track in project.voice_tracks() {
+            let Some(name) = track.active_asset() else { continue };
+            valid_asset(name)?;
+            assets.push((state.asset(&store::assets_dir(&dir).join(name))?, track));
+        }
+        let print = (duration > 0.0 && !assets.is_empty()).then(|| {
+            let sources: Vec<VoiceSource> = assets
+                .iter()
+                .map(|(asset, track)| VoiceSource { asset, offset: track.offset, words: &track.words })
+                .collect();
+            analyze(&sources, duration)
+        });
+        std::fs::create_dir_all(store::cache_dir(&dir))?;
+        std::fs::write(&cache, serde_json::to_vec(&print)?)?;
+        Ok(print)
     })()
     .or_fail()
 }

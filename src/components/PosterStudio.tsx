@@ -1,16 +1,17 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks} 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks,voiceprint} 与 Icons
  * [OUTPUT]: 导出 PosterStudio 播客封面与金句宣发海报工坊组件
- * [POS]: Editor 右侧「海报」标签页，采用霞鹜文楷/思源宋体/思源黑体精准分片加载与高清 PNG 原生导出
+ * [POS]: 发布台（PublishStage）宽版心封面与金句海报工作区，支持声纹画底图与霞鹜文楷/思源宋体/思源黑体精准分片加载及高清 PNG 导出
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Project, type Timeline } from "../lib/api";
+import { api, type Project, type Timeline, type VoiceprintFeatures } from "../lib/api";
 import { clock } from "../lib/format";
 import { peaksFor } from "../lib/peaks";
 import { isVoice } from "../lib/timeline";
+import { DEFAULT_VOICEPRINT_STYLE, drawOps, paintOps, VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
 import { IconDownload, IconFolder, IconImage } from "./Icons";
 
 type RatioId = "3:4" | "1:1" | "16:9";
@@ -141,6 +142,8 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 
 	const [ratio, setRatio] = useState<RatioId>("3:4");
 	const [themeId, setThemeId] = useState<ThemeId>("paper");
+	const [vpStyle, setVpStyle] = useState<"none" | VoiceprintStyle>(DEFAULT_VOICEPRINT_STYLE);
+	const [vpFeatures, setVpFeatures] = useState<VoiceprintFeatures | null>(null);
 	const [fontId, setFontId] = useState<FontId>("wenkai");
 	const [episodeTag, setEpisodeTag] = useState("EP.01");
 	const [title, setTitle] = useState(project.name);
@@ -151,6 +154,21 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 	const [exporting, setExporting] = useState(false);
 	const [lastPath, setLastPath] = useState<string | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		api
+			.voiceprint(project.id)
+			.then((features) => {
+				if (!cancelled) setVpFeatures(features);
+			})
+			.catch(() => {
+				if (!cancelled) setVpFeatures(null);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [project.id, project.updatedAt]);
 
 	const renderPoster = useCallback(async () => {
 		const canvas = canvasRef.current;
@@ -174,19 +192,26 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		const ctx = canvas.getContext("2d");
 		if (!ctx) return;
 
-		// Background gradient
-		const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
-		bg.addColorStop(0, theme.bg1);
-		bg.addColorStop(1, theme.bg2);
-		ctx.fillStyle = bg;
-		ctx.fillRect(0, 0, w, h);
+		// Background: deterministic voiceprint artwork when available & selected, else theme gradient
+		const useVp = vpStyle !== "none" && vpFeatures !== null;
+		if (useVp && vpFeatures) {
+			drawOps(ctx, paintOps(vpFeatures, vpStyle, w, h), w, h);
+			ctx.fillStyle = themeId === "obsidian" || themeId === "film" ? "rgba(12, 17, 29, 0.56)" : "rgba(247, 243, 234, 0.52)";
+			ctx.fillRect(0, 0, w, h);
+		} else {
+			const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
+			bg.addColorStop(0, theme.bg1);
+			bg.addColorStop(1, theme.bg2);
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 0, w, h);
 
-		// Subtle editorial radial accent glow
-		const glow = ctx.createRadialGradient(w * 0.85, h * 0.12, 10, w * 0.85, h * 0.12, w * 0.55);
-		glow.addColorStop(0, `${theme.accent}22`);
-		glow.addColorStop(1, "transparent");
-		ctx.fillStyle = glow;
-		ctx.fillRect(0, 0, w, h);
+			// Subtle editorial radial accent glow
+			const glow = ctx.createRadialGradient(w * 0.85, h * 0.12, 10, w * 0.85, h * 0.12, w * 0.55);
+			glow.addColorStop(0, `${theme.accent}22`);
+			glow.addColorStop(1, "transparent");
+			ctx.fillStyle = glow;
+			ctx.fillRect(0, 0, w, h);
+		}
 
 		// Outer refined editorial frame
 		const pad = Math.round(Math.min(w, h) * 0.068);
@@ -286,7 +311,7 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		const durText = timeline.outputDuration > 0 ? `DURATION ${clock(timeline.outputDuration)}` : "PODCAST STUDIO";
 		ctx.fillText(durText, w - innerX, footY);
 		ctx.textAlign = "left";
-	}, [episodeTag, fontId, project, quote, ratio, showName, speakers, themeId, timeline.outputDuration, title]);
+	}, [episodeTag, fontId, project, quote, ratio, showName, speakers, themeId, timeline.outputDuration, title, vpFeatures, vpStyle]);
 
 	useEffect(() => {
 		void renderPoster();
@@ -336,6 +361,19 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 					</button>
 				))}
 			</div>
+
+			{vpFeatures && (
+				<div className="preset-row">
+					<button type="button" className={`chip ${vpStyle === "none" ? "active" : ""}`} onClick={() => setVpStyle("none")}>
+						纯色底图
+					</button>
+					{VOICEPRINT_STYLES.map((item) => (
+						<button key={item.id} type="button" className={`chip ${vpStyle === item.id ? "active" : ""}`} onClick={() => setVpStyle(item.id)}>
+							声纹 · {item.label}
+						</button>
+					))}
+				</div>
+			)}
 
 			<div className="preset-row">
 				{(Object.keys(FONTS) as FontId[]).map((id) => (

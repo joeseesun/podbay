@@ -9,6 +9,7 @@ src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与�
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放
 src/enhance.rs: Studio Sound 人声美化管线（RNNoise 降噪 + 高通 + 齿音柔化 + 压缩 + 响度均衡）
 src/transcript.rs: 逐字稿分段、SRT/WebVTT 字幕及小宇宙/Apple Podcasts 章节时间轴导出
+src/voiceprint.rs: 声纹画确定性特征提取（96 分箱能量、主说话人、24 分箱音高分布与交替统计）
 src/cuts.rs: 字词与口水词边界防切字保护剪辑规划
 src/fillers.rs: 中英文口水词、叠词与语气词规则检测器
 src/disfluency.rs: 口吃、重复与半句重说启发式分析器

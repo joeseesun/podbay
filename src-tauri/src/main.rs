@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 commands 模块的全部 IPC 命令、state::AppState 与 Tauri 对话框/打开插件
+ * [OUTPUT]: 应用桌面进程入口 main
+ * [POS]: Tauri 桌面宿主总装入口：初始化插件与全局状态，并向前端暴露全量 IPC 命令注册表
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 mod ai;
 mod asr;
 mod commands;
@@ -37,6 +43,7 @@ fn main() {
             commands::delete_project,
             commands::project_dir,
             commands::asset_peaks,
+            commands::voiceprint,
             commands::import_audio,
             commands::list_input_devices,
             commands::start_recording,
