@@ -2,6 +2,7 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
+Cargo.toml: Crate 依赖与 `voice_bench` 听感基准示例入口配置
 src/lib.rs: 核心库模块导出清单
 src/model.rs: 项目、音轨、字词、音乐片段、停顿规则与章节标记（Marker/MarkerKind）序列化数据模型
 src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射
@@ -20,5 +21,6 @@ src/prompter.rs: 提词器语音流模糊对齐定位器
 src/sfx.rs: 6 款内置 48 kHz 立体声播客音效垫合成器（开场和弦/转场/叮咚/掌声/轻快提示/木鱼）
 src/ffmpeg.rs: FFmpeg 路径探测、解码与两遍 EBU R128 响度测量封装
 src/wav.rs: 内存映射 48 kHz 浮点 WAV 读写器，支持录音中定时 sync_header 防崩溃损坏
+benches/voice/GEMINI.md: 听感基准集模块地图（10 段劣化语料、可插拔候选、客观指标、实测基线与 DFN3 调研）
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md
