@@ -17,6 +17,7 @@ src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
 src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
+src/music_library.rs: 内置 Capwise 20 首商用配乐曲库（resources/music/*.mp3）：分类清单、字节流试听与一键解码加入节目时间线（自动开启人声压低音乐）
 src/settings.rs: 本地加密权限 settings.json 持久化；PipelinePolicy 存分级自动策略（较确定级是否自动、长静音阈值与保留时长）
 src/state.rs: 全局共享项目缓存、音频内存映射资产池、回溯缓冲 Retro 与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属
 src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入

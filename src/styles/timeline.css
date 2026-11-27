@@ -295,6 +295,22 @@
 	color: var(--accent);
 }
 
+.speed-pop {
+	min-width: 96px;
+}
+
+.speed-pop button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.speed-pop button.active {
+	color: var(--accent);
+	font-weight: 600;
+}
+
 /* Calibrated Stereo Master VU Meter */
 .vu-meter {
 	display: flex;

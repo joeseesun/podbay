@@ -6,8 +6,58 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AppInfo, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
+import type { AppInfo, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
 import { mulberry32 } from "./voiceprint";
+
+const BUILTIN_MUSIC_MOCK: BuiltinMusicTrack[] = [
+	{ id: "friendly-welcome", title: "暖场欢迎 · Friendly Welcome", mood: "intro", moodLabel: "片头开场", description: "明亮亲切，适合作为全期开场铺垫", file: "friendly-welcome.mp3" },
+	{ id: "building-momentum", title: "渐入佳境 · Building Momentum", mood: "intro", moodLabel: "片头开场", description: "层层推进，适合干货分享或开场破冰", file: "building-momentum.mp3" },
+	{ id: "exploration-theme", title: "探索启程 · Exploration Theme", mood: "intro", moodLabel: "片头开场", description: "带一点好奇与故事感，适合人物/行业对谈", file: "exploration-theme.mp3" },
+	{ id: "instrumental-bed", title: "轻量铺底 · Instrumental Bed", mood: "bed", moodLabel: "温和铺底", description: "几乎不抢人声频段，垫在口播下最稳妥", file: "instrumental-bed.mp3" },
+	{ id: "focus-flow", title: "专注心流 · Focus Flow", mood: "bed", moodLabel: "温和铺底", description: "干净克制，适合长段独白与知识讲解", file: "focus-flow.mp3" },
+	{ id: "lofi-study-calm-peaceful-chill-hop-fassounds", title: "静心阅读 · Study", mood: "bed", moodLabel: "温和铺底", description: "松弛平和，读书/笔记/复盘类节目百搭", file: "lofi-study-calm-peaceful-chill-hop-fassounds.mp3" },
+	{ id: "lofi-smooth-pulsebox", title: "柔滑律动 · Smooth", mood: "bed", moodLabel: "温和铺底", description: "顺滑温柔的低频律动，适合聊天过渡", file: "lofi-smooth-pulsebox.mp3" },
+	{ id: "good-night-lofi-cozy-chill-fassounds", title: "晚安微醺 · Good Night", mood: "lofi", moodLabel: "深夜 Lo-fi", description: "暖灯夜话质感，适合睡前与情感话题", file: "good-night-lofi-cozy-chill-fassounds.mp3" },
+	{ id: "raindrops-lofi-sleep-bluelike", title: "雨夜轻眠 · Raindrops", mood: "lofi", moodLabel: "深夜 Lo-fi", description: "细腻舒缓，适合慢节奏思考与夜聊", file: "raindrops-lofi-sleep-bluelike.mp3" },
+	{ id: "cassette-retrositive", title: "复古磁带 · Cassette", mood: "lofi", moodLabel: "深夜 Lo-fi", description: "温暖怀旧质感，适合书影音与文化闲谈", file: "cassette-retrositive.mp3" },
+	{ id: "lofi-cinematic-pulsebox", title: "电影氛围 · Cinematic", mood: "lofi", moodLabel: "深夜 Lo-fi", description: "略带画面感，适合叙事转折与观点总结", file: "lofi-cinematic-pulsebox.mp3" },
+	{ id: "ambient-trap-empty-streets-dreamstate-openmindaudio", title: "空街漫步 · Empty Streets", mood: "lofi", moodLabel: "深夜 Lo-fi", description: "清冷城市夜色氛围，存在感鲜明", file: "ambient-trap-empty-streets-dreamstate-openmindaudio.mp3" },
+	{ id: "consistent-groove", title: "轻快节拍 · Consistent Groove", mood: "upbeat", moodLabel: "节奏活力", description: "稳健轻快，适合产品/科技/创业类话题", file: "consistent-groove.mp3" },
+	{ id: "coffee-house-bump", title: "咖啡馆节奏 · Coffee House", mood: "upbeat", moodLabel: "节奏活力", description: "轻松随性，像在咖啡馆里的周末对谈", file: "coffee-house-bump.mp3" },
+	{ id: "sunday-mood-lofi-cafe-upbeat-bluelike", title: "周日午后 · Sunday Mood", mood: "upbeat", moodLabel: "节奏活力", description: "明朗暖洋洋，适合生活方式与旅行记录", file: "sunday-mood-lofi-cafe-upbeat-bluelike.mp3" },
+	{ id: "lofi-beats-mirostar", title: "轻拍节律 · Lofi Beats", mood: "upbeat", moodLabel: "节奏活力", description: "鼓点清爽，适合高密度信息串场", file: "lofi-beats-mirostar.mp3" },
+	{ id: "lofi-hip-hop-leberch", title: "街头嘻哈 · Hip Hop", mood: "upbeat", moodLabel: "节奏活力", description: "更有弹性与年轻感，适合快问快答或片头", file: "lofi-hip-hop-leberch.mp3" },
+	{ id: "electron", title: "电子脉冲 · Electron", mood: "upbeat", moodLabel: "节奏活力", description: "鲜明电子合成器底色，适合前沿科技主题", file: "electron.mp3" },
+	{ id: "instrumental-fade-out", title: "柔和收尾 · Fade Out", mood: "outro", moodLabel: "钢琴收尾", description: "自然下沉收束，适合片尾感谢与结尾口播", file: "instrumental-fade-out.mp3" },
+	{ id: "beyond-piano-edit", title: "钢琴余韵 · Beyond Piano", mood: "outro", moodLabel: "钢琴收尾", description: "干净独奏钢琴，给深聊留下安静余韵", file: "beyond-piano-edit.mp3" },
+];
+
+function mockWavBuffer(): ArrayBuffer {
+	const sr = 22050;
+	const n = 11025;
+	const buf = new ArrayBuffer(44 + n * 2);
+	const v = new DataView(buf);
+	const str = (off: number, s: string) => {
+		for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i));
+	};
+	str(0, "RIFF");
+	v.setUint32(4, 36 + n * 2, true);
+	str(8, "WAVEfmt ");
+	v.setUint32(16, 16, true);
+	v.setUint16(20, 1, true);
+	v.setUint16(22, 1, true);
+	v.setUint32(24, sr, true);
+	v.setUint32(28, sr * 2, true);
+	v.setUint16(32, 2, true);
+	v.setUint16(34, 16, true);
+	str(36, "data");
+	v.setUint32(40, n * 2, true);
+	for (let i = 0; i < n; i++) {
+		const env = Math.sin((Math.PI * i) / n);
+		v.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 330 * i) / sr) * env * 4000), true);
+	}
+	return buf;
+}
 
 /* ============================== 样例数据 ============================== */
 
@@ -33,6 +83,8 @@ let settings: Settings = {
 	llm: { baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-demo", model: "deepseek-chat" },
 	hfMirror: true,
 };
+
+let mockSpeed = 1;
 
 const models: ModelInfo[] = [
 	{ id: "qwen3-asr-0.6b", name: "Qwen3-ASR 0.6B（中文推荐）", engine: "qwen3", sizeMb: 960, note: "中文更准，自带标点，专有名词好；需要约 20 MB 识别程序，逐字时间借用 Base 模型", path: "/subcast/qwen3-asr-0.6b-q8_0.gguf", downloadable: true, source: "SubCast" },
@@ -104,7 +156,9 @@ function project(id: string): ProjectView {
 		manualCuts: [],
 		pauseRule: { enabled: false, longerThan: 1.2, keep: 0.5 },
 		masterGainDb: 0,
-		showNotes: null,
+		showNotes: summary.transcribed
+			? "## 节目简介\n聊聊个人品牌与持续输出的工作流。\n## 时间轴\n00:00 开场白\n00:18 建立个人品牌的关键\n00:42 总结与听众互动"
+			: null,
 		script: "",
 		markers: [{ id: "m1", time: 4, label: "开场", kind: "chapter" }],
 		showId: summary.showId,
@@ -191,6 +245,10 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	save_poster_png: (args) => String(args.path ?? "voiceprint.png"),
 	list_models: () => models,
 	rescan_models: () => models,
+	list_builtin_music: () => BUILTIN_MUSIC_MOCK,
+	builtin_music_audio: () => mockWavBuffer(),
+	add_builtin_music: () => "mock-add-music",
+	enhance_track: () => "mock-enhance",
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
 	list_soundboard_pads: () => [],
 	start_recording: () => 0,
@@ -213,7 +271,11 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		summary: { results: [], alignedCount: 0, referenceShifted: 0 },
 		view: project(String(args.projectId ?? "p0")),
 	}),
-	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: 1, levelL: 0, levelR: 0 }),
+	set_playback_speed: (args) => {
+		mockSpeed = Number(args.speed ?? 1);
+		return mockSpeed;
+	},
+	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
 	test_llm: () => "pong",
 };

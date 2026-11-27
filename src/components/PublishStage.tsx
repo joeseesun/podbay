@@ -69,7 +69,7 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 				<div className={`publish-sheet ${item === "poster" ? "wide" : ""}`}>
 					<h2 className="publish-title">{current.title}</h2>
 					{item === "audio" && <ExportPanel project={project} timeline={timeline} onError={onError} onInfo={onInfo} />}
-					{item === "notes" && <NotesPanel project={project} commit={commit} onSeek={onSeek} onError={onNotesError} busy={notesBusy} />}
+					{item === "notes" && <NotesPanel project={project} timeline={timeline} commit={commit} onSeek={onSeek} onInfo={onInfo} onError={onNotesError} busy={notesBusy} />}
 					{item === "poster" && <PosterStudio project={project} timeline={timeline} onInfo={onInfo} onError={onError} />}
 				</div>
 			</section>

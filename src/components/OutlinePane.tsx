@@ -73,7 +73,7 @@ export function OutlinePane({ project, timeline, commit, onSeek, onAdd, onInfo }
 			</header>
 			{chapters.length === 0 ? (
 				<p className="outline-empty">
-					播放时按 <kbd>M</kbd> 在播放头加章节，这里会长成整期节目的大纲。
+					播放时按 <kbd>M</kbd> 打章节，或在「发布 → Show Notes」用 AI 生成时间轴后一键同步到这里。
 				</p>
 			) : (
 				<ul className="outline-list">{chapters.map((marker) => row(marker, marker.id === currentId))}</ul>

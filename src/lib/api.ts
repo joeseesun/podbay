@@ -407,6 +407,15 @@ export interface ExportOptions {
 	title: string;
 }
 
+export interface BuiltinMusicTrack {
+	id: string;
+	title: string;
+	mood: "intro" | "bed" | "lofi" | "upbeat" | "outro" | string;
+	moodLabel: string;
+	description: string;
+	file: string;
+}
+
 export const api = {
 	appInfo: () => invoke<AppInfo>("app_info"),
 	getSettings: () => invoke<Settings>("get_settings"),
@@ -432,6 +441,15 @@ export const api = {
 		at?: number | null;
 		splitChannels?: boolean;
 	}) => invoke<string>("import_audio", { request }),
+	listBuiltinMusic: () => invoke<BuiltinMusicTrack[]>("list_builtin_music"),
+	builtinMusicAudio: (id: string) => invoke<ArrayBuffer>("builtin_music_audio", { id }),
+	addBuiltinMusic: (request: {
+		projectId: string;
+		id: string;
+		at?: number | null;
+		role?: string | null;
+		trackId?: string | null;
+	}) => invoke<string>("add_builtin_music", request),
 	listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
 	startRecording: (request: {
 		projectId: string;

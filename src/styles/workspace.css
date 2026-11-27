@@ -451,9 +451,9 @@
 	background: var(--panel-elev);
 }
 
-/* 右侧检查器：顶部「审阅 | 声音」分段切换，省去多余竖向图标轨 */
+/* 右侧检查器：加宽到 348px，顶部「审阅 | 声音」分段切换 */
 .side-panel {
-	width: 308px;
+	width: 348px;
 	flex: none;
 	display: flex;
 	flex-direction: column;
@@ -672,6 +672,226 @@
 	align-self: flex-start;
 	color: var(--muted);
 	padding-left: 0;
+}
+
+.toolbar-badge {
+	margin-left: 2px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.tx-type-pop {
+	width: 258px;
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.tx-pop-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.tx-pop-label {
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--muted);
+}
+
+.tx-font-list {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 5px;
+}
+
+.tx-font-btn {
+	height: 30px;
+	padding: 0 4px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	color: var(--text);
+	font-size: 12px;
+	white-space: nowrap;
+	justify-content: center;
+}
+
+.tx-font-btn:hover {
+	border-color: var(--line-2);
+	background: var(--raise);
+	color: var(--text-strong);
+}
+
+.tx-font-btn.active {
+	border-color: var(--line-strong);
+	background: var(--raise);
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+.tx-size-stepper {
+	display: grid;
+	grid-template-columns: 1fr auto 1fr;
+	align-items: center;
+	gap: 6px;
+	padding: 3px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+}
+
+.tx-size-stepper button {
+	justify-content: center;
+}
+
+.tx-size-value {
+	min-width: 44px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--text-strong);
+	cursor: default;
+}
+
+.voice-ab-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 10px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+}
+
+.music-studio-section {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+.music-track-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.music-track-controls + .music-track-controls {
+	padding-top: 8px;
+	border-top: 1px solid var(--line);
+}
+
+.music-library {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.music-lib-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-strong);
+}
+
+.music-moods {
+	gap: 5px;
+}
+
+.music-lib-list {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.music-lib-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	transition:
+		border-color 0.12s ease,
+		background-color 0.12s ease;
+}
+
+.music-lib-item.playing {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+}
+
+.music-play-btn {
+	width: 24px;
+	height: 24px;
+	flex: none;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--line-2);
+	background: var(--panel);
+	color: var(--text-strong);
+	justify-content: center;
+}
+
+.music-play-btn:hover:not(:disabled),
+.music-play-btn.on {
+	background: var(--btn-primary-bg);
+	border-color: var(--btn-primary-bg);
+	color: var(--btn-primary-ink);
+}
+
+.music-lib-meta {
+	flex: 1;
+	min-width: 0;
+}
+
+.music-lib-title {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text-strong);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.music-lib-desc {
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.music-add-btn {
+	flex: none;
+}
+
+.music-lib-empty {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px;
+}
+
+.music-more-btn {
+	align-self: flex-start;
+	padding-left: 4px;
+	color: var(--muted);
 }
 
 /* Markers Panel */

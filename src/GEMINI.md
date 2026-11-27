@@ -19,7 +19,9 @@ styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平�
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
 styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/VoiceTimbre、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
+lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/VoiceTimbre、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
+lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes），把生成的文本时间戳转为结构化节目章节
+lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
 lib/pipeline.ts: 一键成片流水线的前端读模型：把后端 PipelineRecord 折成标题栏要的「第几步 · 哪一步 · 进度」或「停在哪一步」
 lib/pipeline.test.ts: 流水线事实推导单测（运行中、两步之间、失败、取消）
@@ -44,7 +46,9 @@ lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
 components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
-components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（未转写时收起左右栏只留空状态卡片，转写后展开目录 + 文稿 + 顶部切换检查器）、发布台与概览条；推导标题栏状态并注册菜单命令；录音停止后自动启动流水线
+components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（默认收起左章节栏与底时间线，未转写也保留右侧 348px「声音工作室」，文稿带章节与 Aa 弹层）、发布台与概览条；推导标题栏状态并注册菜单命令
+components/Icons.tsx: 零依赖线性 SVG 图标集（含目录列表 IconList）
+components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
@@ -52,17 +56,17 @@ components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词
-components/TranscriptToolbar.tsx: 文稿视图工具条（统计、显示删改/纯享终稿、字体字号、查找、加标记），仅在有文稿时出现
+components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、字数统计、显示删改/纯享终稿、Aa 所见即所得排版弹层、查找、加标记），仅在有文稿时出现
 components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch 与搜索条
 components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录制、导入或双声道导入，未转写时给出音轨数、时长、引擎与「转写文稿」
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
 components/EditorTimeline.tsx: 底部可拖拽高度时间线面板，封装视图切换、选区/片段检查器与画布联动
-components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、倍速与立体声电平
+components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎，按当前令牌取色，支持标记旗帜、点击恢复与音乐片段裁剪
 components/TrackHeaders.tsx: 音轨控制头（色点、命名、M/S、音量、声像、美化对比、对齐偏移、按拍手自动对齐、加音乐轨）
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
-components/Panels.tsx: EnhancePanel（检查器「声音」：零术语二维选择、自动稳音量、轨音量滑块与折叠高级微调）与 ExportPanel（发布台），并转出 NotesPanel
-components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑与可点击时间戳预览
+components/Panels.tsx: EnhancePanel（右侧 348px「声音工作室」：二维美化、参数变更提醒、总 A/B 对比、单轨静音音量与内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
+components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑、可点击时间戳预览与一键同步 AI 时间轴为节目章节
 components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片（响应开始审阅信号立即聚焦试听）、J/K/Enter/X/Space/O 键盘流、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
@@ -78,7 +82,7 @@ components/SoundboardBar.tsx: 录制台 6 键音效垫，支持按需展开（�
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）
-components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、主播、封面风格、口播模板、术语表，声音标识四件占位；自持 Show，不进 Settings
+components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、主播、封面风格、口播模板、术语表，并从内置 20 首曲库直选与试听「声音标识」四件套；自持 Show，不进 Settings
 components/SettingsAppearance.tsx: 外观分区：浅色/深色/跟随系统主题卡与强调色
 components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用自哪个软件，可重新查找）、下载、豆包密钥、识别偏好；导出 asrReady
 components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady

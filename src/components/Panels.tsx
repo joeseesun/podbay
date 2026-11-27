@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline} 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、MusicLibrary 与 Icons
  * [OUTPUT]: 导出 EnhancePanel、ExportPanel 与转出的 NotesPanel
- * [POS]: 面板集合。EnhancePanel 装在剪辑台检查器「声音」标签（零术语二维选择：录音环境×声音质感、自动稳音量、每轨音量滑块与折叠高级微调）；NotesPanel、ExportPanel 装在发布台。审阅见 ReviewPanel，标记见 OutlinePane
+ * [POS]: 面板集合。EnhancePanel 为剪辑台右侧「声音工作室」（人声质感×环境二维调节、参数改动提醒、全局原声/美化对比、单轨音量与内置 20 首曲库配乐）；NotesPanel、ExportPanel 装在发布台
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -13,6 +13,7 @@ import { runningTask, tasks, useStore } from "../lib/stores";
 import { isVoice } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconChevronDown, IconDownload, IconFolder } from "./Icons";
+import { MusicLibrary } from "./MusicLibrary";
 
 export { NotesPanel } from "./NotesPanel";
 
@@ -63,35 +64,64 @@ const TIMBRE_OPTIONS: Array<{ id: VoiceTimbre; label: string; hint: string }> = 
 export function EnhancePanel({
 	project,
 	commit,
+	onImportMusic,
+	onInfo,
 	onError,
 }: {
 	project: Project;
 	commit: ProjectHandle["commit"];
+	onImportMusic: () => void;
+	onInfo: (text: string) => void;
 	onError: (error: unknown) => void;
 }) {
 	const [options, setOptions] = useState<EnhanceOptions>(DEFAULT_ENHANCE);
 	const [envId, setEnvId] = useState<"light" | "podcast" | "noisy" | "custom">("podcast");
+	const [appliedSig, setAppliedSig] = useState<string | null>(null);
 	const [advOpen, setAdvOpen] = useState(false);
 	useStore(tasks);
 	const voices = project.tracks.filter(isVoice);
+	const optionSig = JSON.stringify(options);
+	const hasEnhanced = voices.some((track) => Boolean(track.enhancedAsset));
+	const allUsingEnhanced = hasEnhanced && voices.filter((t) => t.enhancedAsset).every((t) => t.useEnhanced);
+	const dirtyAfterApply = hasEnhanced && appliedSig !== null && appliedSig !== optionSig;
+
 	const set = (patch: Partial<EnhanceOptions>) => {
 		setEnvId("custom");
 		setOptions((prev) => ({ ...prev, ...patch }));
 	};
-	const run = (trackId: string) => api.enhanceTrack(project.id, trackId, options).catch(onError);
+	const run = (trackId: string) => {
+		setAppliedSig(optionSig);
+		return api.enhanceTrack(project.id, trackId, options).catch(onError);
+	};
+	const runAll = () => {
+		setAppliedSig(optionSig);
+		for (const track of voices) void api.enhanceTrack(project.id, track.id, options).catch(onError);
+	};
 	const setUse = (trackId: string, useEnhanced: boolean) =>
 		commit({ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, useEnhanced } : track)) });
+	const setAllUse = (useEnhanced: boolean) =>
+		commit({
+			...project,
+			tracks: project.tracks.map((track) =>
+				track.kind === "voice" && track.enhancedAsset ? { ...track, useEnhanced } : track,
+			),
+		});
 	const setGain = (trackId: string, gainDb: number) =>
 		commit(
 			{ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, gainDb } : track)) },
 			{ coalesce: `gain-${trackId}` },
 		);
+	const toggleMute = (trackId: string) =>
+		commit({
+			...project,
+			tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, muted: !track.muted } : track)),
+		});
 	const music = project.tracks.filter((track) => track.kind === "music");
 	const autoLevel = options.leveler || options.compress;
 
 	return (
-		<div className="panel">
-			<p className="muted small-text">去杂音、稳音量、润人声。保留原声底片，随时一键对比。</p>
+		<div className="panel sound-studio">
+			<p className="muted small-text">去杂音、稳音量、润人声，同时给节目配好背景音乐。保留原声底片，随时对比。</p>
 
 			<div className="enhance-section">
 				<div className="enhance-label">录音环境</div>
@@ -145,14 +175,27 @@ export function EnhancePanel({
 				自动拉平忽大忽小的说话声
 			</label>
 
-			<button
-				type="button"
-				className="primary"
-				onClick={() => voices.forEach((track) => void run(track.id))}
-				disabled={voices.length === 0}
-			>
-				{voices.length <= 1 ? "一键美化人声" : "一键美化全部人声"}
+			<button type="button" className="primary" onClick={runAll} disabled={voices.length === 0}>
+				{dirtyAfterApply
+					? "重新应用美化（参数已更改）"
+					: voices.length <= 1
+						? "一键美化人声"
+						: "一键美化全部人声"}
 			</button>
+
+			{hasEnhanced && (
+				<div className="voice-ab-bar">
+					<span className="muted small-text">全局试听对比</span>
+					<div className="segmented small">
+						<button type="button" className={!allUsingEnhanced ? "active" : ""} onClick={() => setAllUse(false)}>
+							听原声
+						</button>
+						<button type="button" className={allUsingEnhanced ? "active" : ""} onClick={() => setAllUse(true)}>
+							听美化
+						</button>
+					</div>
+				</div>
+			)}
 
 			<ul className="track-list">
 				{voices.map((track) => {
@@ -160,6 +203,14 @@ export function EnhancePanel({
 					return (
 						<li key={track.id} className="voice-track-card">
 							<div className="voice-track-top">
+								<button
+									type="button"
+									className={`toggle ${track.muted ? "on mute" : ""}`}
+									onClick={() => toggleMute(track.id)}
+									title={track.muted ? "取消静音" : "临时静音"}
+								>
+									M
+								</button>
 								<div className="grow">
 									<strong>{track.name}</strong>
 									<div className="muted small-text">
@@ -256,50 +307,76 @@ export function EnhancePanel({
 				)}
 			</div>
 
-			{music.length > 0 && (
-				<fieldset className="group">
-					<legend>说话时自动压低背景音乐</legend>
-					{music.map((track) => (
-						<div key={track.id} className="slider-row">
-							<label className="inline">
-								<input
-									type="checkbox"
-									checked={track.duck}
-									onChange={(event) =>
-										commit({
-											...project,
-											tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, duck: event.target.checked } : item)),
-										})
-									}
-								/>
-								{track.name}
-							</label>
-							<input
-								type="range"
-								min={-30}
-								max={-3}
-								step={1}
-								value={track.duckDb}
-								disabled={!track.duck}
-								aria-label={`${track.name} 压低幅度`}
-								onChange={(event) =>
-									commit(
-										{
-											...project,
-											tracks: project.tracks.map((item) =>
-												item.id === track.id ? { ...item, duckDb: Number(event.target.value) } : item,
-											),
-										},
-										{ coalesce: `duck-${track.id}` },
-									)
-								}
-							/>
-							<span className="value">{track.duckDb} dB</span>
-						</div>
-					))}
-					<p className="muted small-text">有人说话时自动平滑压低音乐音量。</p>
-				</fieldset>
-			)}
+			<section className="music-studio-section" aria-label="背景配乐">
+				{music.length > 0 && (
+					<fieldset className="group">
+						<legend>当前节目音乐</legend>
+						{music.map((track) => (
+							<div key={track.id} className="music-track-controls">
+								<label className="slider-row" title="调整背景音乐整体音量，双击归零">
+									<span>{track.name}</span>
+									<input
+										type="range"
+										min={-24}
+										max={6}
+										step={1}
+										value={track.gainDb}
+										aria-label={`${track.name} 音量`}
+										onChange={(event) => setGain(track.id, Number(event.target.value))}
+										onDoubleClick={() => setGain(track.id, -6)}
+									/>
+									<span className="value">
+										{track.gainDb > 0 ? "+" : ""}
+										{track.gainDb} dB
+									</span>
+								</label>
+								<div className="slider-row">
+									<label className="inline">
+										<input
+											type="checkbox"
+											checked={track.duck}
+											onChange={(event) =>
+												commit({
+													...project,
+													tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, duck: event.target.checked } : item)),
+												})
+											}
+										/>
+										说话时自动压低
+									</label>
+									<input
+										type="range"
+										min={-30}
+										max={-3}
+										step={1}
+										value={track.duckDb}
+										disabled={!track.duck}
+										aria-label={`${track.name} 压低幅度`}
+										onChange={(event) =>
+											commit(
+												{
+													...project,
+													tracks: project.tracks.map((item) =>
+														item.id === track.id ? { ...item, duckDb: Number(event.target.value) } : item,
+													),
+												},
+												{ coalesce: `duck-${track.id}` },
+											)
+										}
+									/>
+									<span className="value">{track.duckDb} dB</span>
+								</div>
+							</div>
+						))}
+					</fieldset>
+				)}
+				<MusicLibrary
+					projectId={project.id}
+					onImportLocal={onImportMusic}
+					onAdded={(item) => onInfo(`已加入「${item.title}」，并开启说话时自动压低背景音乐`)}
+					onError={onError}
+				/>
+			</section>
 		</div>
 	);
 }

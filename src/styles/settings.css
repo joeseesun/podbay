@@ -605,3 +605,13 @@
 .rescan:hover {
 	color: var(--text-strong);
 }
+
+.sound-slot-picker {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.sound-slot-picker select {
+	max-width: 240px;
+}

@@ -1,13 +1,16 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,stores} 与 Icons
+ * [INPUT]: 依赖 react 与 lib/{api,format,stores} 与 Icons
  * [OUTPUT]: 导出 TransportBar 底部三段居中式精密播控与立体声电平表组件
- * [POS]: Editor 底部播控条，集中管理时间线抽屉开关、居中播控仪表簇、WSOLA 变速不变调、立体声主电平与总音量
+ * [POS]: Editor 底部播控条，集中管理时间线抽屉开关、居中播控仪表簇、WSOLA 倍速直选菜单、立体声主电平与总音量
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { useEffect, useRef, useState } from "react";
 import type { PlaybackStatus, Timeline } from "../lib/api";
 import { clock, db, duration } from "../lib/format";
 import { playback } from "../lib/stores";
-import { IconPause, IconPlay, IconSkipBack, IconSkipForward, IconVolume, IconWaveform } from "./Icons";
+import { IconCheck, IconPause, IconPlay, IconSkipBack, IconSkipForward, IconVolume, IconWaveform } from "./Icons";
+
+const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 interface Props {
 	status: PlaybackStatus;
@@ -16,7 +19,7 @@ interface Props {
 	timelineOpen: boolean;
 	onTogglePlay: () => void;
 	onSeek: (time: number) => void;
-	onCycleSpeed: () => void;
+	onSetSpeed: (speed: number) => void;
 	onToggleTimeline: () => void;
 	onMasterGain: (gainDb: number) => void;
 }
@@ -47,10 +50,29 @@ export function TransportBar({
 	timelineOpen,
 	onTogglePlay,
 	onSeek,
-	onCycleSpeed,
+	onSetSpeed,
 	onToggleTimeline,
 	onMasterGain,
 }: Props) {
+	const [speedOpen, setSpeedOpen] = useState(false);
+	const speedRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (!speedOpen) return;
+		const onDown = (event: MouseEvent) => {
+			if (speedRef.current && !speedRef.current.contains(event.target as Node)) setSpeedOpen(false);
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setSpeedOpen(false);
+		};
+		window.addEventListener("mousedown", onDown);
+		window.addEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("mousedown", onDown);
+			window.removeEventListener("keydown", onKey);
+		};
+	}, [speedOpen]);
+
 	const original = timeline.sessionDuration;
 	const edited = timeline.outputDuration;
 	const speed = status.speed || 1;
@@ -110,14 +132,41 @@ export function TransportBar({
 					{clock(status.time, true)} <span className="muted">/ {clock(Math.max(edited, status.duration))}</span>
 				</span>
 
-				<button
-					type="button"
-					className={`speed-btn ${speed !== 1 ? "fast" : ""}`}
-					onClick={onCycleSpeed}
-					title="变速不变调播放倍速（点击切换，或按 ⇧J / ⇧K / ⇧L）"
-				>
-					{speedLabel}
-				</button>
+				<div ref={speedRef} className="menu-anchor">
+					<button
+						type="button"
+						className={`speed-btn ${speed !== 1 ? "fast" : ""} ${speedOpen ? "active" : ""}`}
+						aria-expanded={speedOpen}
+						aria-haspopup="menu"
+						onClick={() => setSpeedOpen((v) => !v)}
+						title="选择播放倍速（快捷键 ⇧J / ⇧K / ⇧L）"
+					>
+						{speedLabel}
+					</button>
+					{speedOpen && (
+						<div className="menu up speed-pop" role="menu" aria-label="播放倍速">
+							{SPEED_OPTIONS.map((item) => {
+								const active = Math.abs(item - speed) < 0.02;
+								return (
+									<button
+										key={item}
+										type="button"
+										role="menuitemradio"
+										aria-checked={active}
+										className={active ? "active" : undefined}
+										onClick={() => {
+											onSetSpeed(item);
+											setSpeedOpen(false);
+										}}
+									>
+										<span className="mono">{item}x</span>
+										{active && <IconCheck size={12} />}
+									</button>
+								);
+							})}
+						</div>
+					)}
+				</div>
 			</div>
 
 			<div className="transport-right">

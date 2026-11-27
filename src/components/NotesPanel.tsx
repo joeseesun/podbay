@@ -1,13 +1,15 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/useProject 与 Icons
- * [OUTPUT]: 导出 NotesPanel（多风格 Show Notes 生成、编辑与可点击时间戳预览）
- * [POS]: 发布台「Show Notes」项的工作区，由 Panels.tsx 转出
+ * [INPUT]: 依赖 lib/{api,chapters,timeline,useProject} 与 Icons
+ * [OUTPUT]: 导出 NotesPanel（多风格 Show Notes 生成、编辑、一键同步 AI 章节到节目与可点击时间戳预览）
+ * [POS]: 发布台「Show Notes」项的工作区，由 Panels.tsx 转出；AI 生成的时间轴可一键写回 project.markers 供大纲与导出共享
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { type ReactNode, useState } from "react";
-import { api, type Project, type ShowNotesStyle } from "../lib/api";
+import { type ReactNode, useMemo, useState } from "react";
+import { api, type Marker, type Project, type ShowNotesStyle, type Timeline } from "../lib/api";
+import { extractChaptersFromNotes } from "../lib/chapters";
+import { outputToSession } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconCheck, IconCopy, IconSparkles } from "./Icons";
+import { IconBookmark, IconCheck, IconCopy, IconSparkles } from "./Icons";
 
 const NOTES_STYLES: Array<{ id: ShowNotesStyle; label: string }> = [
 	{ id: "xiaoyuzhou", label: "小宇宙标准" },
@@ -47,14 +49,18 @@ function renderWithTimestamps(text: string, onSeek: (seconds: number) => void): 
 
 export function NotesPanel({
 	project,
+	timeline,
 	commit,
 	onSeek,
+	onInfo,
 	onError,
 	busy,
 }: {
 	project: Project;
+	timeline: Timeline;
 	commit: ProjectHandle["commit"];
 	onSeek: (output: number) => void;
+	onInfo: (text: string) => void;
 	onError: (error: unknown) => void;
 	busy: boolean;
 }) {
@@ -63,6 +69,20 @@ export function NotesPanel({
 	const [copied, setCopied] = useState(false);
 	const transcribed = project.tracks.some((track) => track.words.length > 0);
 	const content = project.showNotes ?? "";
+	const extractedChapters = useMemo(() => extractChaptersFromNotes(content), [content]);
+
+	const syncChapters = () => {
+		if (extractedChapters.length === 0) return;
+		const kept = (project.markers ?? []).filter((m) => m.kind !== "chapter");
+		const nextChapters: Marker[] = extractedChapters.map((item, idx) => ({
+			id: `ai-ch-${Date.now()}-${idx}`,
+			time: outputToSession(timeline, item.time),
+			label: item.label,
+			kind: "chapter",
+		}));
+		commit({ ...project, markers: [...kept, ...nextChapters] });
+		onInfo(`已同步 ${nextChapters.length} 个章节到节目大纲与导出时间轴（可 ⌘Z 撤销）`);
+	};
 
 	return (
 		<div className="panel notes">
@@ -112,6 +132,17 @@ export function NotesPanel({
 						Markdown 编辑
 					</button>
 				</div>
+				{extractedChapters.length > 0 && (
+					<button
+						type="button"
+						className="secondary small icon-btn"
+						onClick={syncChapters}
+						title="从上方文本提取带时间戳的行，写入节目章节与时间线"
+					>
+						<IconBookmark size={12} />
+						同步为节目章节（{extractedChapters.length} 条）
+					</button>
+				)}
 			</div>
 			{viewMode === "preview" && content.trim() ? (
 				<div className="notes-preview">

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
- * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏与底部时间线，未转写也保留右侧 348px「声音工作室」；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
  *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -50,7 +50,6 @@ import { usePipeline } from "./usePipeline";
 import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
-const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 type Tab = "clean" | "enhance";
 
@@ -75,10 +74,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [wordSel, setWordSel] = useState<WordSelection | null>(null);
 	const [editTrigger, setEditTrigger] = useState(0);
 	const [reviewSignal, setReviewSignal] = useState(0);
-	const [tab, setTab] = useState<Tab>("clean");
+	const hasInitialWords = initial.project.tracks.some((t) => t.words.length > 0);
+	const [tab, setTab] = useState<Tab>(() => (hasInitialWords ? "clean" : "enhance"));
 	const [sideOpen, setSideOpen] = useState(true);
-	const [outlineOpen, setOutlineOpen] = useState(true);
-	const [timelineOpen, setTimelineOpen] = useState(true);
+	const [outlineOpen, setOutlineOpen] = useState(false);
+	const [timelineOpen, setTimelineOpen] = useState(false);
 	const [timelineHeight, setTimelineHeight] = useState(256);
 	const [splitting, setSplitting] = useState(false);
 	// 三台：没有人声轨时先进录制台（DESIGN.md §2）
@@ -237,12 +237,6 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		[fail],
 	);
 
-	const cycleSpeed = useCallback(() => {
-		const cur = status.speed || 1;
-		const idx = SPEEDS.findIndex((s) => s > cur + 0.01);
-		setSpeed(SPEEDS[idx >= 0 ? idx : 0]);
-	}, [setSpeed, status.speed]);
-
 	const viewSelectionToSession = useCallback(
 		(span: Span): Span =>
 			mode === "original" ? span : { start: outputToSession(timeline, span.start), end: outputToSession(timeline, span.end) },
@@ -398,6 +392,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 
 	const voiceTracks = project.tracks.filter(isVoice);
 	const transcribed = voiceTracks.some((track) => track.words.length > 0);
+
+	const chapterCount = useMemo(() => (project.markers ?? []).filter((m) => m.kind === "chapter").length, [project.markers]);
 
 	const transcriptStats = useMemo(() => {
 		let chars = 0;
@@ -607,11 +603,15 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 						<TranscriptToolbar
 							stats={`${transcriptStats.chars.toLocaleString()} 字${transcriptStats.cpm > 0 ? ` · ${transcriptStats.cpm} 字/分` : ""}`}
 							hideDeleted={hideDeleted}
+							outlineOpen={outlineOpen}
+							chapterCount={chapterCount}
 							font={txFont}
+							fontSize={txSize}
 							searchOpen={search.open}
+							onToggleOutline={() => setOutlineOpen((v) => !v)}
 							onHideDeleted={setHideDeleted}
 							onFont={setTxFont}
-							onBumpSize={() => setTxSize((size) => (size >= 20 ? 15 : size + 1))}
+							onFontSize={setTxSize}
 							onSearch={search.toggle}
 							onMarker={() => addMarker("chapter")}
 						/>
@@ -662,7 +662,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					)}
 				</section>
 
-				{sideOpen && (transcribed || (voiceTracks.length > 0 && tab === "enhance")) && (
+				{sideOpen && (transcribed || voiceTracks.length > 0) && (
 					<aside className="side-panel">
 						<div className="inspector-pane">
 							<div className="inspector-head">
@@ -684,7 +684,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 								</div>
 							</div>
 							<div className="tab-body">
-								{tab === "clean" && !transcribed && <p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>}
+								{tab === "clean" && !transcribed && <p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。现在可直接切到右上「声音」做人声美化与配乐。</p>}
 								{tab === "clean" && transcribed && (
 									<ReviewPanel
 										project={project}
@@ -698,7 +698,15 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 										onFocus={setReviewKeys}
 									/>
 								)}
-								{tab === "enhance" && <EnhancePanel project={project} commit={commit} onError={fail} />}
+								{tab === "enhance" && (
+									<EnhancePanel
+										project={project}
+										commit={commit}
+										onImportMusic={() => void importFiles("music", false, null)}
+										onInfo={say}
+										onError={fail}
+									/>
+								)}
 							</div>
 						</div>
 					</aside>
@@ -755,7 +763,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				timelineOpen={timelineOpen}
 				onTogglePlay={togglePlay}
 				onSeek={seek}
-				onCycleSpeed={cycleSpeed}
+				onSetSpeed={setSpeed}
 				onToggleTimeline={() => setTimelineOpen((v) => !v)}
 				onMasterGain={(masterGainDb) => commit({ ...project, masterGainDb }, { coalesce: "master" })}
 			/>
