@@ -194,6 +194,7 @@ impl PipelineRecord {
         self.active = self.next().is_some();
     }
 
+    /// 强制重跑（区别于 resume：resume 只是重试失败或取消的那一步，不打 rerun 标记）
     pub fn rerun(&mut self, id: StepId) {
         for step in &mut self.steps[id.position()..] {
             step.reset();

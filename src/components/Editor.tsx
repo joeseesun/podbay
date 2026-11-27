@@ -402,6 +402,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const transcribe = async (trackIds: string[] = []) => {
 		const targets = trackIds.length > 0 ? voiceTracks.filter((track) => trackIds.includes(track.id)) : voiceTracks;
 		if (targets.length === 0) return say("先录音或导入人声，再转写。", "error");
+		if (pipeline.facts?.state === "running") return say("一键整理正在进行，转写会自动完成。要重来请先在标题栏取消。", "error");
 		if (targets.some((track) => track.words.length > 0)) {
 			const confirmed = await ask("重新转写会替换现有逐字稿，已删除的字也会恢复。继续吗？", { title: "重新转写", kind: "warning" });
 			if (!confirmed) return;
@@ -442,6 +443,13 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		[voiceTracks],
 	);
 	const transcribeTask = running.find((task) => task.kind === "transcribe");
+	// 流水线正在转写时，它就是这次转写：进度与取消都走流水线
+	const pipelineTranscribing = pipeline.facts?.state === "running" && pipeline.facts.step === "transcribe";
+	const transcribing = pipelineTranscribing
+		? (pipeline.facts?.progress ?? 0)
+		: transcribeTask
+			? Math.round(transcribeTask.progress * 100)
+			: null;
 	const trimmed = Math.max(0, timeline.sessionDuration - timeline.outputDuration);
 
 	const bar = deriveBar(
@@ -450,7 +458,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			recording: recLocked,
 			voiceTracks: voiceTracks.length,
 			transcribed,
-			transcribing: transcribeTask ? Math.round(transcribeTask.progress * 100) : null,
+			transcribing,
 			pending,
 			trimmed,
 			chars: transcriptStats.chars,
@@ -461,7 +469,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		{
 			importVoice: () => void importFiles("voice"),
 			transcribe: () => void transcribe(),
-			cancelTranscribe: () => transcribeTask && void api.cancelTask(transcribeTask.id),
+			cancelTranscribe: () => (pipelineTranscribing ? pipeline.cancel() : transcribeTask && void api.cancelTask(transcribeTask.id)),
 			review: () => {
 				setSideOpen(true);
 				setTab("clean");
@@ -595,7 +603,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 								voiceTracks={voiceTracks.length}
 								duration={timeline.sessionDuration}
 								engine={engineLabel}
-								transcribing={transcribeTask ? Math.round(transcribeTask.progress * 100) : null}
+								transcribing={transcribing}
 								onRecord={() => setStage("record")}
 								onImport={() => void importFiles("voice")}
 								onImportSplit={() => void importFiles("voice", true)}

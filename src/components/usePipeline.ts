@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api 的流水线 IPC；依赖 lib/stores 的 pipelines、tasks 存储与 onTask；依赖 lib/pipeline 的 pipelineFacts；
  *          依赖 @tauri-apps/plugin-dialog 的 ask
- * [OUTPUT]: 导出 usePipeline 钩子：当前节目的流水线事实与开始、取消、重试、继续四个动作
+ * [OUTPUT]: 导出 usePipeline 钩子：当前节目的流水线事实与开始、取消、重试、继续四个动作（重试与继续都走 resume）
  * [POS]: 剪辑台与一键成片流水线之间的唯一接线。Editor 只调用它，不直接碰流水线 IPC。
  *        打开节目时拉一次记录（之后靠 "pipeline" 事件更新）；精简步骤跑完给一条结果吐司；
  *        第一次出现「较确定」修改时问一次要不要自动处理，答案记进设置，以后不再问
@@ -69,12 +69,12 @@ export function usePipeline({ projectId, settings, onSettings, say, fail }: Opti
 			.catch(fail);
 	}, [fail, onSettings, projectId, record, settings]);
 
-	const step = facts?.step;
 	return {
 		facts,
 		start: () => void api.pipelineStart(projectId).catch(fail),
 		cancel: () => void api.pipelineCancel(projectId).catch(fail),
-		retry: () => step && void api.pipelineRerun(projectId, step).catch(fail),
+		// 失败或取消的步骤本来就是「下一步」，继续即重试；不用 rerun，免得强制重转已有的文稿
+		retry: () => void api.pipelineResume(projectId).catch(fail),
 		resume: () => void api.pipelineResume(projectId).catch(fail),
 	};
 }

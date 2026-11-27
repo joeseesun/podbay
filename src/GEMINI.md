@@ -77,6 +77,6 @@ components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表�
 components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady
 components/SettingsGeneral.tsx: 剪辑（口水词）、存储（保存位置、运行环境）与关于三个低频分区
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
-components/TaskToasts.tsx: 右下角统一反馈层：后台任务进度与 notify 结果（可带撤销）
+components/TaskToasts.tsx: 右下角统一反馈层：后台任务进度与 notify 结果（可带撤销）；流水线步骤只在失败时出吐司
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md
