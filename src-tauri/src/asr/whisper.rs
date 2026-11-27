@@ -127,14 +127,16 @@ fn detect_language(context: &WhisperContext, samples: &[f32]) -> anyhow::Result<
         .ok_or_else(|| anyhow!("无法识别语言"))
 }
 
+/// 把识别片段拆成可剪的词：中文一字一词，拉丁字母按词，标点并入前一个词。
+/// Qwen3-ASR 的文字也经由它拆分，保证两种引擎的词粒度一致。
 #[derive(Default)]
-struct Builder {
-    words: Vec<Word>,
-    open_latin: bool,
+pub(crate) struct Builder {
+    pub(crate) words: Vec<Word>,
+    pub(crate) open_latin: bool,
 }
 
 impl Builder {
-    fn piece(&mut self, text: &str, start: f64, end: f64) {
+    pub(crate) fn piece(&mut self, text: &str, start: f64, end: f64) {
         let visible = text.chars().filter(|c| !c.is_whitespace()).count().max(1);
         let step = (end - start).max(0.0) / visible as f64;
         let mut at = start;

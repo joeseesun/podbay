@@ -215,10 +215,14 @@ export interface PlaybackStatus {
 export interface ModelInfo {
 	id: string;
 	name: string;
+	/** "whisper" 或 "qwen3" */
+	engine: string;
 	sizeMb: number;
 	note: string;
 	path: string | null;
 	downloadable: boolean;
+	/** 复用其他软件已下载的模型时，来自哪个软件 */
+	source: string | null;
 }
 
 export interface AppInfo {
@@ -320,6 +324,7 @@ export const api = {
 	exportTranscript: (projectId: string, path: string, format: "srt" | "vtt" | "txt" | "md" | "chapters") =>
 		invoke<string>("export_transcript", { projectId, path, format }),
 	listModels: () => invoke<ModelInfo[]>("list_models"),
+	rescanModels: () => invoke<ModelInfo[]>("rescan_models"),
 	downloadModel: (id: string) => invoke<string>("download_model", { id }),
 	testLlm: (settings: Settings["llm"]) => invoke<string>("test_llm", { settings }),
 };

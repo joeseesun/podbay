@@ -425,7 +425,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		api.enhanceTrack(project.id, trackId, { denoise: true, strength: 0.85, highpass: true, deess: false, compress: true, normalize: true, targetLufs: -16 }).catch(fail);
 	};
 
-	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : "Whisper";
+	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
 	const inspectorTabs: Array<{ id: Tab; label: string; title: string; icon: React.ReactNode; count?: number }> = [

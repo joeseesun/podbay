@@ -65,6 +65,7 @@ fn main() {
             commands::export_audio,
             commands::export_transcript,
             commands::list_models,
+            commands::rescan_models,
             commands::download_model,
             commands::test_llm,
             commands::start_prompter,

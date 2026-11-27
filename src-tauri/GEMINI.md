@@ -10,13 +10,15 @@ src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
 src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
-src/models.rs: Whisper GGML 模型目录探测、自动优先级解析与断点安全下载器
+src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/settings.rs: 本地加密权限 settings.json 持久化
 src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包络懒刷新协调器
 src/store.rs: 节目目录原子读写与列表摘要扫描；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
-src/asr/mod.rs: ASR 引擎模块入口
-src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器
+src/asr/mod.rs: ASR 引擎模块入口（align、doubao、qwen、whisper）
+src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器；Builder 负责把识别片段拆成可剪的词（两种本机引擎共用）
+src/asr/qwen.rs: 本机 Qwen3-ASR 转写：查找或安装 CrispASR 识别程序（复用 SubCast 等已装的），Qwen 出文字、最快的 Whisper 出逐字时间
+src/asr/align.rs: 纯函数逐字对齐：段内最长公共子序列匹配借用参考时间，未匹配的字在锚点间按字数插值
 src/asr/doubao.rs: 火山引擎豆包大模型录音文件极速版云端转写器
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

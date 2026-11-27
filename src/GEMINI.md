@@ -70,7 +70,7 @@ components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）
 components/SettingsAppearance.tsx: 外观分区：浅色/深色/跟随系统主题卡与强调色
-components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表与下载、豆包密钥、识别偏好；导出 asrReady
+components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用自哪个软件，可重新查找）、下载、豆包密钥、识别偏好；导出 asrReady
 components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady
 components/SettingsGeneral.tsx: 剪辑（口水词）、存储（保存位置、运行环境）与关于三个低频分区
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗

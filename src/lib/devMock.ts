@@ -33,10 +33,11 @@ let settings: Settings = {
 };
 
 const models: ModelInfo[] = [
-	{ id: "large-v3-turbo-q5", name: "Large v3 Turbo（量化）", sizeMb: 574, note: "推荐：中文准确率高，Apple 芯片上 1 小时约 4 分钟", path: "/models/turbo.bin", downloadable: true },
-	{ id: "small-q5", name: "Small（量化）", sizeMb: 190, note: "体积小、速度快，适合跟读提词", path: null, downloadable: true },
-	{ id: "base-q5", name: "Base（量化）", sizeMb: 60, note: "最快，提词器跟读延迟最低", path: null, downloadable: true },
-	{ id: "large-v3", name: "Large v3", sizeMb: 3100, note: "最准但最慢，适合离线精转", path: null, downloadable: true },
+	{ id: "qwen3-asr-0.6b", name: "Qwen3-ASR 0.6B（中文推荐）", engine: "qwen3", sizeMb: 960, note: "中文更准，自带标点，专有名词好；需要约 20 MB 识别程序，逐字时间借用 Base 模型", path: "/subcast/qwen3-asr-0.6b-q8_0.gguf", downloadable: true, source: "SubCast" },
+	{ id: "large-v3-turbo", name: "Large v3 Turbo", engine: "whisper", sizeMb: 1620, note: "Whisper 里中文最准，Apple 芯片上速度可接受", path: null, downloadable: true, source: null },
+	{ id: "medium", name: "Medium", engine: "whisper", sizeMb: 1530, note: "准确率较高", path: "/subcast/ggml-medium.bin", downloadable: true, source: "SubCast" },
+	{ id: "base-q5_1", name: "Base（量化）", engine: "whisper", sizeMb: 60, note: "最快；也用于提词跟读和 Qwen3-ASR 的逐字定时", path: "/subcast/ggml-base-q5_1.bin", downloadable: true, source: "SubCast" },
+	{ id: "/Library/Containers/com.example.whisper/ggml-large-v3.bin", name: "Whisper large-v3", engine: "whisper", sizeMb: 2950, note: "", path: "/Library/Containers/com.example.whisper/ggml-large-v3.bin", downloadable: false, source: "MacWhisper" },
 ];
 
 const titles = ["AI 时代的个人品牌", "和独立开发者聊出海", "一人公司的工作流", "播客制作全流程拆解", "读书会：《设计心理学》", "周末闲聊 · 第 12 期"];
@@ -110,6 +111,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	update_project: (args) => project((args.project as Project).id).timeline,
 	asset_peaks: () => peaks(),
 	list_models: () => models,
+	rescan_models: () => models,
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
 	list_soundboard_pads: () => [],
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: 1, levelL: 0, levelR: 0 }),

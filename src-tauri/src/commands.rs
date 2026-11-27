@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
 
 use crate::ai;
-use crate::asr::{doubao, whisper};
+use crate::asr::{doubao, qwen, whisper};
 use crate::llm;
 use crate::media::{self, ExportOptions};
 use crate::models::{self, ModelInfo};
@@ -903,6 +903,14 @@ fn transcribe_whisper(
     let state = app.state::<AppState>();
     let settings = state.settings();
     let model = models::resolve(&state.data_dir, settings.whisper_model.as_deref())?;
+    // Qwen3-ASR 出文字、最快的 Whisper 出逐字时间；识别程序复用本机已有的
+    let qwen = if models::is_qwen(&model) {
+        let bin = qwen::find_crispasr(&state.data_dir).context("缺少 Qwen3-ASR 识别程序，请在设置 › 转写里下载 Qwen3-ASR")?;
+        Some((bin, models::resolve_fast(&state.data_dir).ok()))
+    } else {
+        None
+    };
+    let scratch = state.data_dir.join("tmp");
     let ffmpeg_path = state.ffmpeg()?;
     let count = jobs.len();
     let mut words = 0;
@@ -913,22 +921,21 @@ fn transcribe_whisper(
         let samples = ffmpeg::decode_f32(&ffmpeg_path, &job.path, whisper::RATE)?;
         let reporter = ctx.clone();
         let label = job.name.clone();
-        let (result, language) = whisper::transcribe(
-            &model,
-            &samples,
-            whisper::Options {
-                language: &settings.language,
-                hints: &settings.hints,
-                verbatim: settings.verbatim,
-            },
-            move |percent| {
-                reporter.progress(
-                    base + percent as f32 / 100.0 / count as f32,
-                    &format!("识别「{label}」{percent}%"),
-                );
-            },
-            &ctx.cancel,
-        )?;
+        let options = whisper::Options {
+            language: &settings.language,
+            hints: &settings.hints,
+            verbatim: settings.verbatim,
+        };
+        let report = move |percent: i32| {
+            reporter.progress(
+                base + percent as f32 / 100.0 / count as f32,
+                &format!("识别「{label}」{percent}%"),
+            );
+        };
+        let (result, language) = match &qwen {
+            Some((bin, timing)) => qwen::transcribe(bin, &model, timing.as_deref(), &scratch, &samples, options, report, &ctx.cancel)?,
+            None => whisper::transcribe(&model, &samples, options, report, &ctx.cancel)?,
+        };
         words += store_words(&app, &project_id, &job.id, result, language)?;
     }
     ctx.progress(0.99, "去除串音");
@@ -1227,6 +1234,13 @@ pub fn export_transcript(
 
 #[tauri::command(async)]
 pub fn list_models(state: State<'_, AppState>) -> Vec<ModelInfo> {
+    models::list(&state.data_dir)
+}
+
+/// 设置页「重新查找本机已有的模型」
+#[tauri::command(async)]
+pub fn rescan_models(state: State<'_, AppState>) -> Vec<ModelInfo> {
+    models::rescan();
     models::list(&state.data_dir)
 }
 

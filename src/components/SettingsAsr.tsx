@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api 的 api、errorText、ModelInfo；依赖 lib/stores 的 tasks、onTask、useStore；依赖 SettingsControls 原语与 Icons
  * [OUTPUT]: 导出 SettingsAsr 分区组件与 asrReady 就绪判定
- * [POS]: 设置页「转写」分区，合并了旧版的「语音识别」与「Whisper 模型」两页：先选引擎，再配该引擎，最后是识别偏好
+ * [POS]: 设置页「转写」分区：先选引擎（本机 / 豆包），本机模型列表含 Qwen3-ASR 与 Whisper，并标出复用自哪个软件；最后是识别偏好
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useState } from "react";
@@ -33,23 +33,24 @@ function size(mb: number): string {
 
 /* ============================== 本机模型列表 ============================== */
 
-function LocalModels({ settings, save, models, onError }: SectionProps & { models: ModelInfo[]; onError: (message: string) => void }) {
+function LocalModels({ settings, save, models, onError, onRescan }: SectionProps & { models: ModelInfo[]; onError: (message: string) => void; onRescan: () => void }) {
 	const running = useStore(tasks).filter((task) => task.kind === "model" && task.status === "running");
 	const installed = models.filter((model) => model.path);
-	const hasFast = models.some((model) => model.path && /base|small|tiny/.test(model.id));
+	const hasFast = models.some((model) => model.engine === "whisper" && model.path && /base|small|tiny/.test(model.name.toLowerCase() + model.id));
+	const hasQwen = models.some((model) => model.engine === "qwen3" && model.path);
 
 	const download = (id: string) => {
 		api.downloadModel(id).catch((failure) => onError(errorText(failure)));
 	};
 
 	return (
-		<Block title="本机模型" desc="转写默认用已下载里最准确的模型。录音室的跟读提词器会用最快的那个。">
-			<div className="option-list" role="radiogroup" aria-label="Whisper 模型">
+		<Block title="本机模型" desc="会先查找这台电脑上其他软件（SubCast、Whisper 类应用、Hugging Face 缓存等）已下载的模型，找到就原地使用，不重复下载。">
+			<div className="option-list" role="radiogroup" aria-label="转写模型">
 				<OptionRow
 					on={!settings.whisperModel}
 					disabled={installed.length === 0}
 					title="自动选择"
-					meta={installed.length ? "始终用已下载里最准确的模型" : "先下载下面任意一个模型"}
+					meta={installed.length ? "有 Qwen3-ASR 时优先用它，否则用最准的 Whisper" : "先下载下面任意一个模型"}
 					onPick={() => void save({ whisperModel: null })}
 				/>
 				{models.map((model) => {
@@ -61,13 +62,19 @@ function LocalModels({ settings, save, models, onError }: SectionProps & { model
 							on={chosen}
 							disabled={!model.path}
 							title={model.name}
-							meta={`${model.note} · ${size(model.sizeMb)}`}
+							meta={[model.note, size(model.sizeMb)].filter(Boolean).join(" · ")}
 							onPick={() => void save({ whisperModel: model.id })}
 							trailing={
 								model.path ? (
-									<span className="ok-text small-text">
-										<IconCheck size={12} /> 已下载
-									</span>
+									model.source ? (
+										<span className="tag" title={model.path}>
+											来自 {model.source}
+										</span>
+									) : (
+										<span className="ok-text small-text">
+											<IconCheck size={12} /> 已下载
+										</span>
+									)
 								) : task ? (
 									<>
 										<span className="mono small-text muted">{Math.round(task.progress * 100)}%</span>
@@ -94,8 +101,15 @@ function LocalModels({ settings, save, models, onError }: SectionProps & { model
 				})}
 			</div>
 			{!hasFast && installed.length > 0 && (
-				<p className="s-callout warn">没有小模型时，提词器会用大模型跟读，可能明显滞后。建议再下载「Base（量化）」（约 60 MB）。</p>
+				<p className="s-callout warn">
+					{hasQwen
+						? "Qwen3-ASR 的逐字时间和提词跟读都靠「Base（量化）」（约 60 MB），建议下载。没有它时，Qwen 的时间只能按句估算。"
+						: "没有小模型时，提词器会用大模型跟读，可能明显滞后。建议再下载「Base（量化）」（约 60 MB）。"}
+				</p>
 			)}
+			<button type="button" className="link small-text rescan" onClick={onRescan}>
+				重新查找本机已有的模型
+			</button>
 			<Check checked={settings.hfMirror} onChange={(hfMirror) => void save({ hfMirror })} label="优先从国内镜像 hf-mirror.com 下载模型" />
 		</Block>
 	);
@@ -156,12 +170,26 @@ export function SettingsAsr(props: SectionProps) {
 		<>
 			<Block title="转写引擎" desc="录音或导入后，用它把语音转成带时间戳的文稿。">
 				<div className="engine-switch">
-					<EngineCard on={local} icon={<IconCpu size={18} />} title="本机 Whisper" desc="免费、离线，音频不出本机" onClick={() => void save({ asrEngine: "whisper" })} />
+					<EngineCard on={local} icon={<IconCpu size={18} />} title="本机模型" desc="Qwen3-ASR 或 Whisper，免费离线" onClick={() => void save({ asrEngine: "whisper" })} />
 					<EngineCard on={!local} icon={<IconCloud size={18} />} title="豆包云端" desc="中文更准更快，需要火山引擎 Key" onClick={() => void save({ asrEngine: "doubao" })} />
 				</div>
 			</Block>
 
-			{local ? <LocalModels {...props} models={models} onError={setError} /> : <Doubao {...props} />}
+			{local ? (
+				<LocalModels
+					{...props}
+					models={models}
+					onError={setError}
+					onRescan={() =>
+						void api
+							.rescanModels()
+							.then(setModels)
+							.catch((failure) => setError(errorText(failure)))
+					}
+				/>
+			) : (
+				<Doubao {...props} />
+			)}
 			{error && <p className="s-callout error">{error}</p>}
 
 			<Block title="识别偏好">

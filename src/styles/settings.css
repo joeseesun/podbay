@@ -587,3 +587,13 @@
 		animation: none;
 	}
 }
+
+.rescan {
+	align-self: flex-start;
+	padding: 0;
+	color: var(--muted);
+}
+
+.rescan:hover {
+	color: var(--text-strong);
+}
