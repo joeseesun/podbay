@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject} 与工作台各子组件
+ * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";
@@ -44,6 +45,7 @@ import type { ViewMode } from "./TimelineCanvas";
 import { selectionKeys, TranscriptView, type WordSelection } from "./TranscriptView";
 import { TransportBar } from "./TransportBar";
 import { useEditorShortcuts } from "./useEditorShortcuts";
+import { usePipeline } from "./usePipeline";
 import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
@@ -98,6 +100,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 
 	const say = useCallback((text: string, kind: "info" | "error" = "info") => void notify(text, { kind }), []);
 	const fail = useCallback((error: unknown) => say(errorText(error), "error"), [say]);
+	const pipeline = usePipeline({ projectId: project.id, settings, onSettings: setSettings, say, fail });
 
 	useEffect(() => {
 		if (handle.error) notify(handle.error, { kind: "error" });
@@ -453,6 +456,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			chars: transcriptStats.chars,
 			outputDuration: timeline.outputDuration,
 			onAudioItem: publishItem === "audio",
+			pipeline: pipeline.facts,
 		},
 		{
 			importVoice: () => void importFiles("voice"),
@@ -464,6 +468,9 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			},
 			publish: () => setStage("publish"),
 			exportAudio: () => setPublishItem("audio"),
+			cancelPipeline: pipeline.cancel,
+			retryPipeline: pipeline.retry,
+			resumePipeline: pipeline.resume,
 		},
 	);
 
@@ -520,8 +527,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
 						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
-							say(`录好了 ${addedIds.length} 条音轨，正在自动转写…`);
-							void api.transcribe(project.id, addedIds, settings?.asrEngine).catch(fail);
+							say(`录好了 ${addedIds.length} 条音轨，正在自动整理：对齐、转写、精简…`);
+							pipeline.start();
 						} else {
 							say(`录好了 ${Math.max(1, addedTracks.length)} 条音轨。接下来可以转写文稿。`);
 						}

@@ -16,6 +16,7 @@ const KIND_LABEL: Record<string, string> = {
 	enhance: "声音美化",
 	export: "导出",
 	model: "下载模型",
+	pipeline: "一键成片",
 };
 
 function Toast({ task }: { task: TaskEvent }) {

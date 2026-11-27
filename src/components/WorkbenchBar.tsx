@@ -1,11 +1,13 @@
 /**
- * [INPUT]: 依赖 lib/format 的 clock；依赖 Icons 的返回、撤销、重做图标
+ * [INPUT]: 依赖 lib/format 的 clock；依赖 lib/pipeline 的 PipelineFacts；依赖 Icons 的返回、撤销、重做图标
  * [OUTPUT]: 导出 WorkbenchBar 标题栏组件、deriveBar 状态推导函数、Stage 与 PrimaryAction 类型
  * [POS]: 工作台外壳的标题栏（DESIGN.md §3.1）：左侧返回与节目名，正中三台切换，右侧一行状态文字加唯一主动作。
+ *        剪辑台上，一键成片流水线的进度（或停下的步骤）优先于其余阶段状态
  *        主题、设置、快捷键、检查器开关不在这里，它们在原生菜单里（lib/commands）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { clock } from "../lib/format";
+import type { PipelineFacts } from "../lib/pipeline";
 import { IconChevronLeft, IconRedo, IconUndo } from "./Icons";
 
 export type Stage = "record" | "edit" | "publish";
@@ -32,6 +34,8 @@ export interface BarFacts {
 	chars: number;
 	outputDuration: number;
 	onAudioItem: boolean;
+	/** 一键成片流水线正在跑或停在某一步；没有时为 null */
+	pipeline: PipelineFacts | null;
 }
 
 export interface BarActions {
@@ -41,6 +45,11 @@ export interface BarActions {
 	review: () => void;
 	publish: () => void;
 	exportAudio: () => void;
+	cancelPipeline: () => void;
+	/** 重跑失败的那一步 */
+	retryPipeline: () => void;
+	/** 从取消的那一步继续 */
+	resumePipeline: () => void;
 }
 
 /** 按节目所处阶段给出一行状态与唯一主动作（DESIGN.md §3.1 表） */
@@ -52,6 +61,13 @@ export function deriveBar(f: BarFacts, a: BarActions): { status: string; primary
 		return { status: `成片 ${clock(f.outputDuration)}`, primary };
 	}
 	if (f.voiceTracks === 0) return { status: "还没有人声轨", primary: { label: "导入音频", run: a.importVoice, tone: "secondary" } };
+	const p = f.pipeline;
+	if (p?.state === "running") {
+		const percent = p.progress === null ? "" : ` ${p.progress}%`;
+		return { status: `流水线 ${p.index}/${p.total} · ${p.label}${percent}`, primary: { label: "取消", run: a.cancelPipeline, tone: "secondary" } };
+	}
+	if (p?.state === "failed") return { status: `「${p.label}」没跑通`, primary: { label: "重试", run: a.retryPipeline, tone: "secondary" } };
+	if (p?.state === "cancelled") return { status: `已在「${p.label}」停下`, primary: { label: "继续", run: a.resumePipeline, tone: "secondary" } };
 	if (f.transcribing !== null) return { status: `转写 ${f.transcribing}%`, primary: { label: "取消", run: a.cancelTranscribe, tone: "secondary" } };
 	if (!f.transcribed) return { status: `${f.voiceTracks} 条人声轨`, primary: { label: "转写文稿", run: a.transcribe } };
 	if (f.pending > 0) return { status: `${f.pending} 条建议待审`, primary: { label: "开始审阅", run: a.review } };

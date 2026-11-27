@@ -2,8 +2,8 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
-src/main.rs: Tauri 应用入口与全量 IPC 命令注册表
-src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨控音、试音体检、自定义音效垫、海报 PNG 导出、倍速、多风格文案）
+src/main.rs: Tauri 应用入口与全量 IPC 命令注册表；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线
+src/commands.rs: 前端 IPC 命令实现（项目管理、崩溃恢复、单轨控音、试音体检、自定义音效垫、海报 PNG 导出、倍速、多风格文案）；转写路径以 pub(crate) 开放给流水线。已超 800 行，新功能不再往里加
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
 src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、定时头同步防丢档、macOS 防休眠、音效垫事件记录与 4 秒试音分析回放；写入线程按停止标志带超时退出，不依赖 cpal 释放音频流
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
@@ -11,10 +11,16 @@ src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
 src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
-src/settings.rs: 本地加密权限 settings.json 持久化
+src/settings.rs: 本地加密权限 settings.json 持久化；PipelinePolicy 存分级自动策略（较确定级是否自动、长静音阈值与保留时长）
 src/state.rs: 全局共享项目缓存、音频内存映射资产池与能量包络懒刷新协调器
 src/store.rs: 节目目录原子读写与列表摘要扫描；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
+src/pipeline/mod.rs: 一键成片流水线（PRODUCT.md §2.1、§2.2）的模块入口与六个 IPC 命令（status/start/resume/rerun/cancel/decide_likely）
+src/pipeline/plan.rs: 纯状态机与节目目录 pipeline.json 原子落盘：步骤顺序、开始/重跑/取消/失败/续跑规则；残留的「运行中」= 进程被杀，重开时回到待运行
+src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；对齐只核对，转写复用 commands 的三条转写路径，声音修复与包装是空步骤
+src/pipeline/edits.rs: 每处修改的形状（三级置信度、一句话理由、字词或区间落点）与非破坏执行/收回；字词落点核对原文，重新转写后不误删
+src/pipeline/trim.rs: 规则精简分级：独立「呃」「嗯」、≥2 秒静音、对上前缀的重录 = 确定；口吃与说一半重说 = 较确定；口头禅与 AI 标记 = 需判断。重跑先收回上次修改，用户恢复过的不再自动剪
+src/pipeline/retake.rs: 口误重录识别，前端 lib/retakes.ts 的 Rust 移植（两边算法必须一致）
 src/asr/mod.rs: ASR 引擎模块入口（align、doubao、qwen、whisper）
 src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器；Builder 负责把识别片段拆成可剪的词（两种本机引擎共用）
 src/asr/qwen.rs: 本机 Qwen3-ASR 转写：查找或安装 CrispASR 识别程序（复用 SubCast 等已装的），Qwen 出文字、最快的 Whisper 出逐字时间
