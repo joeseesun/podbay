@@ -10,6 +10,8 @@ crates/rnnoise/ - 嵌入式 RNNoise C/Rust 绑定，为人声降噪提供零外�
 </directory>
 
 <config>
+README.md - 开源项目主页（中英双语、功能矩阵、构建指南、协议谱系与向阳乔木名片）
+LICENSE - GNU AGPL-3.0 开源协议与第三方组件声明
 package.json - 前端依赖与 build/typecheck/test 脚本
 Cargo.toml - Rust Workspace 成员、发布优化配置与 Clippy 严格规则
 app-icon.png - 1024 图标母版，`bun tauri icon app-icon.png -o src-tauri/icons` 由它生成全部尺寸

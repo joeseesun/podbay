@@ -162,6 +162,8 @@ impl Default for PipelinePolicy {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub projects_dir: Option<String>,
+    /// 用户手动指定的 FFmpeg 路径；为空时按自动探测链（托管版 → SubCast → Homebrew → PATH）查找
+    pub ffmpeg_path: Option<String>,
     /// "local" 用本机模型；其他值是云端转写服务的 id（asr::cloud::SERVICES）
     pub asr_engine: String,
     pub whisper_model: Option<String>,
@@ -191,6 +193,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             projects_dir: None,
+            ffmpeg_path: None,
             asr_engine: "local".into(),
             whisper_model: None,
             language: "zh".into(),

@@ -1,81 +1,49 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,peaks,voiceprint}（含 Show / CoverStyle）与 Icons
- * [OUTPUT]: 导出 PosterStudio 播客封面与金句宣发海报工坊组件；导出 THEMES 主题表（节目设置页的封面风格复用它）
- * [POS]: 发布台（PublishStage）宽版心封面与金句海报工作区，自动带入当前播客（Show）的栏目名、主播与封面风格，支持声纹画底图与本地字体高清 PNG 导出
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons
+ * [OUTPUT]: 导出 PosterStudio 播客封面与社媒海报工作室组件、CoverDraft 类型；转出 THEMES 保持兼容
+ * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（12 套版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·声纹·本地图片底图与遮罩浓度 / 文案）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CoverStyle, type Project, type Timeline, type VoiceprintFeatures } from "../lib/api";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type CoverLayout, type CoverStyle, type Project, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
 import { clock } from "../lib/format";
-import { peaksFor } from "../lib/peaks";
-import { isVoice, placements } from "../lib/timeline";
-import { DEFAULT_VOICEPRINT_STYLE, drawOps, paintOps, VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
-import { IconDownload, IconFolder, IconImage } from "./Icons";
+import {
+	type BgMode,
+	COVER_LAYOUTS,
+	drawCoverPoster,
+	type FontId,
+	POSTER_FONTS,
+	POSTER_RATIOS,
+	type RatioId,
+	resolveTheme,
+	THEMES,
+} from "../lib/poster";
+import { VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
+import { IconDownload, IconFolder, IconImage, IconRefresh, IconUpload, IconX } from "./Icons";
 
-type RatioId = "3:4" | "1:1" | "16:9";
-type FontId = "wenkai" | "serif" | "sans";
-/** 海报主题即节目的封面风格（CoverStyle），节目设置页复用 THEMES 的名称与色值 */
-type ThemeId = CoverStyle;
+export { THEMES };
 
-const RATIOS: Record<RatioId, { label: string; w: number; h: number }> = {
-	"3:4": { label: "3:4 小红书", w: 1080, h: 1440 },
-	"1:1": { label: "1:1 播客封面", w: 1200, h: 1200 },
-	"16:9": { label: "16:9 视频封面", w: 1600, h: 900 },
-};
-
-const FONTS: Record<FontId, { label: string; family: string; weight: string }> = {
-	wenkai: { label: "霞鹜文楷", family: '"LXGW WenKai"', weight: "400" },
-	serif: { label: "思源宋体", family: '"Noto Serif SC"', weight: "600" },
-	sans: { label: "思源黑体", family: '"Noto Sans SC"', weight: "600" },
-};
-
-export const THEMES: Record<
-	ThemeId,
-	{ label: string; bg1: string; bg2: string; ink: string; muted: string; accent: string; line: string; card: string }
-> = {
-	paper: {
-		label: "温润宣纸",
-		bg1: "#f7f3ea",
-		bg2: "#ede5d6",
-		ink: "#1c1917",
-		muted: "#6b6257",
-		accent: "#b8432e",
-		line: "rgba(28, 25, 23, 0.14)",
-		card: "rgba(255, 255, 255, 0.55)",
-	},
-	obsidian: {
-		label: "暗夜播客",
-		bg1: "#0c111d",
-		bg2: "#162033",
-		ink: "#f8fafc",
-		muted: "#94a3b8",
-		accent: "#2dd4bf",
-		line: "rgba(248, 250, 252, 0.14)",
-		card: "rgba(255, 255, 255, 0.04)",
-	},
-	film: {
-		label: "焦糖胶片",
-		bg1: "#1f1712",
-		bg2: "#2e2017",
-		ink: "#f7ede2",
-		muted: "#c2ab96",
-		accent: "#e6a15c",
-		line: "rgba(247, 237, 226, 0.16)",
-		card: "rgba(255, 240, 224, 0.05)",
-	},
-	celadon: {
-		label: "青瓷留白",
-		bg1: "#eef4f0",
-		bg2: "#dce7e0",
-		ink: "#162b24",
-		muted: "#4f6b61",
-		accent: "#147a67",
-		line: "rgba(22, 43, 36, 0.14)",
-		card: "rgba(255, 255, 255, 0.62)",
-	},
-};
+export interface CoverDraft {
+	ratio: RatioId;
+	layout: CoverLayout;
+	themeId: CoverStyle;
+	fontId: FontId;
+	bgMode: BgMode;
+	scrimOpacity: number;
+	customBg: string | null;
+	customAccent: string | null;
+	customInk: string | null;
+	vpStyle: VoiceprintStyle;
+	episodeTag: string;
+	showName: string;
+	title: string;
+	subtitle: string;
+	speakers: string;
+	customImage: HTMLImageElement | null;
+	customImageName: string;
+}
 
 function extractQuotes(project: Project): string[] {
 	const quotes: string[] = [];
@@ -100,246 +68,216 @@ function extractQuotes(project: Project): string[] {
 	return [...new Set(quotes)].slice(0, 6);
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-	const lines: string[] = [];
-	for (const para of text.split("\n")) {
-		if (!para.trim()) {
-			lines.push("");
-			continue;
-		}
-		let line = "";
-		for (const ch of Array.from(para)) {
-			const next = line + ch;
-			if (line && ctx.measureText(next).width > maxWidth) {
-				lines.push(line);
-				line = ch;
-			} else {
-				line = next;
-			}
-		}
-		if (line) lines.push(line);
+/** 12 套版式的迷你结构线框，让用户一眼看懂排版结构 */
+function LayoutThumb({ id }: { id: CoverLayout }) {
+	switch (id) {
+		case "editorial":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="5" y="6" width="14" height="2.2" rx="1" opacity="0.4" />
+					<rect x="27" y="5.5" width="8" height="3.2" rx="1.5" opacity="0.85" />
+					<line x1="5" y1="11.5" x2="35" y2="11.5" stroke="currentColor" strokeWidth="0.8" opacity="0.24" />
+					<rect x="5" y="16" width="26" height="4" rx="1" />
+					<rect x="5" y="22.5" width="18" height="4" rx="1" />
+					<line x1="5" y1="31.5" x2="35" y2="31.5" stroke="currentColor" strokeWidth="0.8" opacity="0.24" />
+					<rect x="5" y="34" width="11" height="2" rx="1" opacity="0.4" />
+				</svg>
+			);
+		case "minimal":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="13" y="6.5" width="14" height="2" rx="1" opacity="0.4" />
+					<rect x="7" y="15.5" width="26" height="4" rx="1" />
+					<rect x="11" y="21.5" width="18" height="3.5" rx="1" />
+					<rect x="16.5" y="27.5" width="7" height="1.8" rx="0.9" opacity="0.8" />
+					<rect x="13" y="33.5" width="14" height="2" rx="1" opacity="0.35" />
+				</svg>
+			);
+		case "signal":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="3" y="3" width="3.5" height="34" rx="1" opacity="0.85" />
+					<rect x="10" y="7" width="9" height="2.4" rx="1" opacity="0.65" />
+					<rect x="10" y="22" width="24" height="4" rx="1" />
+					<rect x="10" y="28" width="16" height="3.5" rx="1" />
+					<rect x="10" y="34" width="11" height="1.8" rx="0.9" opacity="0.35" />
+				</svg>
+			);
+		case "swiss":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<line x1="5" y1="6" x2="35" y2="6" stroke="currentColor" strokeWidth="0.8" opacity="0.35" />
+					<line x1="5" y1="17" x2="35" y2="17" stroke="currentColor" strokeWidth="0.8" opacity="0.35" />
+					<line x1="18" y1="6" x2="18" y2="17" stroke="currentColor" strokeWidth="0.8" opacity="0.35" />
+					<rect x="7" y="9" width="8" height="5" rx="1" opacity="0.85" />
+					<rect x="21" y="9.5" width="11" height="2.4" rx="1" opacity="0.45" />
+					<rect x="6" y="21" width="27" height="4.2" rx="1" />
+					<rect x="6" y="27" width="19" height="4" rx="1" />
+				</svg>
+			);
+		case "bauhaus":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<path d="M21 15 A7 7 0 0 1 35 15 Z" opacity="0.85" />
+					<circle cx="30" cy="19" r="3.5" opacity="0.6" />
+					<rect x="5" y="7" width="10" height="2.5" rx="1" opacity="0.45" />
+					<rect x="5" y="24" width="25" height="4" rx="1" />
+					<rect x="5" y="30" width="17" height="3.5" rx="1" />
+				</svg>
+			);
+		case "magazine":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<line x1="5" y1="5" x2="35" y2="5" stroke="currentColor" strokeWidth="1" opacity="0.4" />
+					<rect x="11" y="8" width="18" height="2.6" rx="1" opacity="0.7" />
+					<rect x="8" y="17" width="24" height="4" rx="1" />
+					<rect x="12" y="23" width="16" height="3.5" rx="1" />
+					<line x1="5" y1="35" x2="35" y2="35" stroke="currentColor" strokeWidth="1" opacity="0.4" />
+				</svg>
+			);
+		case "vinyl":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<circle cx="20" cy="15" r="9.5" opacity="0.85" />
+					<circle cx="20" cy="15" r="3.2" fill="var(--bg)" />
+					<rect x="9" y="28" width="22" height="3.5" rx="1" />
+					<rect x="13" y="33.5" width="14" height="2" rx="1" opacity="0.4" />
+				</svg>
+			);
+		case "split":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="0" y="0" width="40" height="16" opacity="0.28" />
+					<rect x="5" y="9.5" width="11" height="4" rx="1" opacity="0.9" />
+					<rect x="5" y="21" width="26" height="4" rx="1" />
+					<rect x="5" y="27.5" width="18" height="3.8" rx="1" />
+				</svg>
+			);
+		case "polaroid":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="7" y="4" width="26" height="32" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.5" />
+					<rect x="10" y="7" width="20" height="17" rx="1" opacity="0.3" />
+					<rect x="10" y="27" width="15" height="2.8" rx="1" />
+					<rect x="10" y="31.5" width="10" height="1.8" rx="0.9" opacity="0.45" />
+				</svg>
+			);
+		case "boldtype":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<rect x="5" y="5" width="9" height="2" rx="1" opacity="0.85" />
+					<rect x="5" y="12" width="30" height="6.2" rx="1.2" opacity="0.9" />
+					<rect x="5" y="20.5" width="27" height="6.2" rx="1.2" />
+					<rect x="5" y="29" width="19" height="5.5" rx="1.2" />
+				</svg>
+			);
+		case "aurora":
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<circle cx="30" cy="10" r="9" opacity="0.22" />
+					<circle cx="11" cy="31" r="8" opacity="0.16" />
+					<rect x="5" y="6" width="12" height="3.2" rx="1.6" opacity="0.45" />
+					<rect x="5" y="21" width="26" height="4" rx="1" />
+					<rect x="5" y="27.5" width="18" height="3.8" rx="1" />
+				</svg>
+			);
+		default:
+			return (
+				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
+					<circle cx="15" cy="14" r="6" opacity="0.18" />
+					<circle cx="26" cy="16" r="8" opacity="0.14" />
+					<rect x="5" y="23.5" width="24" height="4" rx="1" />
+					<rect x="5" y="29.5" width="17" height="3" rx="1" opacity="0.7" />
+					<rect x="5" y="34.5" width="12" height="1.8" rx="0.9" opacity="0.4" />
+				</svg>
+			);
 	}
-	return lines;
 }
 
 interface Props {
 	project: Project;
 	timeline: Timeline;
+	show: Show | null;
+	vpFeatures: VoiceprintFeatures | null;
+	draft: CoverDraft;
+	onPatch: (patch: Partial<CoverDraft>, userEdited?: keyof CoverDraft) => void;
 	onInfo: (text: string) => void;
 	onError: (err: unknown) => void;
 }
 
-export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
+export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPatch, onInfo, onError }: Props) {
 	const quotes = useMemo(() => extractQuotes(project), [project]);
-	const speakers = useMemo(
-		() =>
-			project.tracks
-				.filter(isVoice)
-				.map((t) => t.name.trim())
-				.filter(Boolean)
-				.join(" × ") || "播客主理人",
-		[project.tracks],
-	);
-
-	const [ratio, setRatio] = useState<RatioId>("3:4");
-	const [themeId, setThemeId] = useState<ThemeId>("paper");
-	const [vpStyle, setVpStyle] = useState<"none" | VoiceprintStyle>(DEFAULT_VOICEPRINT_STYLE);
-	const [vpFeatures, setVpFeatures] = useState<VoiceprintFeatures | null>(null);
-	const [fontId, setFontId] = useState<FontId>("wenkai");
-	const [episodeTag, setEpisodeTag] = useState("EP.01");
-	const [title, setTitle] = useState(project.name);
-	const [quote, setQuote] = useState(
-		quotes[0] ?? "把真实的声音留下来，让每一次真诚对谈都值得被反复回听。",
-	);
-	const [showName, setShowName] = useState("我的播客");
-	const [showHosts, setShowHosts] = useState<string>("");
-	const editedShowNameRef = useRef(false);
-	const editedThemeRef = useRef(false);
 	const [exporting, setExporting] = useState(false);
 	const [lastPath, setLastPath] = useState<string | null>(null);
 	const canvasRef = useRef<HTMLCanvasElement>(null);
+	const miniCanvasRef = useRef<HTMLCanvasElement>(null);
+	const fileInputRef = useRef<HTMLInputElement>(null);
 
-	useEffect(() => {
-		let cancelled = false;
-		api
-			.listShows()
-			.then((lib) => {
-				if (cancelled) return;
-				const show = lib.shows.find((s) => s.id === project.showId) ?? lib.shows.find((s) => s.id === lib.currentId) ?? lib.shows[0];
-				if (!show) return;
-				if (!editedShowNameRef.current && show.name.trim()) setShowName(show.name);
-				if (!editedThemeRef.current && show.coverStyle && show.coverStyle in THEMES) setThemeId(show.coverStyle as ThemeId);
-				if (show.hosts.length > 0) setShowHosts(show.hosts.join(" × "));
-			})
-			.catch(() => undefined);
-		return () => {
-			cancelled = true;
-		};
-	}, [project.showId]);
-
-	useEffect(() => {
-		let cancelled = false;
-		api
-			.voiceprint(project.id)
-			.then((features) => {
-				if (!cancelled) setVpFeatures(features);
-			})
-			.catch(() => {
-				if (!cancelled) setVpFeatures(null);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [project.id, project.updatedAt]);
-
-	const resolvedSpeakers = speakers !== "播客主理人" ? speakers : showHosts || "播客主理人";
+	const activeTheme = useMemo(
+		() => resolveTheme(draft.themeId, draft.customBg, draft.customAccent, draft.customInk),
+		[draft.themeId, draft.customBg, draft.customAccent, draft.customInk],
+	);
+	const hasCustomColors = Boolean(draft.customBg || draft.customAccent || draft.customInk);
 
 	const renderPoster = useCallback(async () => {
 		const canvas = canvasRef.current;
 		if (!canvas) return;
-		const { w, h } = RATIOS[ratio];
-		const theme = THEMES[themeId];
-		const font = FONTS[fontId];
-		const metaLine = `${showName} · ${resolvedSpeakers} · ${clock(timeline.outputDuration)}`;
-		const fullText = `${episodeTag}${title}${quote}${metaLine}`;
-
-		// Load exact CJK glyph shards for the active WebFont before painting Canvas.
-		if (document.fonts?.load) {
-			await Promise.all([
-				document.fonts.load(`${font.weight} 64px ${font.family}`, fullText).catch(() => undefined),
-				document.fonts.load(`400 42px ${font.family}`, fullText).catch(() => undefined),
-			]);
-		}
-
-		canvas.width = w;
-		canvas.height = h;
-		const ctx = canvas.getContext("2d");
-		if (!ctx) return;
-
-		// Background: deterministic voiceprint artwork when available & selected, else theme gradient
-		const useVp = vpStyle !== "none" && vpFeatures !== null;
-		if (useVp && vpFeatures) {
-			drawOps(ctx, paintOps(vpFeatures, vpStyle, w, h), w, h);
-			ctx.fillStyle = themeId === "obsidian" || themeId === "film" ? "rgba(12, 17, 29, 0.56)" : "rgba(247, 243, 234, 0.52)";
-			ctx.fillRect(0, 0, w, h);
-		} else {
-			const bg = ctx.createLinearGradient(0, 0, w * 0.4, h);
-			bg.addColorStop(0, theme.bg1);
-			bg.addColorStop(1, theme.bg2);
-			ctx.fillStyle = bg;
-			ctx.fillRect(0, 0, w, h);
-
-			// Subtle editorial radial accent glow
-			const glow = ctx.createRadialGradient(w * 0.85, h * 0.12, 10, w * 0.85, h * 0.12, w * 0.55);
-			glow.addColorStop(0, `${theme.accent}22`);
-			glow.addColorStop(1, "transparent");
-			ctx.fillStyle = glow;
-			ctx.fillRect(0, 0, w, h);
-		}
-
-		// Outer refined editorial frame
-		const pad = Math.round(Math.min(w, h) * 0.068);
-		ctx.strokeStyle = theme.line;
-		ctx.lineWidth = 2;
-		ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
-
-		// Inner content box
-		const innerX = pad + Math.round(pad * 0.85);
-		const innerW = w - innerX * 2;
-
-		// Top header strip: Episode Tag + Brand
-		let cursorY = pad + Math.round(pad * 0.95);
-		ctx.fillStyle = theme.accent;
-		ctx.font = `600 ${Math.round(w * 0.024)}px "JetBrains Mono", monospace`;
-		ctx.textBaseline = "top";
-		ctx.fillText(episodeTag.toUpperCase(), innerX, cursorY);
-
-		ctx.fillStyle = theme.muted;
-		ctx.textAlign = "right";
-		ctx.font = `500 ${Math.round(w * 0.022)}px ${font.family}, "Noto Sans SC", sans-serif`;
-		ctx.fillText(showName, w - innerX, cursorY);
-		ctx.textAlign = "left";
-
-		cursorY += Math.round(w * 0.052);
-		ctx.fillStyle = theme.line;
-		ctx.fillRect(innerX, cursorY, innerW, 1.5);
-		cursorY += Math.round(h * 0.042);
-
-		// Episode Title
-		const titleSize = Math.round(ratio === "16:9" ? w * 0.036 : w * 0.048);
-		ctx.fillStyle = theme.ink;
-		ctx.font = `${font.weight} ${titleSize}px ${font.family}, "Noto Sans SC", sans-serif`;
-		const titleLines = wrapText(ctx, title || project.name, innerW).slice(0, 3);
-		for (const line of titleLines) {
-			ctx.fillText(line, innerX, cursorY);
-			cursorY += Math.round(titleSize * 1.38);
-		}
-
-		// Decorative quote mark & quote card
-		cursorY += Math.round(h * 0.028);
-		const quoteSize = Math.round(ratio === "16:9" ? w * 0.025 : w * 0.034);
-		ctx.font = `400 ${quoteSize}px ${font.family}, "Noto Sans SC", sans-serif`;
-		const quoteLines = wrapText(ctx, quote, innerW - 72).slice(0, ratio === "16:9" ? 4 : 7);
-		const quoteBoxH = Math.max(140, quoteLines.length * Math.round(quoteSize * 1.62) + 84);
-
-		ctx.fillStyle = theme.card;
-		ctx.fillRect(innerX, cursorY, innerW, quoteBoxH);
-		ctx.fillStyle = theme.accent;
-		ctx.fillRect(innerX, cursorY, 6, quoteBoxH);
-
-		ctx.fillStyle = theme.accent;
-		ctx.font = `700 ${Math.round(quoteSize * 1.6)}px Georgia, serif`;
-		ctx.fillText("“", innerX + 28, cursorY + 14);
-
-		ctx.fillStyle = theme.ink;
-		ctx.font = `400 ${quoteSize}px ${font.family}, "Noto Sans SC", sans-serif`;
-		let qY = cursorY + 46;
-		for (const line of quoteLines) {
-			ctx.fillText(line, innerX + 42, qY);
-			qY += Math.round(quoteSize * 1.62);
-		}
-
-		// Acoustic waveform ribbon near footer (real peaks if available, else graceful signature wave)
-		const waveY = h - pad - Math.round(h * 0.145);
-		const waveH = Math.round(h * 0.068);
-		const bars = 68;
-		const barGap = innerW / bars;
-		const first = placements(project)[0];
-		const asset = first ? (first.track.useEnhanced && first.take.enhancedAsset ? first.take.enhancedAsset : first.take.asset) : null;
-		const peaks = asset ? peaksFor(project.id, asset) : undefined;
-
-		ctx.fillStyle = theme.accent;
-		for (let i = 0; i < bars; i++) {
-			let amp = 0.25 + 0.55 * Math.abs(Math.sin(i * 0.27) * Math.cos(i * 0.13 + 0.8));
-			if (peaks && peaks.length > 4) {
-				const idx = Math.floor((i / bars) * (peaks.length / 2)) * 2;
-				const hi = Math.abs(peaks[idx + 1] ?? 0) / 127;
-				const lo = Math.abs(peaks[idx] ?? 0) / 127;
-				amp = Math.max(0.14, Math.min(1, Math.pow(Math.max(hi, lo), 0.65)));
+		await drawCoverPoster(canvas, {
+			ratio: draft.ratio,
+			layout: draft.layout,
+			themeId: draft.themeId,
+			fontId: draft.fontId,
+			bgMode: draft.bgMode,
+			scrimOpacity: draft.scrimOpacity,
+			customBg: draft.customBg,
+			customAccent: draft.customAccent,
+			customInk: draft.customInk,
+			episodeTag: draft.episodeTag,
+			showName: draft.showName,
+			title: draft.title || project.name,
+			subtitle: draft.subtitle,
+			speakers: draft.speakers,
+			durationSeconds: timeline.outputDuration,
+			vpStyle: draft.vpStyle,
+			vpFeatures,
+			customImage: draft.customImage,
+		});
+		const mini = miniCanvasRef.current;
+		if (mini) {
+			const size = 112;
+			mini.width = size;
+			mini.height = size;
+			const mctx = mini.getContext("2d");
+			if (mctx) {
+				const sw = canvas.width;
+				const sh = canvas.height;
+				const side = Math.min(sw, sh);
+				mctx.clearRect(0, 0, size, size);
+				mctx.drawImage(canvas, (sw - side) / 2, (sh - side) / 2, side, side, 0, 0, size, size);
 			}
-			const bh = Math.max(6, amp * waveH);
-			const bx = innerX + i * barGap;
-			ctx.globalAlpha = 0.35 + amp * 0.65;
-			ctx.fillRect(bx, waveY + (waveH - bh) / 2, Math.max(3, barGap * 0.52), bh);
 		}
-		ctx.globalAlpha = 1;
-
-		// Footer metadata
-		const footY = h - pad - Math.round(pad * 0.72);
-		ctx.fillStyle = theme.muted;
-		ctx.font = `500 ${Math.round(w * 0.02)}px ${font.family}, "Noto Sans SC", sans-serif`;
-		ctx.fillText(speakers, innerX, footY);
-
-		ctx.textAlign = "right";
-		ctx.font = `500 ${Math.round(w * 0.02)}px "JetBrains Mono", monospace`;
-		const durText = timeline.outputDuration > 0 ? `DURATION ${clock(timeline.outputDuration)}` : "PODCAST STUDIO";
-		ctx.fillText(durText, w - innerX, footY);
-		ctx.textAlign = "left";
-	}, [episodeTag, fontId, project, quote, ratio, resolvedSpeakers, showName, themeId, timeline.outputDuration, title, vpFeatures, vpStyle]);
+	}, [draft, project.name, timeline.outputDuration, vpFeatures]);
 
 	useEffect(() => {
 		void renderPoster();
 	}, [renderPoster]);
+
+	const handleUploadImage = (event: ChangeEvent<HTMLInputElement>) => {
+		const file = event.target.files?.[0];
+		event.target.value = "";
+		if (!file) return;
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.onload = () => {
+			onPatch({ customImage: img, customImageName: file.name, bgMode: "photo" });
+			URL.revokeObjectURL(url);
+		};
+		img.onerror = () => {
+			URL.revokeObjectURL(url);
+			onError("无法读取这张图片，请换一张 PNG 或 JPG。");
+		};
+		img.src = url;
+	};
 
 	const exportPng = async () => {
 		const canvas = canvasRef.current;
@@ -347,16 +285,25 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		setExporting(true);
 		try {
 			await renderPoster();
-			const safe = (title || project.name || "podcast").replace(/[\\/:*?"<>|]/g, "_");
+			const safe = (draft.title || project.name || "podcast").replace(/[\\/:*?"<>|]/g, "_");
+			const filename = `${safe}-${draft.ratio.replace(":", "x")}.png`;
+			const dataUrl = canvas.toDataURL("image/png");
+			if ((window as { __DEV_MOCK__?: boolean }).__DEV_MOCK__) {
+				const link = document.createElement("a");
+				link.href = dataUrl;
+				link.download = filename;
+				link.click();
+				onInfo(`已导出高清 PNG（${filename}）`);
+				return;
+			}
 			const path = await save({
-				defaultPath: `${safe}-${ratio.replace(":", "x")}.png`,
+				defaultPath: filename,
 				filters: [{ name: "PNG 海报", extensions: ["png"] }],
 			});
 			if (!path) return;
-			const dataUrl = canvas.toDataURL("image/png");
 			await api.savePosterPng(path, dataUrl);
 			setLastPath(path);
-			onInfo(`高清海报已导出到 ${path}`);
+			onInfo(`高清封面已导出到 ${path}`);
 		} catch (failure) {
 			onError(failure);
 		} finally {
@@ -364,107 +311,307 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		}
 	};
 
+	const ratioSpec = POSTER_RATIOS[draft.ratio];
+	const showScrimSlider = (draft.bgMode === "photo" && Boolean(draft.customImage)) || (draft.bgMode === "voiceprint" && Boolean(vpFeatures));
+
 	return (
-		<div className="panel poster-panel">
-			<div className="poster-preview-wrap">
-				<canvas ref={canvasRef} className="poster-canvas" />
-			</div>
-
-			<div className="preset-row">
-				{(Object.keys(RATIOS) as RatioId[]).map((id) => (
-					<button key={id} type="button" className={`chip ${ratio === id ? "active" : ""}`} onClick={() => setRatio(id)}>
-						{RATIOS[id].label}
-					</button>
-				))}
-			</div>
-
-			<div className="preset-row">
-				{(Object.keys(THEMES) as ThemeId[]).map((id) => (
-					<button
-						key={id}
-						type="button"
-						className={`chip ${themeId === id ? "active" : ""}`}
-						onClick={() => {
-							editedThemeRef.current = true;
-							setThemeId(id);
-						}}
-					>
-						{THEMES[id].label}
-					</button>
-				))}
-			</div>
-
-			{vpFeatures && (
-				<div className="preset-row">
-					<button type="button" className={`chip ${vpStyle === "none" ? "active" : ""}`} onClick={() => setVpStyle("none")}>
-						纯色底图
-					</button>
-					{VOICEPRINT_STYLES.map((item) => (
-						<button key={item.id} type="button" className={`chip ${vpStyle === item.id ? "active" : ""}`} onClick={() => setVpStyle(item.id)}>
-							声纹 · {item.label}
-						</button>
-					))}
+		<div className="poster-studio">
+			<div className="poster-stage-col">
+				<div className="poster-stage-top">
+					<div className="segmented">
+						{(Object.keys(POSTER_RATIOS) as RatioId[]).map((id) => (
+							<button key={id} type="button" className={draft.ratio === id ? "active" : ""} onClick={() => onPatch({ ratio: id })}>
+								{POSTER_RATIOS[id].label}
+							</button>
+						))}
+					</div>
+					<span className="muted small-text mono">
+						{ratioSpec.w} × {ratioSpec.h} · {ratioSpec.hint}
+					</span>
 				</div>
-			)}
 
-			<div className="preset-row">
-				{(Object.keys(FONTS) as FontId[]).map((id) => (
-					<button key={id} type="button" className={`chip ${fontId === id ? "active" : ""}`} onClick={() => setFontId(id)}>
-						{FONTS[id].label}
-					</button>
-				))}
+				<div className="poster-stage">
+					<canvas ref={canvasRef} className={`poster-canvas ratio-${draft.ratio.replace(":", "-")}`} />
+				</div>
+
+				<div className="poster-stage-foot">
+					<div className="poster-thumb-test" title="模拟小宇宙 / Apple Podcasts 手机列表 56px 缩略图，检验标题是否一眼可读">
+						<canvas ref={miniCanvasRef} className="poster-mini-canvas" />
+						<div className="poster-mini-copy">
+							<span className="poster-mini-kicker">小图清晰度实测</span>
+							<strong>{draft.title || project.name}</strong>
+							<span>
+								{draft.showName}
+								{timeline.outputDuration > 0 ? ` · ${clock(timeline.outputDuration)}` : ""}
+							</span>
+						</div>
+					</div>
+					<div className="poster-export-actions">
+						{lastPath && (
+							<button type="button" className="secondary icon-btn" onClick={() => void revealItemInDir(lastPath)}>
+								<IconFolder size={13} /> 在访达中显示
+							</button>
+						)}
+						<button type="button" className="primary icon-btn" disabled={exporting} onClick={() => void exportPng()}>
+							{exporting ? <IconImage size={14} /> : <IconDownload size={14} />}
+							{exporting ? "渲染中…" : "导出高清 PNG"}
+						</button>
+					</div>
+				</div>
 			</div>
 
-			<div className="row">
-				<label className="field" style={{ width: 88 }}>
-					<span>期号</span>
-					<input value={episodeTag} onChange={(e) => setEpisodeTag(e.target.value)} />
-				</label>
-				<label className="field grow">
-					<span>播客栏目名</span>
-					<input
-						value={showName}
-						onChange={(e) => {
-							editedShowNameRef.current = true;
-							setShowName(e.target.value);
-						}}
-					/>
-				</label>
-			</div>
-
-			<label className="field">
-				<span>单集标题</span>
-				<input value={title} onChange={(e) => setTitle(e.target.value)} />
-			</label>
-
-			<label className="field">
-				<span>海报金句 / 导语</span>
-				<textarea rows={3} value={quote} onChange={(e) => setQuote(e.target.value)} />
-			</label>
-
-			{quotes.length > 0 && (
-				<div className="field">
-					<span>一键选用本集金句 / 高光标记</span>
-					<div className="preset-row">
-						{quotes.map((q, idx) => (
-							<button key={idx} type="button" className="chip" onClick={() => setQuote(q)}>
-								{q.length > 16 ? `${q.slice(0, 16)}…` : q}
+			<aside className="poster-inspector" aria-label="封面参数">
+				{/* 12 种版式 */}
+				<div className="poster-sec">
+					<div className="poster-sec-head">
+						<span className="poster-sec-label">封面风格（12 种）</span>
+						<span className="muted small-text">{COVER_LAYOUTS.find((l) => l.id === draft.layout)?.label}</span>
+					</div>
+					<div className="poster-layout-grid">
+						{COVER_LAYOUTS.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								className={`poster-layout-btn ${draft.layout === item.id ? "active" : ""}`}
+								onClick={() => onPatch({ layout: item.id }, "layout")}
+							>
+								<LayoutThumb id={item.id} />
+								<span className="poster-layout-copy">
+									<strong>{item.label}</strong>
+									<span>{item.desc}</span>
+								</span>
 							</button>
 						))}
 					</div>
 				</div>
-			)}
 
-			<button type="button" className="primary icon-btn" disabled={exporting} onClick={() => void exportPng()}>
-				{exporting ? <IconImage size={14} /> : <IconDownload size={14} />}
-				{exporting ? "渲染导出中…" : `导出高清 PNG（${RATIOS[ratio].w}×${RATIOS[ratio].h}）`}
-			</button>
+				{/* 预设色板 + 自定义配色 */}
+				<div className="poster-sec">
+					<div className="poster-sec-head">
+						<span className="poster-sec-label">配色</span>
+						{hasCustomColors ? (
+							<button
+								type="button"
+								className="ghost small icon-btn"
+								onClick={() => onPatch({ customBg: null, customAccent: null, customInk: null })}
+							>
+								<IconRefresh size={11} /> 恢复预设
+							</button>
+						) : (
+							<span className="muted small-text">{THEMES[draft.themeId].label}</span>
+						)}
+					</div>
+					<div className="poster-swatches">
+						{(Object.keys(THEMES) as CoverStyle[]).map((id) => {
+							const t = THEMES[id];
+							const isSelected = !hasCustomColors && draft.themeId === id;
+							return (
+								<button
+									key={id}
+									type="button"
+									className={`poster-swatch ${isSelected ? "active" : ""}`}
+									title={t.label}
+									aria-label={t.label}
+									onClick={() => onPatch({ themeId: id, customBg: null, customAccent: null, customInk: null }, "themeId")}
+								>
+									<span className="poster-swatch-bg" style={{ background: t.bg }}>
+										<span className="poster-swatch-dot" style={{ background: t.accent }} />
+									</span>
+								</button>
+							);
+						})}
+					</div>
 
-			{lastPath && (
-				<button type="button" className="link icon-btn" onClick={() => void revealItemInDir(lastPath)}>
-					<IconFolder size={13} /> 在访达中显示海报
-				</button>
-			)}
+					<div className="poster-custom-colors">
+						<label className="poster-color-pick">
+							<span>背景色</span>
+							<span className="poster-color-well">
+								<input
+									type="color"
+									value={activeTheme.bg}
+									aria-label="自定义背景色"
+									onChange={(e) => onPatch({ customBg: e.target.value })}
+								/>
+								<span className="mono">{activeTheme.bg.toUpperCase()}</span>
+							</span>
+						</label>
+						<label className="poster-color-pick">
+							<span>强调色</span>
+							<span className="poster-color-well">
+								<input
+									type="color"
+									value={activeTheme.accent}
+									aria-label="自定义强调色"
+									onChange={(e) => onPatch({ customAccent: e.target.value })}
+								/>
+								<span className="mono">{activeTheme.accent.toUpperCase()}</span>
+							</span>
+						</label>
+						<label className="poster-color-pick">
+							<span>文字色</span>
+							<span className="poster-color-well">
+								<input
+									type="color"
+									value={activeTheme.ink.startsWith("#") ? activeTheme.ink : "#181613"}
+									aria-label="自定义文字色"
+									onChange={(e) => onPatch({ customInk: e.target.value })}
+								/>
+								<span className="mono">{activeTheme.ink.startsWith("#") ? activeTheme.ink.toUpperCase() : "AUTO"}</span>
+							</span>
+						</label>
+					</div>
+				</div>
+
+				{/* 底图：纯色 / 声纹画 / 本地图片（任意版式通用） */}
+				<div className="poster-sec">
+					<span className="poster-sec-label">背景底图</span>
+					<div className="segmented poster-font-seg">
+						<button type="button" className={draft.bgMode === "solid" ? "active" : ""} onClick={() => onPatch({ bgMode: "solid" })}>
+							纯色
+						</button>
+						<button
+							type="button"
+							className={draft.bgMode === "voiceprint" ? "active" : ""}
+							disabled={!vpFeatures}
+							title={vpFeatures ? "使用本期声音生成的声纹画" : "录完或导入音频后可用"}
+							onClick={() => onPatch({ bgMode: "voiceprint" })}
+						>
+							声纹画
+						</button>
+						<button
+							type="button"
+							className={draft.bgMode === "photo" ? "active" : ""}
+							onClick={() => {
+								if (draft.customImage) onPatch({ bgMode: "photo" });
+								else fileInputRef.current?.click();
+							}}
+						>
+							上传图片
+						</button>
+					</div>
+
+					<input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleUploadImage} />
+
+					{draft.bgMode === "voiceprint" && vpFeatures && (
+						<div className="preset-row">
+							{VOICEPRINT_STYLES.map((item) => (
+								<button
+									key={item.id}
+									type="button"
+									className={`chip ${draft.vpStyle === item.id ? "active" : ""}`}
+									onClick={() => onPatch({ vpStyle: item.id })}
+								>
+									{item.label}
+								</button>
+							))}
+						</div>
+					)}
+
+					{draft.bgMode === "photo" && (
+						<div className="row">
+							<button type="button" className="secondary small icon-btn" onClick={() => fileInputRef.current?.click()}>
+								<IconUpload size={12} /> {draft.customImage ? "更换图片" : "选择本地图片"}
+							</button>
+							{draft.customImage && (
+								<button
+									type="button"
+									className="ghost small icon-btn"
+									onClick={() => onPatch({ customImage: null, customImageName: "", bgMode: "solid" })}
+								>
+									<IconX size={12} /> 移除{draft.customImageName ? `（${draft.customImageName.slice(0, 10)}）` : ""}
+								</button>
+							)}
+						</div>
+					)}
+
+					{showScrimSlider && draft.layout !== "polaroid" && (
+						<label className="poster-scrim-row">
+							<span>护字遮罩</span>
+							<input
+								type="range"
+								min={0}
+								max={0.85}
+								step={0.05}
+								value={draft.scrimOpacity}
+								onChange={(e) => onPatch({ scrimOpacity: Number(e.target.value) })}
+							/>
+							<span className="mono">{Math.round(draft.scrimOpacity * 100)}%</span>
+						</label>
+					)}
+				</div>
+
+				{/* 字体 */}
+				<div className="poster-sec">
+					<span className="poster-sec-label">字体</span>
+					<div className="segmented poster-font-seg">
+						{(Object.keys(POSTER_FONTS) as FontId[]).map((id) => (
+							<button key={id} type="button" className={draft.fontId === id ? "active" : ""} onClick={() => onPatch({ fontId: id })}>
+								{POSTER_FONTS[id].label}
+							</button>
+						))}
+					</div>
+				</div>
+
+				{/* 文案 */}
+				<div className="poster-sec poster-copy-fields">
+					<span className="poster-sec-label">文案</span>
+					<div className="poster-row-2">
+						<label className="field">
+							<span>期号</span>
+							<input
+								className="mono"
+								value={draft.episodeTag}
+								onChange={(event) => onPatch({ episodeTag: event.target.value }, "episodeTag")}
+								placeholder="EP.01"
+							/>
+						</label>
+						<label className="field">
+							<span>播客名</span>
+							<input value={draft.showName} onChange={(event) => onPatch({ showName: event.target.value }, "showName")} />
+						</label>
+					</div>
+
+					<label className="field">
+						<span>单集标题</span>
+						<textarea rows={2} value={draft.title} onChange={(event) => onPatch({ title: event.target.value }, "title")} placeholder="简短有力，小图也能一眼看清" />
+					</label>
+
+					<label className="field">
+						<span>副标 / 金句（可选，留空最干净）</span>
+						<textarea
+							rows={2}
+							value={draft.subtitle}
+							onChange={(event) => onPatch({ subtitle: event.target.value })}
+							placeholder="单集封面建议留空；3:4 社媒海报可填一句金句"
+						/>
+					</label>
+
+					{(quotes.length > 0 || show?.description?.trim()) && (
+						<div className="poster-quick-quotes">
+							{draft.subtitle && (
+								<button type="button" className="chip" onClick={() => onPatch({ subtitle: "" })}>
+									清空副标
+								</button>
+							)}
+							{show?.description?.trim() && (
+								<button type="button" className="chip" onClick={() => onPatch({ subtitle: show.description ?? "" })}>
+									填入播客简介
+								</button>
+							)}
+							{quotes.map((q, idx) => (
+								<button key={idx} type="button" className="chip" onClick={() => onPatch({ subtitle: q })}>
+									“{q.length > 12 ? `${q.slice(0, 12)}…` : q}”
+								</button>
+							))}
+						</div>
+					)}
+
+					<label className="field">
+						<span>主播 / 嘉宾</span>
+						<input value={draft.speakers} onChange={(event) => onPatch({ speakers: event.target.value }, "speakers")} placeholder="留空则不显示" />
+					</label>
+				</div>
+			</aside>
 		</div>
 	);
 }

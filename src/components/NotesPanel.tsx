@@ -1,15 +1,15 @@
 /**
  * [INPUT]: 依赖 lib/{api,chapters,timeline,useProject} 与 Icons
- * [OUTPUT]: 导出 NotesPanel（多风格 Show Notes 生成、编辑、一键同步 AI 章节到节目与可点击时间戳预览）
+ * [OUTPUT]: 导出 NotesPanel（多风格 Show Notes 生成、编辑、一键附带播客固定尾注、一键同步 AI 章节与可点击时间戳预览）
  * [POS]: 发布台「Show Notes」项的工作区，由 Panels.tsx 转出；AI 生成的时间轴可一键写回 project.markers 供大纲与导出共享
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type ReactNode, useMemo, useState } from "react";
-import { api, type Marker, type Project, type ShowNotesStyle, type Timeline } from "../lib/api";
+import { api, type Marker, type Project, type Show, type ShowNotesStyle, type Timeline } from "../lib/api";
 import { extractChaptersFromNotes } from "../lib/chapters";
 import { outputToSession } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconBookmark, IconCheck, IconCopy, IconSparkles } from "./Icons";
+import { IconBookmark, IconCheck, IconCopy, IconPlus, IconSparkles } from "./Icons";
 
 const NOTES_STYLES: Array<{ id: ShowNotesStyle; label: string }> = [
 	{ id: "xiaoyuzhou", label: "小宇宙标准" },
@@ -50,6 +50,7 @@ function renderWithTimestamps(text: string, onSeek: (seconds: number) => void): 
 export function NotesPanel({
 	project,
 	timeline,
+	show,
 	commit,
 	onSeek,
 	onInfo,
@@ -58,6 +59,7 @@ export function NotesPanel({
 }: {
 	project: Project;
 	timeline: Timeline;
+	show?: Show | null;
 	commit: ProjectHandle["commit"];
 	onSeek: (output: number) => void;
 	onInfo: (text: string) => void;
@@ -70,6 +72,8 @@ export function NotesPanel({
 	const transcribed = project.takes.some((take) => take.words.length > 0);
 	const content = project.showNotes ?? "";
 	const extractedChapters = useMemo(() => extractChaptersFromNotes(content), [content]);
+	const footerCta = show?.footerCta?.trim() ?? "";
+	const hasFooterCta = Boolean(footerCta) && content.includes(footerCta);
 
 	const syncChapters = () => {
 		if (extractedChapters.length === 0) return;
@@ -84,30 +88,32 @@ export function NotesPanel({
 		onInfo(`已同步 ${nextChapters.length} 个章节到节目大纲与导出时间轴（可 ⌘Z 撤销）`);
 	};
 
+	const appendFooterCta = () => {
+		if (!footerCta || hasFooterCta) return;
+		const next = content.trim() ? `${content.trimEnd()}\n\n---\n${footerCta}` : footerCta;
+		commit({ ...project, showNotes: next });
+		onInfo("已将播客固定尾注附在文案末尾");
+	};
+
 	return (
-		<div className="panel notes">
-			<p className="muted small-text">基于剪辑后逐字稿与章节标记生成 Show Notes；预览模式下点击时间戳可直接跳转核对音频。</p>
-			<div className="preset-row">
-				{NOTES_STYLES.map((item) => (
-					<button
-						key={item.id}
-						type="button"
-						className={`chip ${style === item.id ? "active" : ""}`}
-						onClick={() => setStyle(item.id)}
-					>
-						{item.label}
-					</button>
-				))}
-			</div>
-			<div className="row">
+		<div className="notes-workspace">
+			<div className="notes-bar">
+				<div className="segmented">
+					{NOTES_STYLES.map((item) => (
+						<button key={item.id} type="button" className={style === item.id ? "active" : ""} onClick={() => setStyle(item.id)}>
+							{item.label}
+						</button>
+					))}
+				</div>
+				<div className="spacer" />
 				<button
 					type="button"
-					className="primary grow icon-btn"
+					className="primary icon-btn"
 					disabled={busy || !transcribed}
 					onClick={() => api.aiShowNotes(project.id, style).catch(onError)}
 				>
 					<IconSparkles size={13} />
-					{busy ? "生成中…" : content ? "重新生成文案" : "生成节目文案"}
+					{busy ? "生成中…" : content ? "重新生成" : "生成文案"}
 				</button>
 				<button
 					type="button"
@@ -123,7 +129,8 @@ export function NotesPanel({
 					{copied ? "已复制" : "复制"}
 				</button>
 			</div>
-			<div className="row">
+
+			<div className="notes-subbar">
 				<div className="segmented small">
 					<button type="button" className={viewMode === "preview" ? "active" : ""} onClick={() => setViewMode("preview")}>
 						时间戳预览
@@ -132,6 +139,12 @@ export function NotesPanel({
 						Markdown 编辑
 					</button>
 				</div>
+				<div className="spacer" />
+				{footerCta && !hasFooterCta && (
+					<button type="button" className="ghost small icon-btn" onClick={appendFooterCta} title="把播客设置里的固定尾注附到文末">
+						<IconPlus size={12} /> 附带播客尾注
+					</button>
+				)}
 				{extractedChapters.length > 0 && (
 					<button
 						type="button"
@@ -140,15 +153,17 @@ export function NotesPanel({
 						title="从上方文本提取带时间戳的行，写入节目章节与时间线"
 					>
 						<IconBookmark size={12} />
-						同步为节目章节（{extractedChapters.length} 条）
+						同步 {extractedChapters.length} 个章节
 					</button>
 				)}
 			</div>
+
 			{viewMode === "preview" && content.trim() ? (
 				<div className="notes-preview">
 					{content.split("\n").map((line, index) => {
 						const trimmed = line.trim();
-						if (!trimmed) return <div key={index} style={{ height: 4 }} />;
+						if (!trimmed) return <div key={index} className="notes-gap" />;
+						if (trimmed === "---") return <hr key={index} className="notes-hr" />;
 						if (trimmed.startsWith("## ")) return <h2 key={index}>{trimmed.slice(3)}</h2>;
 						if (trimmed.startsWith("### ")) return <h3 key={index}>{trimmed.slice(4)}</h3>;
 						return <p key={index}>{renderWithTimestamps(trimmed, onSeek)}</p>;
@@ -158,7 +173,7 @@ export function NotesPanel({
 				<textarea
 					className="notes-text"
 					value={content}
-					placeholder={transcribed ? "点击上方按钮一键生成，或直接在这里撰写节目文案。" : "先转写人声，再生成 Show Notes。"}
+					placeholder={transcribed ? "点击右上角「生成文案」一键撰写，或直接在这里编辑 Show Notes。" : "先在剪辑台转写人声，再生成 Show Notes。"}
 					aria-label="节目文案"
 					onChange={(event) => commit({ ...project, showNotes: event.target.value }, { coalesce: "notes" })}
 				/>

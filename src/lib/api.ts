@@ -162,7 +162,22 @@ export interface ProjectSummary {
 /* ---------- 节目（Show）：一档节目，下有多期 Project。字段与 src-tauri/src/show.rs 一一对应 ---------- */
 
 /** 封面风格与发布台海报工坊的主题 id 一致 */
-export type CoverStyle = "paper" | "obsidian" | "film" | "celadon";
+export type CoverStyle = "paper" | "obsidian" | "celadon" | "film" | "vermilion" | "cobalt" | "slate" | "forest";
+
+/** 封面版式：12 套主流播客视觉风格 */
+export type CoverLayout =
+	| "editorial"
+	| "minimal"
+	| "signal"
+	| "swiss"
+	| "bauhaus"
+	| "magazine"
+	| "vinyl"
+	| "split"
+	| "polaroid"
+	| "boldtype"
+	| "aurora"
+	| "voiceprint";
 
 export interface SoundIdentity {
 	source: "library" | "generated" | null;
@@ -187,8 +202,12 @@ export interface GlossaryTerm {
 export interface Show {
 	id: string;
 	name: string;
+	description?: string;
 	hosts: string[];
 	coverStyle: CoverStyle | string;
+	coverLayout?: CoverLayout | string;
+	episodePrefix?: string;
+	footerCta?: string;
 	soundIdentity: SoundIdentity;
 	scripts: ShowScripts;
 	glossary: GlossaryTerm[];
@@ -225,6 +244,7 @@ export interface TaskEvent {
 
 export interface Settings {
 	projectsDir: string | null;
+	ffmpegPath?: string | null;
 	asrEngine: string;
 	whisperModel: string | null;
 	language: string;
@@ -521,11 +541,23 @@ export interface ModelInfo {
 	source: string | null;
 }
 
+export interface FfmpegStatus {
+	path: string | null;
+	version: string | null;
+	source: string | null;
+	status: "ok" | "outdated" | "missing";
+	hint: string | null;
+	canInstall: boolean;
+	managed: boolean;
+}
+
 export interface AppInfo {
 	version: string;
 	ffmpeg: string | null;
+	ffmpegInfo?: FfmpegStatus;
 	dataDir: string;
 	projectsDir: string;
+	osArch?: string;
 }
 
 export type VoiceTimbre = "natural" | "warm" | "clear";
@@ -570,6 +602,23 @@ export interface ExportOptions {
 	stereo: boolean;
 	bitrate: number;
 	title: string;
+	artist?: string;
+	album?: string;
+	comment?: string;
+	coverPngBase64?: string | null;
+}
+
+export interface PublishBundleRequest {
+	projectId: string;
+	parentDir: string;
+	audio: ExportOptions;
+	includeAudio: boolean;
+	includeCover: boolean;
+	includeNotes: boolean;
+	includeSrt: boolean;
+	includeChapters: boolean;
+	includeTranscript: boolean;
+	notesText?: string | null;
 }
 
 export interface BuiltinMusicTrack {
@@ -583,6 +632,8 @@ export interface BuiltinMusicTrack {
 
 export const api = {
 	appInfo: () => invoke<AppInfo>("app_info"),
+	ffmpegStatus: () => invoke<FfmpegStatus>("ffmpeg_status"),
+	installFfmpeg: () => invoke<string>("install_ffmpeg"),
 	getSettings: () => invoke<Settings>("get_settings"),
 	saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
 	listProjects: () => invoke<ProjectSummary[]>("list_projects"),
@@ -601,7 +652,12 @@ export const api = {
 	listShows: () => invoke<ShowLibrary>("list_shows"),
 	saveShow: (show: Show) => invoke<Show>("save_show", { show }),
 	createShow: (name: string) => invoke<Show>("create_show", { name }),
+	renameShow: (id: string, name: string) => invoke<Show>("rename_show", { id, name }),
+	duplicateShow: (id: string) => invoke<ShowLibrary>("duplicate_show", { id }),
+	deleteShow: (id: string, trashEpisodes = false) => invoke<ShowLibrary>("delete_show", { id, trashEpisodes }),
+	showDir: (id: string) => invoke<string>("show_dir", { id }),
 	setCurrentShow: (id: string) => invoke<ShowLibrary>("set_current_show", { id }),
+	moveProjectToShow: (projectId: string, showId: string) => invoke<void>("move_project_to_show", { projectId, showId }),
 	assetPeaks: (projectId: string, asset: string) => invoke<ArrayBuffer>("asset_peaks", { projectId, asset }),
 	voiceprint: (projectId: string) => invoke<VoiceprintFeatures | null>("voiceprint", { projectId }),
 	importAudio: (request: {
@@ -682,6 +738,7 @@ export const api = {
 	enhanceTrack: (projectId: string, trackId: string, options: EnhanceOptions) =>
 		invoke<string>("enhance_track", { projectId, trackId, options }),
 	exportAudio: (projectId: string, options: ExportOptions) => invoke<string>("export_audio", { projectId, options }),
+	exportPublishBundle: (request: PublishBundleRequest) => invoke<string>("export_publish_bundle", { request }),
 	exportTranscript: (projectId: string, path: string, format: "srt" | "vtt" | "txt" | "md" | "chapters") =>
 		invoke<string>("export_transcript", { projectId, path, format }),
 	listModels: () => invoke<ModelInfo[]>("list_models"),

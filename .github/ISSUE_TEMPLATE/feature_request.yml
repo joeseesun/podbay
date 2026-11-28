@@ -1,0 +1,25 @@
+name: 功能建议 / Feature Request
+description: 提出新的播客制作能力、封面版式、声音处理或交互改进建议
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点 / Use case
+      description: 你在制作播客的哪一步遇到了什么不便？
+      placeholder: 例如：每期发小宇宙和 Apple Podcasts 时都需要同时准备...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案 / Proposed solution
+      description: 你理想中的交互方式或输出结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 参考案例或替代做法 / References or alternatives
+      description: 如有参考工具、播客频道样式或现有临时做法，欢迎补充

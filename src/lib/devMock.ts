@@ -73,11 +73,23 @@ const MOCK_REPORT = { engine: "deepfilternet3", floorBeforeDb: -41.6, floorAfter
 const now = Date.now();
 const iso = (daysAgo: number) => new Date(now - daysAgo * 86_400_000).toISOString();
 
+const mockFfmpegInfo = {
+	path: "/opt/homebrew/bin/ffmpeg",
+	version: "7.1.1",
+	source: "Homebrew",
+	status: "ok" as const,
+	hint: null,
+	canInstall: true,
+	managed: false,
+};
+
 const info: AppInfo = {
 	version: "0.1.0",
-	ffmpeg: "/opt/homebrew/bin/ffmpeg",
+	ffmpeg: mockFfmpegInfo.path,
+	ffmpegInfo: mockFfmpegInfo,
 	dataDir: "~/Library/Application Support/ai.qiaomu.podcast",
 	projectsDir: "~/Documents/乔木播客",
+	osArch: "macos / aarch64",
 };
 
 let settings: Settings = {
@@ -152,8 +164,12 @@ const projects: ProjectSummary[] = titles.map((name, index) => ({
 const blankShow = (id: string, name: string, daysAgo: number): Show => ({
 	id,
 	name,
+	description: "",
 	hosts: [],
 	coverStyle: "paper",
+	coverLayout: "editorial",
+	episodePrefix: "EP.",
+	footerCta: "",
 	soundIdentity: { source: null, mood: null, seed: null, intro: null, bed: null, transition: null, outro: null },
 	scripts: { opening: "", closing: "" },
 	glossary: [],
@@ -162,7 +178,16 @@ const blankShow = (id: string, name: string, daysAgo: number): Show => ({
 });
 
 const showLibrary: ShowLibrary = {
-	shows: [{ ...blankShow("default", "乔木播客", 30), hosts: ["乔木"], scripts: { opening: "大家好，欢迎收听乔木播客。", closing: "" } }, blankShow("weekend", "周末闲聊", 10)],
+	shows: [
+		{
+			...blankShow("default", "乔木播客", 30),
+			description: "和一线创造者聊聊 AI 时代的产品、写作与独立工作流。",
+			hosts: ["乔木"],
+			footerCta: "听友群与合作联系：hello@qiaomu.ai\n欢迎在小宇宙、Apple Podcasts 订阅《乔木播客》。",
+			scripts: { opening: "大家好，欢迎收听乔木播客。", closing: "" },
+		},
+		blankShow("weekend", "周末闲聊", 10),
+	],
 	currentId: "default",
 };
 
@@ -273,6 +298,8 @@ function mockVoiceprint(id: string): VoiceprintFeatures | null {
 
 const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	app_info: () => info,
+	ffmpeg_status: () => mockFfmpegInfo,
+	install_ffmpeg: () => "mock-install-ffmpeg",
 	get_settings: () => settings,
 	save_settings: (args) => {
 		// 与后端一致：助手连接只由助手命令写
@@ -315,9 +342,43 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		showLibrary.currentId = show.id;
 		return show;
 	},
+	rename_show: (args) => {
+		const target = showLibrary.shows.find((item) => item.id === args.id);
+		if (!target) throw new Error("找不到播客");
+		target.name = String(args.name || target.name).trim() || target.name;
+		target.updatedAt = new Date().toISOString();
+		return target;
+	},
+	duplicate_show: (args) => {
+		const target = showLibrary.shows.find((item) => item.id === args.id);
+		if (!target) throw new Error("找不到播客");
+		const copy: Show = { ...target, id: `s${Date.now()}`, name: `${target.name} 副本`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+		showLibrary.shows.push(copy);
+		showLibrary.currentId = copy.id;
+		return { ...showLibrary, shows: [...showLibrary.shows] };
+	},
+	delete_show: (args) => {
+		const id = String(args.id);
+		if (id === "default" || showLibrary.shows.length <= 1) throw new Error("默认节目或最后一档播客不能删除");
+		if (args.trashEpisodes) {
+			for (let i = projects.length - 1; i >= 0; i--) {
+				if (projects[i].showId === id) trashed.unshift({ ...projects.splice(i, 1)[0], deletedAt: new Date().toISOString() });
+			}
+		} else {
+			for (const p of projects) if (p.showId === id) p.showId = "default";
+		}
+		showLibrary.shows = showLibrary.shows.filter((s) => s.id !== id);
+		if (showLibrary.currentId === id) showLibrary.currentId = showLibrary.shows[0]?.id ?? "default";
+		return { ...showLibrary, shows: [...showLibrary.shows] };
+	},
+	show_dir: (args) => `~/Documents/乔木播客/shows/${String(args.id)}`,
 	set_current_show: (args) => {
 		showLibrary.currentId = String(args.id);
 		return showLibrary;
+	},
+	move_project_to_show: (args) => {
+		const item = projects.find((entry) => entry.id === args.projectId);
+		if (item) item.showId = String(args.showId);
 	},
 	open_project: (args) => project(String(args.id)),
 	create_project: () => project("p0"),
@@ -325,6 +386,8 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	asset_peaks: () => peaks(),
 	voiceprint: (args) => mockVoiceprint(String(args.projectId)),
 	save_poster_png: (args) => String(args.path ?? "voiceprint.png"),
+	export_audio: () => "mock-export-audio",
+	export_publish_bundle: () => "mock-export-bundle",
 	list_models: () => models,
 	rescan_models: () => models,
 	list_builtin_music: () => BUILTIN_MUSIC_MOCK,

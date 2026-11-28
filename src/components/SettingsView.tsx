@@ -15,7 +15,8 @@ import { SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsAsr } from "./SettingsAsr";
 import { Saved, type SectionProps } from "./SettingsControls";
-import { SettingsAbout, SettingsEdit, SettingsStorage } from "./SettingsGeneral";
+import { SettingsAbout } from "./SettingsAbout";
+import { SettingsEdit, SettingsStorage } from "./SettingsGeneral";
 import { SettingsShow } from "./SettingsShow";
 import { SettingsSounds } from "./SettingsSounds";
 
@@ -140,8 +141,9 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 		[onSaved, flashSaved],
 	);
 
+	const ffmpegOk = info?.ffmpegInfo ? info.ffmpegInfo.status === "ok" : Boolean(info?.ffmpeg);
 	const ready: Partial<Record<SettingsSection, boolean>> = settings
-		? { asr: asrReady(settings, models), ai: llmReady(settings), storage: Boolean(info?.ffmpeg) }
+		? { asr: asrReady(settings, models), ai: llmReady(settings), storage: ffmpegOk }
 		: {};
 	const props: SectionProps | null = settings ? { settings, info, save } : null;
 
@@ -182,7 +184,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 						{error && <p className="s-callout error">{error}</p>}
 						{section === "show" && <SettingsShow onSaved={showSaved} onError={setError} />}
 						{section === "appearance" && <SettingsAppearance />}
-						{section === "about" && <SettingsAbout info={info} />}
+						{section === "about" && <SettingsAbout info={info} settings={settings} />}
 						{section === "sounds" && <SettingsSounds />}
 						{props ? (
 							<>

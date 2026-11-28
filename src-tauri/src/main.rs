@@ -12,6 +12,7 @@ mod channel_probe;
 mod clap_align;
 mod commands;
 mod compose;
+mod ffmpeg_mgr;
 mod follower;
 mod llm;
 mod media;
@@ -58,6 +59,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::ffmpeg_status,
+            commands::install_ffmpeg,
             commands::get_settings,
             commands::save_settings,
             commands::list_projects,
@@ -75,7 +78,12 @@ fn main() {
             show_commands::list_shows,
             show_commands::save_show,
             show_commands::create_show,
+            show_commands::rename_show,
+            show_commands::duplicate_show,
+            show_commands::delete_show,
+            show_commands::show_dir,
             show_commands::set_current_show,
+            show_commands::move_project_to_show,
             commands::asset_peaks,
             commands::voiceprint,
             commands::import_audio,
@@ -113,6 +121,7 @@ fn main() {
             compose::ai_compose,
             commands::enhance_track,
             commands::export_audio,
+            commands::export_publish_bundle,
             commands::export_transcript,
             commands::list_models,
             commands::rescan_models,

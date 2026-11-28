@@ -4,22 +4,23 @@
 Member list
 src/fixtures.rs: 单元测试共用夹具 one_take（一行一段录音），仅 cfg(test) 编译
 src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands、ai_commands、trash、compose 与 pipeline）；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线、自动连接本机 AI 助手
-src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写（一个录音文件一个任务；本机或 transcribe_cloud）与 enhance_voice（美化一段录音并写回 Take）以 pub(crate) 开放给流水线；import_audio 可把人声插入指定行的播放头处；set_monitor 切换试听模式。录制命令已拆出
+src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案、自动补全播客元数据的母带导出 export_audio 与一键发布包 export_publish_bundle）；list_projects / open_project 触发旧节目迁移，转写（一个录音文件一个任务；本机或 transcribe_cloud）与 enhance_voice（美化一段录音并写回 Take）以 pub(crate) 开放给流水线；import_audio 可把人声插入指定行的播放头处；set_monitor 切换试听模式。录制命令已拆出
 src/record_commands.rs: 录制台 IPC 命令（设备探测、起停录音与回溯开关、自动设增益试音、崩溃恢复、音效 10 格的换音频/改名/试听、拍手手动对齐）；每路音源录完成为一段 Take，经 place_take 放到指定行或同名行
 src/clap_align.rs: 双系统多轨拍手互相关自动对齐桥接层（按行对齐：用行内第一段录音互相关，整行片段一起挪；读前 3 分钟、处理早开机副轨的全局时间轴右移）
-src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存节目名、主播、封面风格、声音标识、口播模板、术语表；shows/current.txt 记当前节目；migrate/adopt 按 JSON 值只改 showId，把无主或指向已删节目的期归入默认节目，幂等且保留未知字段
+src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存播客名、简介定位、主播、封面风格与版式、期号前缀、固定 Show Notes 尾注、声音标识、口播模板、术语表；shows/current.txt 记当前播客；提供 create/rename/duplicate/delete/set_project_show_id 与 migrate/adopt（按 JSON 值只改 showId，保留未知字段）
 src/ai_commands.rs: 设置 › AI / 转写的后端：服务目录、获取模型列表、测试连接、本机助手检测/自动连接/选模型/断开；助手连接只由这里写，save_settings 保留它们
 src/trash.rs: 「最近删除」：删除把节目目录挪进根目录 .trash/ 并记删除时间，可恢复或彻底删除，30 天后列出时自动清理
 src/agents/mod.rs: 本机 AI 助手（ACP 协议）客户端，照 Capwise 移植：预设、PATH/nvm 等位置检测、子进程 initialize→session/new→选模型→prompt，拒绝文件/终端/权限请求；clean_reply 把夹在回复里的模型报错识别为失败
 src/agents/managed.rs: Apple 芯片上为 Claude Code / Codex 装自带 Node 的 ACP 适配器（固定版本、校验 SHA-256、隔离 npm 环境）
 src/compose.rs: ai_compose 命令：按稿子或提纲两套系统提示，带上当前播客名、主播与术语表，一问一答不进任务队列
-src/show_commands.rs: 节目 IPC 命令（list_shows、save_show、create_show、set_current_show），独立于 commands.rs
+src/ffmpeg_mgr.rs: FFmpeg 托管探测、体检与一键安装/更新层（环境变量 → 自定义路径 → 内置 → 泊声托管 → 复用 SubCast 等其他应用 → Homebrew/PATH）；按 (路径, mtime) 缓存版本与编码器体检，安装自动清 macOS quarantine 属性并冒烟校验
+src/show_commands.rs: 播客 IPC 命令（list_shows、save_show、create_show、rename_show、duplicate_show、delete_show、show_dir、set_current_show、move_project_to_show），独立于 commands.rs
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
 src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、60 秒回溯缓冲写入、连续削波自动降 3 dB、每 2 秒 fsync 上报安全时长与 macOS 防休眠；写入线程按停止标志带超时退出，不依赖 cpal 释放音频流
 src/retro.rs: 试音监听期间每轨 60 秒内存环形缓冲，按音源拓扑校验并提取多轨等长尾巴
 src/channel_probe.rs: probe_input_channels：自动配音轨前听设备 0.8 秒，报告每个声道是否数字静音、是否与前面的声道相同（系统报的声道数不可信，虚拟声卡也会冒充麦）
 src/soundcheck.rs: 4 秒试音质量分析、自动设增益建议（suggest_gain / apply_suggestion）、连续削波守卫（ClipGuard）与试音回放
-src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
+src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出（支持 MP3 / M4A / FLAC 写入播客 ID3 元数据与内嵌 1:1 封面 PNG）
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
 src/llm/mod.rs: 所有大模型调用的唯一入口 chat：按默认模型走云端服务商（四种协议，退避重试）或本机助手；助手的模型被拒时依次换模型并记住调通的；chat_provider 供测试

@@ -788,6 +788,17 @@ label.inline {
 	color: var(--text-strong);
 }
 
+.menu button.danger:hover {
+	background: rgba(239, 68, 68, 0.12);
+	color: var(--red-soft);
+}
+
+.menu-sep {
+	height: 1px;
+	margin: 4px 6px;
+	background: var(--line);
+}
+
 /* ============================== Markdown 渲染（lib/markdown） ============================== */
 .md {
 	line-height: 1.8;

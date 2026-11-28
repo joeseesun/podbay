@@ -24,6 +24,7 @@ use crate::ai;
 use crate::asr::{self, align, cloud, qwen, whisper};
 use podcast_core::snap::{Loudness, SNAP, snap_to_pauses};
 use crate::clap_align;
+use crate::ffmpeg_mgr::{self, FfmpegStatus};
 use crate::llm;
 use crate::media::{self, ExportOptions};
 use crate::models::{self, ModelInfo};
@@ -55,18 +56,57 @@ impl<T> OrFail<T> for anyhow::Result<T> {
 pub struct AppInfo {
     version: String,
     ffmpeg: Option<String>,
+    ffmpeg_info: FfmpegStatus,
     data_dir: String,
     projects_dir: String,
+    os_arch: String,
 }
 
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> AppInfo {
+    let custom = state.settings().ffmpeg_path;
+    let ffmpeg_info = ffmpeg_mgr::status(&state.data_dir, custom.as_deref());
     AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
-        ffmpeg: ffmpeg::find_ffmpeg().map(|path| path.to_string_lossy().into_owned()),
+        ffmpeg: ffmpeg_info.path.clone(),
+        ffmpeg_info,
         data_dir: state.data_dir.to_string_lossy().into_owned(),
         projects_dir: state.root().to_string_lossy().into_owned(),
+        os_arch: format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH),
     }
+}
+
+/// 刷新并返回最新的 FFmpeg 探测与体检状态
+#[tauri::command(async)]
+pub fn ffmpeg_status(state: State<'_, AppState>) -> FfmpegStatus {
+    ffmpeg_mgr::clear_cache();
+    let custom = state.settings().ffmpeg_path;
+    ffmpeg_mgr::status(&state.data_dir, custom.as_deref())
+}
+
+/// 一键下载并安装/更新泊声托管版 FFmpeg（带进度与取消支持；装完自动清掉旧的自定义路径以立即生效）
+#[tauri::command]
+pub fn install_ffmpeg(app: AppHandle) -> CmdResult<String> {
+    let state = app.state::<AppState>();
+    let data_dir = state.data_dir.clone();
+    Ok(tasks::spawn_async(
+        &app,
+        "ffmpeg",
+        "",
+        None,
+        move |ctx| async move {
+            let info = ffmpeg_mgr::install(&data_dir, &ctx).await?;
+            // 若此前手动指定过无效自定义路径，安装托管版后自动切回托管优先
+            let state = ctx.app().state::<AppState>();
+            let mut next = state.settings();
+            if next.ffmpeg_path.is_some() {
+                next.ffmpeg_path = None;
+                let _ = settings::save(&state.data_dir, &next);
+                *state.settings.lock().unwrap() = next;
+            }
+            Ok(json!({ "ffmpegInfo": info }))
+        },
+    ))
 }
 
 #[tauri::command]
@@ -397,14 +437,8 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
 
 #[tauri::command(async)]
 pub fn save_poster_png(path: String, png_base64: String) -> CmdResult<String> {
-    use base64::Engine;
     (|| {
-        let clean = png_base64
-            .strip_prefix("data:image/png;base64,")
-            .unwrap_or(&png_base64);
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(clean)
-            .context("海报图片编码无效")?;
+        let bytes = media::decode_png_base64(&png_base64)?;
         std::fs::write(&path, bytes).with_context(|| format!("保存海报失败: {path}"))?;
         Ok(path)
     })()
@@ -990,11 +1024,57 @@ pub fn enhance_track(
     ))
 }
 
+/// 用所属播客补全导出元数据中留空的字段（专辑名、主播、简介）
+fn enrich_export_metadata(state: &AppState, project: &Project, options: &mut ExportOptions) {
+    if options.title.trim().is_empty() {
+        options.title = project.name.clone();
+    }
+    let show = show::load(&state.root(), &project.show_id).ok();
+    if options.album.trim().is_empty()
+        && let Some(s) = &show
+    {
+        options.album = s.name.clone();
+    }
+    if options.artist.trim().is_empty() {
+        if let Some(s) = &show
+            && !s.hosts.is_empty()
+        {
+            options.artist = s.hosts.join("、");
+        } else {
+            let names: Vec<String> = project
+                .voice_tracks()
+                .map(|t| t.name.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .collect();
+            if !names.is_empty() {
+                options.artist = names.join("、");
+            }
+        }
+    }
+    if options.comment.trim().is_empty()
+        && let Some(s) = &show
+    {
+        options.comment = s.description.clone();
+    }
+}
+
+fn safe_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect();
+    if cleaned.is_empty() { "podcast".into() } else { cleaned }
+}
+
 #[tauri::command]
 pub fn export_audio(
     app: AppHandle,
     project_id: String,
-    options: ExportOptions,
+    mut options: ExportOptions,
 ) -> CmdResult<String> {
     let state = app.state::<AppState>();
     let ffmpeg_path = state.ffmpeg().or_fail()?;
@@ -1007,6 +1087,8 @@ pub fn export_audio(
         None,
         move |ctx| {
             let state = ctx.app().state::<AppState>();
+            let (project, _, _) = state.snapshot(&id)?;
+            enrich_export_metadata(&state, &project, &mut options);
             let mixer = state.build_mixer(&id)?;
             let path = media::export_audio(
                 &ffmpeg_path,
@@ -1017,6 +1099,137 @@ pub fn export_audio(
                 &ctx.cancel,
             )?;
             Ok(json!({ "path": path }))
+        },
+    ))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishBundleRequest {
+    pub project_id: String,
+    /// 用户选定的父目录；命令在其中自动建立「{节目名}-发布包」文件夹
+    pub parent_dir: String,
+    pub audio: ExportOptions,
+    pub include_audio: bool,
+    pub include_cover: bool,
+    pub include_notes: bool,
+    pub include_srt: bool,
+    pub include_chapters: bool,
+    pub include_transcript: bool,
+    pub notes_text: Option<String>,
+}
+
+/// 一键导出发布包：把勾选的成片音频（含封面与 ID3）、1:1 封面、Show Notes、字幕、章节与逐字稿写入同一目录
+#[tauri::command]
+pub fn export_publish_bundle(
+    app: AppHandle,
+    request: PublishBundleRequest,
+) -> CmdResult<String> {
+    let state = app.state::<AppState>();
+    let ffmpeg_path = if request.include_audio {
+        Some(state.ffmpeg().or_fail()?)
+    } else {
+        None
+    };
+    let project_dir = state.project_dir(&request.project_id).or_fail()?;
+    let id = request.project_id.clone();
+    Ok(tasks::spawn_blocking(
+        &app,
+        "export",
+        &request.project_id,
+        None,
+        move |ctx| {
+            let state = ctx.app().state::<AppState>();
+            let (project, timeline, _) = state.snapshot(&id)?;
+            let stem = safe_filename(&project.name);
+            let bundle_dir = PathBuf::from(&request.parent_dir).join(format!("{stem}-发布包"));
+            std::fs::create_dir_all(&bundle_dir)?;
+            let mut written: Vec<String> = Vec::new();
+
+            if request.include_audio {
+                let mut opts = request.audio.clone();
+                let ext = match opts.format.as_str() {
+                    "wav" => "wav",
+                    "flac" => "flac",
+                    "m4a" => "m4a",
+                    _ => "mp3",
+                };
+                let audio_file = bundle_dir.join(format!("{stem}.{ext}"));
+                opts.path = audio_file.to_string_lossy().into_owned();
+                enrich_export_metadata(&state, &project, &mut opts);
+                let mixer = state.build_mixer(&id)?;
+                let ffmpeg = ffmpeg_path.as_deref().context("未找到 ffmpeg")?;
+                media::export_audio(
+                    ffmpeg,
+                    &mixer,
+                    &store::cache_dir(&project_dir),
+                    &opts,
+                    &mut |value, message| ctx.progress(value * 0.85, message),
+                    &ctx.cancel,
+                )?;
+                written.push(format!("{stem}.{ext}"));
+            }
+
+            ctx.progress(0.88, "正在打包封面与文稿");
+            if request.include_cover
+                && let Some(raw) = request.audio.cover_png_base64.as_deref()
+                && !raw.trim().is_empty()
+            {
+                let bytes = media::decode_png_base64(raw)?;
+                let name = format!("{stem}-封面.png");
+                std::fs::write(bundle_dir.join(&name), bytes)?;
+                written.push(name);
+            }
+
+            if request.include_notes {
+                let notes = request
+                    .notes_text
+                    .as_deref()
+                    .or(project.show_notes.as_deref())
+                    .unwrap_or("")
+                    .trim();
+                if !notes.is_empty() {
+                    let name = format!("{stem}-ShowNotes.md");
+                    std::fs::write(bundle_dir.join(&name), notes)?;
+                    written.push(name);
+                }
+            }
+
+            let speakers = project.voice_tracks().count() > 1;
+            if request.include_srt {
+                let srt = transcript::to_srt(&transcript::subtitle_lines(&project, &timeline));
+                if !srt.trim().is_empty() {
+                    let name = format!("{stem}.srt");
+                    std::fs::write(bundle_dir.join(&name), srt)?;
+                    written.push(name);
+                }
+            }
+
+            if request.include_chapters {
+                let chapters = transcript::to_chapters(&project, &timeline);
+                if !chapters.trim().is_empty() {
+                    let name = format!("{stem}-chapters.txt");
+                    std::fs::write(bundle_dir.join(&name), chapters)?;
+                    written.push(name);
+                }
+            }
+
+            if request.include_transcript {
+                let text = transcript::to_text(&transcript::paragraphs(&project, &timeline), speakers);
+                if !text.trim().is_empty() {
+                    let name = format!("{stem}-逐字稿.txt");
+                    std::fs::write(bundle_dir.join(&name), text)?;
+                    written.push(name);
+                }
+            }
+
+            anyhow::ensure!(!written.is_empty(), "勾选的项当前没有可导出的内容");
+            ctx.progress(1.0, "发布包已就绪");
+            Ok(json!({
+                "path": bundle_dir,
+                "bundle": true,
+                "files": written,
+            }))
         },
     ))
 }
