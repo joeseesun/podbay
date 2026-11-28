@@ -242,6 +242,24 @@ export interface Settings {
 	hfMirror: boolean;
 	/** 一键成片分级自动策略；autoLikely 为 null 表示还没问过用户 */
 	pipeline?: PipelinePolicy;
+	/** 默认处理：新录音、新音轨与转写后的自动动作 */
+	defaults: ProcessingDefaults;
+}
+
+export interface ProcessingDefaults {
+	/** 录完或导入人声后自动整理（对齐、降噪美化、转写、精简） */
+	autoTranscribe: boolean;
+	/** 新录音自动降噪美化 */
+	autoEnhance: boolean;
+	/** 新音轨默认播放处理后的声音；false 用原声 */
+	useEnhanced: boolean;
+	/** 新音轨的处理处方 */
+	enhance: EnhanceOptions;
+	/** 音乐在有人说话时压低 */
+	duck: boolean;
+	duckDb: number;
+	/** 转写完成后自动 AI 精修 */
+	autoAiReview: boolean;
 }
 
 /* ============================== AI 服务 ============================== */

@@ -6,6 +6,7 @@
  *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { processingDefaults, updateDefaults } from "../lib/defaults";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -131,7 +132,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	}, [targetTrackId]);
 	const [playAlong, setPlayAlong] = useState(false);
 	const [preroll, setPreroll] = useState(false);
-	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => stored("studio.autoTranscribe", true));
+	// 录完自动整理：与 设置 › 剪辑 › 默认处理 是同一个开关
+	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => processingDefaults().autoTranscribe);
 	const [soundboardOpen, setSoundboardOpenState] = useState<boolean>(() => stored("studio.soundboardOpen", false));
 	const [audioOpen, setAudioOpen] = useState(false);
 	const [countdown, setCountdown] = useState<number | null>(null);
@@ -211,7 +213,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	};
 	const setAutoTranscribe = (value: boolean) => {
 		setAutoTranscribeState(value);
-		store("studio.autoTranscribe", value);
+		void updateDefaults({ autoTranscribe: value });
 	};
 	const toggleSoundboard = () => {
 		const next = !soundboardOpen;

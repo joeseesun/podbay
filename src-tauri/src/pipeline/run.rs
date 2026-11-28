@@ -297,12 +297,19 @@ fn repair(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Result<O
             ..Outcome::default()
         });
     }
+    if !rerun && !state.settings().defaults.auto_enhance {
+        return Ok(Outcome {
+            skipped: true,
+            message: "设置里关了「自动降噪美化」，声音保持原样".into(),
+            ..Outcome::default()
+        });
+    }
     let (project, _, _) = state.snapshot(project_id)?;
-    // 一段录音一项，处方取它所在行的
+    // 一段录音一项，处方取它所在行的；默认用原声的行不自动处理
     let todo: Vec<_> = project
         .placed_takes()
         .into_iter()
-        .filter(|(take, _, _)| rerun || take.enhanced_asset.is_none())
+        .filter(|(take, track, _)| rerun || (take.enhanced_asset.is_none() && track.use_enhanced))
         .map(|(take, track, _)| (take.id.clone(), track.name.clone(), track.enhance))
         .collect();
     if todo.is_empty() {

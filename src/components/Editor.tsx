@@ -54,6 +54,8 @@ import { selectionKeys, TranscriptView, type WordSelection } from "./TranscriptV
 import { TransportBar } from "./TransportBar";
 import { useEditorShortcuts } from "./useEditorShortcuts";
 import { usePipeline } from "./usePipeline";
+import { llmReady } from "../lib/ai";
+import { processingDefaults, rememberDefaults } from "../lib/defaults";
 import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
@@ -120,8 +122,21 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	}, [handle.error]);
 
 	useEffect(() => {
-		api.getSettings().then(setSettings).catch(fail);
+		api
+			.getSettings()
+			.then((loaded) => {
+				setSettings(loaded);
+				rememberDefaults(loaded);
+			})
+			.catch(fail);
 	}, [fail, settingsVersion]);
+
+	/* ---------- 默认处理：导入后自动整理、转写或一键整理完自动 AI 精修 ---------- */
+	const autoAfterImport = useRef(false);
+	const autoRef = useRef<{ startPipeline: () => void; aiReview: () => void }>({ startPipeline: () => {}, aiReview: () => {} });
+	const maybeAiReview = useCallback(() => {
+		if (processingDefaults().autoAiReview) autoRef.current.aiReview();
+	}, []);
 
 	// Check for interrupted recordings on project open.
 	useEffect(() => {
@@ -189,12 +204,18 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				if (task.status === "error") say(task.error ?? "任务失败", "error");
 				if (task.status !== "done") return;
 				if (task.kind === "import") {
+					if (autoAfterImport.current) {
+						autoAfterImport.current = false;
+						say("已导入，正在按「默认处理」自动整理：对齐、降噪美化、转写、精简…");
+						autoRef.current.startPipeline();
+					}
 					const aligned = Array.isArray(result.aligned) ? (result.aligned as TrackClapResult[]) : [];
 					if (aligned.length > 0) {
 						const ms = Math.round(aligned[0].lag * 1000);
 						say(`已导入并按拍手自动对齐 ${aligned.length} 条音轨（偏移 ${ms >= 0 ? "+" : ""}${ms} ms）`);
 					}
 				} else if (task.kind === "transcribe") {
+					maybeAiReview();
 					const crosstalk = Number(result.crosstalk ?? 0);
 					const spoken = Number(result.spoken ?? 0);
 					say(
@@ -211,7 +232,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					setPublishItem("notes");
 				}
 			}),
-		[project.id, say],
+		[project.id, say, maybeAiReview],
 	);
 
 	useEffect(
@@ -416,6 +437,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		const paths = Array.isArray(picked) ? picked : [picked];
 		if (paths.length === 0) return;
 		if (kind === "voice") setStage("edit");
+		autoAfterImport.current = kind === "voice" && processingDefaults().autoTranscribe;
 		// 音乐、以及插入到指定人声行的音频，都放在播放头处；未指定行的人声从头开始（多机位素材靠拍手对齐）
 		const atPlayhead = kind === "music" || trackId !== null;
 		api.importAudio({ projectId: project.id, paths, kind, trackId, at: atPlayhead ? playback.get().time : 0, splitChannels }).catch(fail);
@@ -465,6 +487,20 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			onSettings("ai");
 		});
 	};
+	autoRef.current = {
+		startPipeline: () => pipeline.start(),
+		// 自动精修只在配好模型时跑，没配就安静跳过
+		aiReview: () => {
+			if (settings && llmReady(settings)) void api.aiReview(project.id, []).catch(fail);
+		},
+	};
+	// 一键整理跑完（运行中 → 没有未完成记录）也算转写完成
+	const pipelineWasRunning = useRef(false);
+	useEffect(() => {
+		const running = pipeline.facts?.state === "running";
+		if (pipelineWasRunning.current && pipeline.facts === null) maybeAiReview();
+		pipelineWasRunning.current = running;
+	}, [pipeline.facts, maybeAiReview]);
 
 	/** 先选中、再处理：选中人声轨只打开它的声音卡片，处理由卡片里的按钮或改设置触发 */
 	const enhanceOne = (trackId: string) => {

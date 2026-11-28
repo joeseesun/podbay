@@ -101,7 +101,7 @@ fn conversation_from_import_to_export() {
             duration: item.duration,
             ..Take::default()
         };
-        project.place_take(take, None, Some(0.0), &mut store::new_id);
+        project.place_take(take, None, Some(0.0), &Track::voice_row(), &mut store::new_id);
     }
     let music = media::import_music(&ffmpeg_path, &fixture.join("music.mp3"), &assets).unwrap();
     project.tracks.push(Track {

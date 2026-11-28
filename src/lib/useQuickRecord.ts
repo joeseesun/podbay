@@ -3,9 +3,10 @@
  * [OUTPUT]: 导出 useQuickRecord 钩子、QuickRecording 类型与 rememberSource（录制台开录时记下主麦）
  * [POS]: 剪辑台里的「随时录音」（DESIGN.md §4.6）：不离开剪辑台，从播放头录进一行。
  *        用录制台上次的主麦，没有就用系统默认麦；不边录边放（不保证戴了耳机）。
- *        录完：换上后端返回的节目，这期已有文稿时自动转写新的一段，并把新片段交给调用方选中；补处理由 useAutoEnhance 负责
+ *        录完：换上后端返回的节目，「默认处理」开着自动转写时转写新的一段，并把新片段交给调用方选中；补处理由 useAutoEnhance 负责
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { processingDefaults } from "./defaults";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type LevelEvent, type Project, type ProjectView, type SourceSpec, type Timeline } from "./api";
@@ -116,7 +117,7 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 			const row = view.project.tracks.find((track) => track.voiceClips.some((clip) => fresh.some((take) => take.id === clip.take)));
 			const clip = row?.voiceClips.find((item) => fresh.some((take) => take.id === item.take));
 			if (row && clip) onRecorded(row.id, clip.id);
-			if (fresh.length > 0 && project.takes.some((take) => take.words.length > 0)) {
+			if (fresh.length > 0 && processingDefaults().autoTranscribe) {
 				void api.transcribe(project.id, fresh.map((take) => take.id)).catch(fail);
 			}
 		} catch (error) {

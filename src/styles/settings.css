@@ -832,3 +832,26 @@
 	font-family: inherit;
 	font-size: 12px;
 }
+
+/* 设置 › 剪辑 › 新音轨的声音：两列表单 */
+.defaults-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px 16px;
+	margin-top: 12px;
+}
+
+.defaults-grid input[type="range"] {
+	width: 100%;
+}
+
+/* 设置页的滑块：沿用全局 3px 轨道，左侧已选部分用 --pct 着色（同检查器 ins-range） */
+.s-field input[type="range"] {
+	height: 3px;
+	margin: 10px 0;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	box-shadow: none;
+	background: linear-gradient(to right, var(--text-strong) var(--pct, 0%), var(--line-strong) var(--pct, 0%));
+}

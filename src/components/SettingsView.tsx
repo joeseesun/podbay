@@ -5,6 +5,7 @@
  *        持有后端 Settings 的唯一副本，所有分区通过 save(patch) 即改即存；「播客」分区自持节目（Show），保存后经 onShowSaved 通知节目库
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { rememberDefaults } from "../lib/defaults";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
@@ -40,7 +41,7 @@ const NAV: Array<{ id: SettingsSection; label: string; icon: ComponentType<{ siz
 	{ id: "appearance", label: "外观", icon: IconPalette },
 	{ id: "asr", label: "转写", icon: IconWaveform },
 	{ id: "ai", label: "AI", icon: IconSparkles },
-	{ id: "edit", label: "剪辑", icon: IconScissors },
+	{ id: "edit", label: "默认处理", icon: IconScissors },
 	{ id: "sounds", label: "音效", icon: IconMusic },
 	{ id: "storage", label: "存储", icon: IconHardDrive },
 	{ id: "about", label: "关于", icon: IconInfo },
@@ -80,6 +81,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 			.then((loaded) => {
 				latest.current = loaded;
 				setSettings(loaded);
+				rememberDefaults(loaded);
 			})
 			.catch((failure) => setError(errorText(failure)));
 		const refresh = () => api.listModels().then(setModels).catch(() => undefined);
@@ -127,6 +129,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 				const result = await api.saveSettings(next);
 				latest.current = result;
 				setSettings(result);
+				rememberDefaults(result);
 				setError(null);
 				onSaved?.(result);
 				flashSaved();

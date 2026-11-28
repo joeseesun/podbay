@@ -289,6 +289,7 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
             // 人声按录音时间放；`at` 是成片时间（播放头）
             let (_, timeline, _) = state.snapshot(&project_id)?;
             let voice_at = timeline.output_to_session(at);
+            let template = state.settings().defaults.row_template();
             let into_row = request
                 .track_id
                 .clone()
@@ -308,7 +309,7 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
                     let length = take.duration;
                     let row = match &into_row {
                         Some(row) => {
-                            let placed = project.place_take(take, Some(row), cursor, &mut store::new_id);
+                            let placed = project.place_take(take, Some(row), cursor, &template, &mut store::new_id);
                             cursor = cursor.map(|start| start + length);
                             placed
                         }
@@ -319,10 +320,9 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
                             project.tracks.push(Track {
                                 id: row.clone(),
                                 name,
-                                use_enhanced: true,
-                                ..Track::default()
+                                ..template.clone()
                             });
-                            project.place_take(take, Some(&row), Some(voice_at), &mut store::new_id)
+                            project.place_take(take, Some(&row), Some(voice_at), &template, &mut store::new_id)
                         }
                     };
                     if !added.contains(&row) {

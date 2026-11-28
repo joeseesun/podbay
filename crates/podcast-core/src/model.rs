@@ -218,6 +218,11 @@ impl Default for Track {
 }
 
 impl Track {
+    /// 内置默认的人声行：用处理后的声音、默认处方。宿主没有用户设置时以它为模板
+    pub fn voice_row() -> Track {
+        Track { use_enhanced: true, ..Track::default() }
+    }
+
     /// 这一行人声内容的结束时间（录音时间）。「接着录」从这里开始
     pub fn voice_end(&self) -> f64 {
         self.voice_clips.iter().map(VoiceClip::end).fold(0.0, f64::max)
@@ -376,12 +381,13 @@ impl Project {
 
     /// 把一段新录音放上时间线，返回所在行的 id。
     /// 行的选择：给定的人声行 → 同名的人声行（同一位说话人接着录）→ 新建一行（重名时加序号）。
-    /// `start` 为 None 时接在这一行已有内容之后
+    /// 新建的行从 `template` 拷贝处理设置（宿主按用户的「默认处理」给出）。`start` 为 None 时接在这一行已有内容之后
     pub fn place_take(
         &mut self,
         take: Take,
         track: Option<&str>,
         start: Option<f64>,
+        template: &Track,
         new_id: &mut dyn FnMut() -> String,
     ) -> String {
         let index = track
@@ -400,8 +406,9 @@ impl Project {
                 self.tracks.push(Track {
                     id: new_id(),
                     name,
-                    use_enhanced: true,
-                    ..Track::default()
+                    voice_clips: Vec::new(),
+                    clips: Vec::new(),
+                    ..template.clone()
                 });
                 self.tracks.len() - 1
             });
@@ -466,8 +473,8 @@ mod tests {
             seq += 1;
             format!("id{seq}")
         };
-        let first = project.place_take(take("a", "主持人", 10.0), None, None, &mut id);
-        let second = project.place_take(take("b", "主持人", 5.0), None, None, &mut id);
+        let first = project.place_take(take("a", "主持人", 10.0), None, None, &Track::voice_row(), &mut id);
+        let second = project.place_take(take("b", "主持人", 5.0), None, None, &Track::voice_row(), &mut id);
         assert_eq!(first, second);
         assert_eq!(project.tracks.len(), 1);
         let clips = &project.tracks[0].voice_clips;
@@ -475,7 +482,7 @@ mod tests {
         assert!((clips[1].start - 10.0).abs() < 1e-9);
         assert!((project.session_duration() - 15.0).abs() < 1e-9);
         // 新说话人开新行；重名加序号
-        project.place_take(take("c", "嘉宾", 3.0), None, Some(0.0), &mut id);
+        project.place_take(take("c", "嘉宾", 3.0), None, Some(0.0), &Track::voice_row(), &mut id);
         assert_eq!(project.tracks.len(), 2);
         assert_eq!(project.unique_track_name("主持人"), "主持人 2");
     }

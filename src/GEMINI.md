@@ -24,6 +24,8 @@ lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes）�
 lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
 lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/asrReady、默认模型候选 llmChoices（服务商 + 每个本机助手）
+lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）
+lib/defaults.test.ts: 新音轨取默认处理、旧设置回落默认值的单测
 lib/sounds.ts: 音效格子的唯一来源：padKey（第 1–9 格配数字键 1–9，第 10 格配 0）与 useSoundPads（从后端读 10 格名字与来源）；录制台音效栏与设置「音效」分区共用
 lib/markdown.tsx: 极简 Markdown 渲染（标题、列表、引用、粗斜体、行内代码），直接产出 React 元素不拼 HTML；用在稿子预览、提纲卡片与 AI 生成结果
 lib/monitor.ts: 试听模式的唯一来源（选定模式 + 按住 A 临时原声），经 set_monitor 通知后端；换节目时复位为成片
@@ -105,7 +107,7 @@ components/SettingsAsr.tsx: 转写分区：本机 / 云端引擎卡；本机模�
 components/SettingsAi.tsx: AI 分区（照 Capwise）：默认模型、云端服务商（已添加逐个展开编辑，按分组添加）、本机 AI 助手（自动连接、选模型、设为默认、断开、获取并连接）
 components/ServiceEditor.tsx: 一个云端服务的编辑面板（AI 与转写共用）：API Key 与获取链接、地址、模型（常用 + 获取模型列表可搜索）、测试、移除
 components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天
-components/SettingsGeneral.tsx: 剪辑（口水词）、存储（保存位置、运行环境）与关于三个低频分区
+components/SettingsGeneral.tsx: 默认处理（录完之后的自动动作、新音轨的声音、配乐压低、口水词）、存储（保存位置、运行环境）与关于
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
 components/TaskToasts.tsx: 右下角统一反馈层：进行中的任务合成一张活动卡，完成与取消自动收起，失败单独成卡；notify 只留最新一条（可带撤销），错误全部保留；流水线步骤只在失败时出吐司
 

@@ -233,6 +233,7 @@ pub fn recover_recording(
         }
         let _ = std::fs::remove_file(&manifest_path);
         anyhow::ensure!(!imported.is_empty(), "没有可恢复的有效音轨");
+        let template = state.settings().defaults.row_template();
         let (_, view) = state.mutate(&app, &project_id, |project| {
             for item in imported {
                 let take = Take {
@@ -246,7 +247,7 @@ pub fn recover_recording(
                     duration: item.duration,
                     ..Take::default()
                 };
-                project.place_take(take, None, Some(manifest.offset), &mut store::new_id);
+                project.place_take(take, None, Some(manifest.offset), &template, &mut store::new_id);
             }
             Ok(())
         })?;
@@ -485,6 +486,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
             }
         }
         anyhow::ensure!(!imported.is_empty(), "没有录到声音");
+        let template = state.settings().defaults.row_template();
         let (_, view) = state.mutate(&app, &project_id, |project| {
             // 第一路音源进指定的行；其余音源按名字找同名行（同一位说话人接着录），找不到就新建
             for (index, item) in imported.into_iter().enumerate() {
@@ -496,7 +498,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
                     ..Take::default()
                 };
                 let row = if index == 0 { target.as_deref() } else { None };
-                project.place_take(take, row, Some(offset), &mut store::new_id);
+                project.place_take(take, row, Some(offset), &template, &mut store::new_id);
             }
             if !cues.is_empty() {
                 let clips: Vec<Clip> = cues

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 llm 的服务商目录与 asr::cloud 的豆包地址做迁移；依赖 serde 落盘
- * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、PipelinePolicy 与 load/save/migrate
+ * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、ProcessingDefaults（默认处理，row_template 给新行）、PipelinePolicy 与 load/save/migrate
  * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。大模型与云端转写都按服务 id 存地址、模型与 Key；
  *        旧版单一大模型配置与豆包 App ID 读入时迁移一次（认地址靠 llm::provider_for_address）。PipelinePolicy 由 pipeline 读取
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use podcast_core::enhance::EnhanceOptions;
 use podcast_core::fillers::DEFAULT_FILLERS;
+use podcast_core::model::Track;
 use serde::{Deserialize, Serialize};
 
 /* ============================== AI 服务的配置 ============================== */
@@ -88,6 +90,52 @@ pub struct LegacyDoubao {
     pub api_key: String,
 }
 
+/// 「默认处理」：新录音、新音轨与转写后的自动动作。设置 › 剪辑 里改，所有入口共用
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProcessingDefaults {
+    /// 录完或导入人声后自动整理（对齐、降噪美化、转写、精简）
+    pub auto_transcribe: bool,
+    /// 新录音自动降噪美化；关掉后一键整理跳过「声音修复」
+    pub auto_enhance: bool,
+    /// 新音轨默认播放处理后的声音；false 时默认用原声
+    pub use_enhanced: bool,
+    /// 新音轨的处理处方：降噪力度、音色、响度目标等
+    pub enhance: EnhanceOptions,
+    /// 音乐在有人说话时自动压低
+    pub duck: bool,
+    pub duck_db: f32,
+    /// 转写完成后自动跑一遍 AI 精修（需要配好大模型）
+    pub auto_ai_review: bool,
+}
+
+impl Default for ProcessingDefaults {
+    fn default() -> Self {
+        Self {
+            auto_transcribe: true,
+            auto_enhance: true,
+            use_enhanced: true,
+            enhance: EnhanceOptions::default(),
+            duck: true,
+            duck_db: -14.0,
+            auto_ai_review: false,
+        }
+    }
+}
+
+impl ProcessingDefaults {
+    /// 新建一行人声时拷贝的模板
+    pub fn row_template(&self) -> Track {
+        Track {
+            use_enhanced: self.use_enhanced,
+            enhance: self.enhance,
+            duck: self.duck,
+            duck_db: self.duck_db,
+            ..Track::default()
+        }
+    }
+}
+
 /// 一键成片的分级自动策略（PRODUCT.md §2.2）
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -136,6 +184,7 @@ pub struct Settings {
     pub doubao: Option<LegacyDoubao>,
     pub hf_mirror: bool,
     pub pipeline: PipelinePolicy,
+    pub defaults: ProcessingDefaults,
 }
 
 impl Default for Settings {
@@ -160,6 +209,7 @@ impl Default for Settings {
             doubao: None,
             hf_mirror: false,
             pipeline: PipelinePolicy::default(),
+            defaults: ProcessingDefaults::default(),
         }
     }
 }

@@ -9,6 +9,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { AiCatalog, AppInfo, TrashedProject, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
 import { take, voiceTrack } from "./fixtures";
+import { FALLBACK_DEFAULTS } from "./defaults";
 import { DEFAULT_ENHANCE } from "./tracks";
 import { mulberry32 } from "./voiceprint";
 
@@ -95,6 +96,7 @@ let settings: Settings = {
 	llmDefault: "deepseek",
 	agents: [],
 	agentsDisconnected: [],
+	defaults: { ...FALLBACK_DEFAULTS },
 	hfMirror: true,
 };
 
