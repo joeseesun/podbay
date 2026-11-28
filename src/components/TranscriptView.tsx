@@ -25,27 +25,58 @@ interface Paragraph {
 	to: number;
 }
 
-function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] {
+/** 插话：对方短短一两句（≤ 3 个字词、≤ 1.5 秒），前后都紧挨着当前说话人。不另起一段，内联显示 */
+const ASIDE_WORDS = 3;
+const ASIDE_SECONDS = 1.5;
+const ASIDE_GAP = 1.2;
+
+/** 按说话人分段。先切成「同一说话人连续的字」，再把夹在同一人话中间的短插话并进去，避免一字一段 */
+export function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] {
+	const runs: Paragraph[] = [];
+	merged.forEach((word, index) => {
+		const last = runs[runs.length - 1];
+		if (last && last.track === word.track) last.to = index + 1;
+		else runs.push({ track: word.track, from: index, to: index + 1 });
+	});
+	const aside = (at: number, speaker: number) => {
+		const run = runs[at];
+		const before = runs[at - 1];
+		const after = runs[at + 1];
+		return (
+			run.track !== speaker &&
+			run.to - run.from <= ASIDE_WORDS &&
+			merged[run.to - 1].end - merged[run.from].start <= ASIDE_SECONDS &&
+			before?.track === speaker &&
+			after?.track === speaker &&
+			merged[run.from].start - merged[before.to - 1].end <= ASIDE_GAP &&
+			merged[after.from].start - merged[run.to - 1].end <= ASIDE_GAP
+		);
+	};
 	const out: Paragraph[] = [];
 	let current: Paragraph | null = null;
 	let chars = 0;
-	merged.forEach((word, index) => {
-		const previous = merged[index - 1];
-		const text = wordOf(project, word).text;
-		const previousText = previous ? wordOf(project, previous).text : "";
-		const breaks =
-			!current ||
-			word.track !== current.track ||
-			(previous && word.start - previous.end > 1.6) ||
-			(chars > 160 && /[。！？.!?]$/.test(previousText));
-		if (breaks) {
-			if (current) out.push(current);
-			current = { track: word.track, from: index, to: index + 1 };
-			chars = 0;
-		} else if (current) {
-			current.to = index + 1;
+	runs.forEach((run, at) => {
+		if (current && aside(at, current.track)) {
+			current.to = run.to;
+			return;
 		}
-		chars += text.length;
+		for (let index = run.from; index < run.to; index++) {
+			const previous = merged[index - 1];
+			const previousText = previous ? wordOf(project, previous).text : "";
+			const breaks =
+				!current ||
+				run.track !== current.track ||
+				(previous && merged[index].start - previous.end > 1.6) ||
+				(chars > 160 && /[。！？.!?]$/.test(previousText));
+			if (breaks) {
+				if (current) out.push(current);
+				current = { track: run.track, from: index, to: index + 1 };
+				chars = 0;
+			} else if (current) {
+				current.to = index + 1;
+			}
+			chars += wordOf(project, merged[index]).text.length;
+		}
 	});
 	if (current) out.push(current);
 	return out;
@@ -59,6 +90,8 @@ interface ParagraphProps {
 	takes: Take[];
 	track: Track;
 	color: string;
+	/** 每条音轨的颜色：段里的插话用对方的颜色 */
+	colors: string[];
 	start: number;
 	selFrom: number;
 	selTo: number;
@@ -84,6 +117,7 @@ const ParagraphView = memo(function ParagraphView({
 	takes,
 	track,
 	color,
+	colors,
 	start,
 	selFrom,
 	selTo,
@@ -154,8 +188,14 @@ const ParagraphView = memo(function ParagraphView({
 		else if (word.filler) className += " fill";
 		if (hitSet?.has(m)) className += m === activeHit ? " hit-current" : " hit";
 		if (m >= selFrom && m <= selTo) className += " sel";
+		const other = merged[m].track !== paragraph.track;
+		if (other) {
+			className += " aside";
+			if (merged[m - 1]?.track !== merged[m].track) className += " aside-start";
+			if (merged[m + 1]?.track !== merged[m].track) className += " aside-end";
+		}
 		parts.push(
-			<span key={m} data-m={m} className={className}>
+			<span key={m} data-m={m} className={className} style={other ? ({ "--aside": colors[merged[m].track] } as React.CSSProperties) : undefined}>
 				{text}
 			</span>,
 		);
@@ -236,6 +276,7 @@ export function TranscriptView({
 }: Props) {
 	const merged = useMemo(() => mergedWords(project), [project]);
 	const groups = useMemo(() => paragraphs(project, merged), [project, merged]);
+	const trackColors = useMemo(() => project.tracks.map((track) => trackColor(project, track)), [project]);
 	const inkIndex = useMemo(
 		() =>
 			buildInkIndex(
@@ -573,6 +614,7 @@ export function TranscriptView({
 						takes={project.takes}
 						track={track}
 						color={trackColor(project, track)}
+						colors={trackColors}
 						start={sessionToOutput(timeline, merged[paragraph.from].start)}
 						selFrom={inside ? selFrom : -1}
 						selTo={inside ? selTo : -2}

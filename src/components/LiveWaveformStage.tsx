@@ -1,14 +1,18 @@
 /**
  * [INPUT]: 依赖 lib/api（MarkerKind, SourceSpec）、lib/format（clock, VOICE_COLORS）、lib/theme（cssVar，按画布所在的局部主题取色）
- * [OUTPUT]: 导出 LiveWaveformStage 实时多轨滚动波形舞台及 LiveSample/LiveMarker 类型
+ * [OUTPUT]: 导出 LiveWaveformStage 实时多轨滚动波形舞台、RULER_H 及 LiveSample/LiveMarker 类型
  * [POS]: 录制台主舞台的「波形」视图，去掉顶部技术参数冗余条，为无稿自由对谈提供纯净波形与实时标记旗帜。
- *        compact 形态是提词/提纲舞台下方的细条：录音时不切走稿子也能看到实时波形，不画时间刻度、名牌与打点栏
+ *        lanes 形态给录制台底部的音轨区（RecordTracks）：细刻度尺 + 每条音轨一道，名牌交给 DOM 音轨头；
+ *        compact 形态是只画波形与录音头的细条
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type MutableRefObject, useEffect, useRef } from "react";
 import type { MarkerKind, SourceSpec } from "../lib/api";
 import { clock, VOICE_COLORS } from "../lib/format";
 import { cssVar } from "../lib/theme";
+
+/** 音轨形态顶部刻度尺的高度，音轨头要按它对齐 */
+export const RULER_H = 18;
 
 export interface LiveSample {
 	time: number;
@@ -32,6 +36,8 @@ interface Props {
 	paused: boolean;
 	/** 细条形态：只画波形与录音头 */
 	compact?: boolean;
+	/** 音轨形态：顶部细刻度尺，每条音轨一道，名牌由外面的音轨头（DOM）画 */
+	lanes?: boolean;
 }
 
 const MARKER_COLOR: Record<MarkerKind, string> = {
@@ -48,10 +54,11 @@ export function LiveWaveformStage({
 	elapsed,
 	paused,
 	compact = false,
+	lanes: laneMode = false,
 }: Props) {
 	const canvasRef = useRef<HTMLCanvasElement>(null);
-	const latestRef = useRef({ sources, markers, phase, elapsed, paused, compact });
-	latestRef.current = { sources, markers, phase, elapsed, paused, compact };
+	const latestRef = useRef({ sources, markers, phase, elapsed, paused, compact, laneMode });
+	latestRef.current = { sources, markers, phase, elapsed, paused, compact, laneMode };
 
 	useEffect(() => {
 		let frame = 0;
@@ -62,7 +69,7 @@ export function LiveWaveformStage({
 				if (ctx) {
 					const rect = canvas.getBoundingClientRect();
 					const width = Math.max(200, Math.floor(rect.width));
-					const height = Math.max(latestRef.current.compact ? 32 : 180, Math.floor(rect.height));
+					const height = Math.max(latestRef.current.compact ? 32 : latestRef.current.laneMode ? 40 : 180, Math.floor(rect.height));
 					const dpr = window.devicePixelRatio || 1;
 					if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
 						canvas.width = Math.round(width * dpr);
@@ -74,7 +81,8 @@ export function LiveWaveformStage({
 					const { sources, markers, phase, elapsed } = latestRef.current;
 					const lanes = Math.max(1, sources.length);
 					const compact = latestRef.current.compact;
-					const topPad = compact ? 0 : 32;
+					const laneMode = latestRef.current.laneMode;
+					const topPad = compact ? 0 : laneMode ? RULER_H : 32;
 					const laneH = (height - topPad) / lanes;
 					const history = historyRef.current;
 					const stepPx = 3; // 3px per 50ms => 60px/s
@@ -104,14 +112,17 @@ export function LiveWaveformStage({
 						ctx.fillStyle = light ? "rgba(24, 24, 27, 0.06)" : "rgba(255, 255, 255, 0.05)";
 						ctx.fillRect(x, topPad, 1, height - topPad);
 						ctx.fillStyle = light ? "#6c6c75" : "#787884";
-						ctx.fillText(clock(t), x + 4, topPad / 2);
+						const label = clock(t);
+						// 靠近录音头的刻度把字写在左边，免得被裁掉
+						const textX = x + 4 + ctx.measureText(label).width > width ? x - 4 - ctx.measureText(label).width : x + 4;
+						ctx.fillText(label, textX, topPad / 2 + (laneMode ? 1 : 0));
 					}
 
 					// Lanes
 					for (let s = 0; s < lanes; s++) {
 						const y0 = topPad + s * laneH;
 						const mid = y0 + laneH / 2;
-						const amp = compact ? Math.max(6, laneH / 2 - 3) : Math.max(18, laneH / 2 - 22);
+						const amp = compact || laneMode ? Math.max(6, laneH / 2 - 4) : Math.max(18, laneH / 2 - 22);
 						const color = VOICE_COLORS[s % VOICE_COLORS.length];
 						const source = sources[s];
 
@@ -152,7 +163,7 @@ export function LiveWaveformStage({
 							}
 						}
 
-						if (compact) continue;
+						if (compact || laneMode) continue;
 						// Minimalist hardware track label pill on top-left
 						const label = source ? `${source.name}${source.muted ? "（已静音）" : ""}` : "麦克风";
 						const pillW = Math.min(190, label.length * 11 + 30);
@@ -193,9 +204,9 @@ export function LiveWaveformStage({
 	}, [historyRef]);
 
 	return (
-		<div className={compact ? "live-wave-strip" : "live-wave-stage"}>
+		<div className={compact ? "live-wave-strip" : laneMode ? "live-wave-lanes" : "live-wave-stage"}>
 			<canvas ref={canvasRef} className="live-wave-canvas" />
-			{!compact && markers.length > 0 && (
+			{!compact && !laneMode && markers.length > 0 && (
 				<div className="live-markers-bar">
 					<span className="muted small-text">本次打点：</span>
 					{markers.slice(-6).map((m) => (

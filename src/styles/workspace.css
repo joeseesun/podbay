@@ -1472,3 +1472,20 @@ input[type="range"].ins-range {
 	flex-wrap: wrap;
 	gap: 6px;
 }
+
+/* 段落里对方的短插话：用对方的颜色、小一号，不另起一段 */
+.transcript .w.aside {
+	color: var(--aside);
+	font-size: 0.86em;
+	opacity: 0.85;
+}
+
+.transcript .w.aside-start::before {
+	content: "（";
+	color: var(--faint);
+}
+
+.transcript .w.aside-end::after {
+	content: "）";
+	color: var(--faint);
+}

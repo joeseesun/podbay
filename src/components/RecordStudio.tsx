@@ -6,6 +6,8 @@
  *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { RecordTracks } from "./RecordTracks";
+import { addSourceTo, autoSources, MirrorWatch, splitStereo, withNewDevices } from "../lib/sources";
 import { processingDefaults, updateDefaults } from "../lib/defaults";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
@@ -121,6 +123,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [levels, setLevels] = useState<number[]>([]);
 	const [clipCounts, setClipCounts] = useState<number[]>([]);
 	const [silentSeconds, setSilentSeconds] = useState<number[]>([]);
+	/** 同一设备的两条音轨电平一直一样：接收器多半在单声道模式 */
+	const [sameSignal, setSameSignal] = useState<[number, number] | null>(null);
+	const mirrorWatch = useRef(new MirrorWatch());
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
 	const hasVoice = project.tracks.some((track) => track.voiceClips.length > 0);
@@ -237,8 +242,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			.then((list) => {
 				setDevices(list);
 				if (initDefault) {
-					const first = list.find((device) => device.isDefault) ?? list[0];
-					if (first) setSources([{ device: first.name, channel: null, name: "主持人", gainDb: 0, muted: false }]);
+					// 有几支麦就配几条音轨；无线麦接收器按发射器拆左右；上次的组合在设备都在时恢复
+					const auto = autoSources(list, stored<SourceSpec[] | null>("studio.sources", null));
+					if (auto.length > 0) setSources(auto);
 					else notify("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。", { kind: "error" });
 				}
 			})
@@ -250,6 +256,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		const levelsOff = listen<LevelEvent>("record-levels", (event) => {
 			const payload = event.payload;
 			setLevels((previous) => payload.levels.map((level, index) => Math.max(level, (previous[index] ?? 0) * 0.72)));
+			const pair = mirrorWatch.current.push(sourcesRef.current, payload.levels);
+			if (pair) setSameSignal(pair);
 			setSilentSeconds(payload.silentSeconds ?? []);
 			if (payload.clipped?.some(Boolean)) {
 				setClipCounts((prev) =>
@@ -322,6 +330,40 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	);
 	const sourcesRef = useRef(sources);
 	sourcesRef.current = sources;
+	// 准备录音时每 3 秒看一眼设备：新插上的麦自动加音轨（无线麦接收器按发射器拆两条）
+	const devicesRef = useRef(devices);
+	devicesRef.current = devices;
+	useEffect(() => {
+		if (phase !== "setup") return;
+		const timer = window.setInterval(() => {
+			api
+				.listInputDevices()
+				.then((list) => {
+					const known = new Set(devicesRef.current.map((device) => device.name));
+					const appeared = list.filter((device) => !known.has(device.name));
+					if (list.length !== devicesRef.current.length || appeared.length > 0) setDevices(list);
+					if (appeared.length === 0) return;
+					setSources((current) => {
+						const next = withNewDevices(current, appeared);
+						if (next !== current) notify(`检测到新麦克风「${appeared[0].name}」，已加 ${next.length - current.length} 条音轨`);
+						return next;
+					});
+				})
+				.catch(() => undefined);
+		}, 3000);
+		return () => window.clearInterval(timer);
+	}, [phase]);
+
+	// 记住这次的音源组合，下次进录制台直接恢复
+	useEffect(() => {
+		if (sources.length > 0) store("studio.sources", sources);
+	}, [sources]);
+	// 换了音源组合就重新判断「两条一样」
+	const sourceLayout = sources.map((s) => `${s.device}#${s.channel}`).join("|");
+	useEffect(() => {
+		mirrorWatch.current.reset();
+		setSameSignal(null);
+	}, [sourceLayout]);
 
 	useEffect(() => {
 		if (phase !== "setup" || sourcesRef.current.length === 0) return;
@@ -411,30 +453,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		});
 	};
 
-	const addSource = () => {
-		const used = new Set(sources.map((source) => `${source.device}#${source.channel}`));
-		let next: SourceSpec | null = null;
-		for (const device of devices) {
-			const options = device.channels > 1 ? [...Array(device.channels).keys()] : [null];
-			for (const channel of options) {
-				if (!used.has(`${device.name}#${channel}`)) {
-					next = {
-						device: device.name,
-						channel,
-						name: device.isVirtual ? "远程嘉宾" : `嘉宾 ${sources.length}`,
-						gainDb: 0,
-						muted: false,
-					};
-					break;
-				}
-			}
-			if (next) break;
-		}
-		setSources([
-			...sources,
-			next ?? { device: devices[0]?.name ?? "", channel: null, name: `嘉宾 ${sources.length}`, gainDb: 0, muted: false },
-		]);
-	};
+	/** 双声道接收器（大疆 DJI Mic 等）加第二条时自动拆成左右声道，各录一个发射器 */
+	const addSource = () => setSources(addSourceTo(sources, devices));
+	const splitSource = (index: number) => setSources(splitStereo(sources, index));
 
 	const runSoundcheck = async () => {
 		if (sources.length === 0 || checkingSc) return;
@@ -920,7 +941,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					) : (
 						<div className="stage-empty">
 							<h3>还没有稿子</h3>
-							<p className="muted">有稿子可以开 AI 跟读提词；只想自由聊，直接点「开始录音」，录音时下方会显示实时波形。</p>
+							<p className="muted">有稿子可以开 AI 跟读提词；只想自由聊，直接点「开始录音」。下方音轨区能看到每支麦有没有进声。</p>
 							<div className="row">
 								<button type="button" className="primary icon-btn" onClick={() => setComposing(true)}>
 									<IconSparkles size={14} /> AI 写稿
@@ -935,17 +956,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						</div>
 					)}
 
-					{recordingNow && stageTab !== "wave" && !editing && (
-						<LiveWaveformStage
-							compact
-							sources={sources}
-							historyRef={waveHistoryRef}
-							markers={liveMarkers}
-							phase={phase}
-							elapsed={elapsed}
-							paused={paused}
-						/>
-					)}
 
 					{countdown !== null && (
 						<button type="button" className="countdown" onClick={cancelCountdown} aria-label="取消倒计时">
@@ -956,6 +966,20 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					)}
 				</section>
 			</div>
+
+			{/* 像剪辑台一样看得到音轨在走：有几支麦就几条，准备时也在走 */}
+			{sources.length > 0 && (
+				<RecordTracks
+					sources={sources}
+					devices={devices}
+					levels={levels}
+					historyRef={waveHistoryRef}
+					markers={liveMarkers}
+					phase={phase}
+					elapsed={elapsed}
+					paused={paused}
+				/>
+			)}
 
 			<SoundboardBar
 				open={soundboardOpen}
@@ -995,6 +1019,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 										scReport={scReport}
 										onRefreshDevices={() => loadDevices(false)}
 										onAddSource={addSource}
+										onSplitSource={splitSource}
+										sameSignal={sameSignal}
 										onRemoveSource={(idx) => setSources((prev) => prev.filter((_, i) => i !== idx))}
 										onUpdateSource={updateSource}
 										onToggleMute={toggleMute}

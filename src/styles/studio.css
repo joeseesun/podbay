@@ -268,15 +268,6 @@
 	pointer-events: none;
 }
 
-/* 细条出现时，提词进度与剩余时间让到它上方 */
-.studio.live .prompter-eta {
-	bottom: 70px;
-}
-
-.studio.live .prompter-progress {
-	bottom: 56px;
-}
-
 .live-wave-canvas {
 	flex: 1;
 	width: 100%;
@@ -620,4 +611,91 @@
 	font-size: 17px;
 	line-height: 1.75;
 	color: var(--text);
+}
+
+/* ============================== 录制台底部音轨区（RecordTracks） ============================== */
+.record-tracks {
+	display: flex;
+	flex: none;
+	overflow-y: auto;
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+}
+
+.record-track-heads {
+	width: 210px;
+	flex: none;
+	border-right: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.record-track-head {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-rows: 1fr auto;
+	align-items: center;
+	column-gap: 8px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--line);
+}
+
+.record-track-head .dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+}
+
+.record-track-head .names {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.25;
+}
+
+.record-track-head .names strong {
+	color: var(--text-strong);
+	font-size: 12.5px;
+}
+
+.record-track-head .names span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11px;
+}
+
+.record-track-head.muted {
+	opacity: 0.55;
+}
+
+.record-track-meter {
+	grid-column: 1 / -1;
+	height: 3px;
+	margin-top: 4px;
+	overflow: hidden;
+	border-radius: 999px;
+	background: var(--line-2);
+}
+
+.record-track-meter > span {
+	display: block;
+	height: 100%;
+	background: var(--ok);
+	transition: width 0.06s linear;
+}
+
+.record-tracks.rolling .record-track-meter > span {
+	background: var(--rec);
+}
+
+.record-track-lanes {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+}
+
+.live-wave-lanes {
+	position: absolute;
+	inset: 0;
+	display: flex;
 }

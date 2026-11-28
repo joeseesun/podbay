@@ -336,7 +336,10 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		const item = projects.find((entry) => entry.id === args.id);
 		if (item) item.name = String(args.name);
 	},
-	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
+	list_input_devices: () => [
+		{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false },
+		{ name: "DJI MIC 3", channels: 2, sampleRate: 48000, isDefault: false, isBluetooth: false, isVirtual: false },
+	],
 	list_soundboard_pads: () =>
 		[
 			["intro", "开场和弦"],

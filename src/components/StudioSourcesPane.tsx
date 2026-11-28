@@ -4,6 +4,7 @@
  * [POS]: RecordStudio 的准备态侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 录音音量微调、去套框 4 秒自动设音量试音、折叠录制选项（录完自动整理、接着录 / 从播放头录）与远程连线指引
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { canSplit, channelLabel } from "../lib/sources";
 import { useState } from "react";
 import type { InputDevice, SoundcheckReport, SourceSpec, Timeline } from "../lib/api";
 import { clock } from "../lib/format";
@@ -44,6 +45,10 @@ interface Props {
 	onRefreshDevices: () => void;
 	onAddSource: () => void;
 	onRemoveSource: (index: number) => void;
+	/** 把一条「全部声道混合」拆成左右两条 */
+	onSplitSource: (index: number) => void;
+	/** 同一设备的两条音轨电平一直一样 */
+	sameSignal: [number, number] | null;
 	onUpdateSource: (index: number, patch: Partial<SourceSpec>) => void;
 	onToggleMute: (index: number) => void;
 	onGainChange: (index: number, gainDb: number) => void;
@@ -164,13 +169,23 @@ export function StudioSourcesPane(props: Props) {
 										props.onUpdateSource(index, { channel: event.target.value === "" ? null : Number(event.target.value) })
 									}
 								>
-									<option value="">全部声道混合</option>
+									<option value="">全部声道混合（一个人）</option>
 									{[...Array(device.channels).keys()].map((channel) => (
 										<option key={channel} value={channel}>
-											输入通道 {channel + 1}
+											{channelLabel(device, channel)}
 										</option>
 									))}
 								</select>
+							)}
+							{!recordingNow && canSplit(sources, index, devices) && (
+								<button type="button" className="device-hint split-hint" onClick={() => props.onSplitSource(index)}>
+									两个发射器？拆成左右两条音轨（发射器 1、2 各一条）
+								</button>
+							)}
+							{props.sameSignal?.[0] === index && (
+								<div className="device-hint warn">
+									这两条音轨的声音几乎一样：接收器可能在「单声道」模式。请在接收器设置里把声道切到「立体声」，发射器 1 进左声道、2 进右声道。
+								</div>
 							)}
 							<label className="th-row th-slider" title="拖动调节麦克风录音音量，双击滑块一键归零">
 								<span>录音音量</span>

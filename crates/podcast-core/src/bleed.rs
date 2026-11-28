@@ -1,6 +1,9 @@
 //! Each microphone also hears the other speakers, so two tracks can both
 //! transcribe the same moment. The word belongs to the track where that
 //! moment is clearly loudest; the quieter copies are crosstalk.
+//! Two tracks that transcribed the same word at the same moment also keep only
+//! the louder copy, even when the gap is under the margin (a mono receiver can
+//! hand one mix to both tracks).
 use crate::energy::EnergyEnvelope;
 use crate::model::Word;
 use crate::wav::AudioAsset;
@@ -50,6 +53,28 @@ fn silence_at(envelope: &EnergyEnvelope, t: f64) -> Option<(f64, f64)> {
         .map(|run| (run.start, run.end))
 }
 
+/// 同一个字在两条音轨上起点相差不超过这么多，算同一次发音
+const ECHO_WINDOW: f64 = 0.35;
+/// 两边响度差在这以内算一样响：保留靠前的音轨
+const TIE_DB: f32 = 0.5;
+
+/// 比较用的字：去掉标点与空白，拉丁字母不分大小写
+fn key(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// 另一条音轨在差不多同一时刻也转出了同一个字
+fn echoed(words: &[Word], offset: f64, text: &str, start: f64) -> bool {
+    let first = words.partition_point(|word| offset + word.start < start - ECHO_WINDOW);
+    words[first..]
+        .iter()
+        .take_while(|word| offset + word.start <= start + ECHO_WINDOW)
+        .any(|word| key(&word.text) == text)
+}
+
 /// The speech the bleed copies can sit this far from the mis-stamped word:
 /// DTW stretches quiet crosstalk tokens across the pause that follows.
 const DRIFT_TOLERANCE: f64 = 3.0;
@@ -93,6 +118,22 @@ pub fn crosstalk(sources: &[Source<'_>], margin_db: f32) -> Vec<Vec<usize>> {
                 level_db(other.asset, other.offset, start, end) - own > margin_db
             });
             if louder_elsewhere {
+                drops[index].push(word_index);
+                continue;
+            }
+            // 同一个字两条都有：两支麦录到的是同一次发音（串音，或单声道接收器把一份混音给了两条）。
+            // 留响的那条；一样响时留靠前的音轨，避免两边都删
+            let text = key(&word.text);
+            let duplicate = !text.is_empty()
+                && sources.iter().enumerate().any(|(other_index, other)| {
+                    if other_index == index || !echoed(other.words, other.offset, &text, start) {
+                        return false;
+                    }
+                    let own = *own.get_or_insert_with(|| level_db(source.asset, source.offset, start, end));
+                    let theirs = level_db(other.asset, other.offset, start, end);
+                    theirs > own + TIE_DB || ((theirs - own).abs() <= TIE_DB && other_index < index)
+                });
+            if duplicate {
                 drops[index].push(word_index);
                 continue;
             }
@@ -150,6 +191,36 @@ mod tests {
         let path = dir.path().join(name);
         write_wav(&path, samples, 1, SAMPLE_RATE).unwrap();
         AudioAsset::open(&path).unwrap()
+    }
+
+    #[test]
+    fn identical_copies_keep_one_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples = bursts(1.0, 0.5, &[(0.2, 0.6)]);
+        let a = write(&dir, "a.wav", &samples);
+        let b = write(&dir, "b.wav", &samples);
+        let left = vec![word("喂", 0.2, 0.4), word("，", 0.4, 0.45)];
+        let right = vec![word("喂", 0.25, 0.42)];
+        let drops = crosstalk(
+            &[Source { words: &left, asset: &a, offset: 0.0 }, Source { words: &right, asset: &b, offset: 0.0 }],
+            6.0,
+        );
+        assert_eq!(drops, vec![Vec::<usize>::new(), vec![0]]);
+    }
+
+    #[test]
+    fn slightly_quieter_duplicate_drops_even_under_margin() {
+        let dir = tempfile::tempdir().unwrap();
+        let loud = write(&dir, "a.wav", &bursts(1.0, 0.5, &[(0.2, 0.6)]));
+        let mix = write(&dir, "b.wav", &bursts(1.0, 0.3, &[(0.2, 0.6)]));
+        let host = vec![word("喂", 0.2, 0.4)];
+        let other = vec![word("喂", 0.2, 0.4)];
+        // 第二条只轻 4 dB（不到 6 dB 门槛），但是同一个字：仍算重复
+        let drops = crosstalk(
+            &[Source { words: &other, asset: &mix, offset: 0.0 }, Source { words: &host, asset: &loud, offset: 0.0 }],
+            6.0,
+        );
+        assert_eq!(drops, vec![vec![0], Vec::<usize>::new()]);
     }
 
     #[test]
