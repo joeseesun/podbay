@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、VoicePart、PartSource、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -52,8 +52,24 @@ export interface Track {
 	words: Word[];
 	language: string | null;
 	clips: Clip[];
+	/** 人声片段：按 start 排序、首尾相接覆盖整段素材；为空 = 整轨一段 */
+	parts: VoicePart[];
 	duck: boolean;
 	duckDb: number;
+}
+
+/** 人声片段用哪一版声音："auto" 跟随整轨设置 */
+export type PartSource = "auto" | "original" | "enhanced";
+
+/** 人声轨上拆分点之间的一段。时间是素材内秒数（不含 track.offset） */
+export interface VoicePart {
+	id: string;
+	start: number;
+	end: number;
+	gainDb: number;
+	fadeIn: number;
+	fadeOut: number;
+	source: PartSource;
 }
 
 export interface Span {

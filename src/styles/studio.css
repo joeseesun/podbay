@@ -255,6 +255,28 @@
 	background: var(--panel);
 }
 
+/* 提词/提纲舞台底部的实时波形细条：录音时才出现，不遮正文中部 */
+.live-wave-strip {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 56px;
+	display: flex;
+	border-top: 1px solid var(--line);
+	background: var(--bg);
+	pointer-events: none;
+}
+
+/* 细条出现时，提词进度与剩余时间让到它上方 */
+.studio.live .prompter-eta {
+	bottom: 70px;
+}
+
+.studio.live .prompter-progress {
+	bottom: 56px;
+}
+
 .live-wave-canvas {
 	flex: 1;
 	width: 100%;

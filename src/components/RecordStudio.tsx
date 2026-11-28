@@ -908,6 +908,18 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						</div>
 					)}
 
+					{recordingNow && stageTab !== "wave" && !editing && (
+						<LiveWaveformStage
+							compact
+							sources={sources}
+							historyRef={waveHistoryRef}
+							markers={liveMarkers}
+							phase={phase}
+							elapsed={elapsed}
+							paused={paused}
+						/>
+					)}
+
 					{countdown !== null && (
 						<button type="button" className="countdown" onClick={cancelCountdown} aria-label="取消倒计时">
 							{prerollActive && <div className="badge ok">Pre-roll 前置预听中 — 接住语气准备开讲</div>}

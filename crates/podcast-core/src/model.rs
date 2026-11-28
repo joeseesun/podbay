@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 serde 序列化；依赖 enhance::{EnhanceOptions, EnhanceReport} 作为人声轨的美化处方与实测结果
- * [OUTPUT]: 导出 Project、Track、TrackKind、Word、Clip、Span、PauseRule、Marker 等节目数据模型与 db_to_gain
+ * [OUTPUT]: 导出 Project、Track、TrackKind、Word、Clip、VoicePart、PartSource、Span、PauseRule、Marker 等节目数据模型与 db_to_gain
  * [POS]: podcast-core 的节目文件（project.json）结构真相。字段一律 serde(default)，旧节目缺字段照常读入。
- *        人声轨同时记原声、成品、降噪中间结果三份素材名，原始录音永不改写
+ *        人声轨同时记原声、成品、降噪中间结果三份素材名，原始录音永不改写。
+ *        人声片段 VoicePart 是叠在剪辑表上的属性层（音量、淡入淡出、声音版本），拆分在前端完成
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use serde::{Deserialize, Serialize};
@@ -45,6 +46,48 @@ pub struct Word {
     pub end: f64,
     pub deleted: bool,
     pub filler: Option<String>,
+}
+
+/// 人声片段用哪一版声音
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PartSource {
+    /// 跟随整轨的「成片用处理后 / 原声」设置
+    #[default]
+    Auto,
+    /// 这一段用原声（比如处理过度的地方）
+    Original,
+    /// 这一段用处理后的声音
+    Enhanced,
+}
+
+/// 人声轨上的一个片段：拆分点之间的区间，挂着这一段自己的音量、淡入淡出与声音版本。
+/// 片段是叠在剪辑表上的属性层：删字、剪选区仍由 Timeline 统一处理，多轨同步不受影响。
+/// 时间用素材内秒数（不含 Track::offset），调对齐偏移时片段跟着素材走
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VoicePart {
+    pub id: String,
+    pub start: f64,
+    pub end: f64,
+    pub gain_db: f32,
+    pub fade_in: f64,
+    pub fade_out: f64,
+    pub source: PartSource,
+}
+
+impl Default for VoicePart {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            start: 0.0,
+            end: 0.0,
+            gain_db: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            source: PartSource::Auto,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,6 +139,7 @@ pub struct Track {
     pub gain_db: f32,
     pub pan: f32,
     pub muted: bool,
+    /// 已废弃：界面不再提供独奏，混音器忽略它。只为旧节目读取兼容保留
     pub solo: bool,
     pub asset: Option<String>,
     pub enhanced_asset: Option<String>,
@@ -112,6 +156,8 @@ pub struct Track {
     pub words: Vec<Word>,
     pub language: Option<String>,
     pub clips: Vec<Clip>,
+    /// 人声片段，按 start 排序、首尾相接覆盖整段素材。为空 = 整轨一段、无片段设置
+    pub parts: Vec<VoicePart>,
     pub duck: bool,
     pub duck_db: f32,
 }
@@ -138,6 +184,7 @@ impl Default for Track {
             words: Vec::new(),
             language: None,
             clips: Vec::new(),
+            parts: Vec::new(),
             duck: true,
             duck_db: -14.0,
         }
@@ -152,6 +199,18 @@ impl Track {
             return Some(enhanced);
         }
         self.asset.as_deref()
+    }
+
+    /// 片段视图：没有拆分过时返回覆盖整段素材的一个默认片段
+    pub fn voice_parts(&self) -> Vec<VoicePart> {
+        if self.parts.is_empty() {
+            vec![VoicePart {
+                end: self.duration.max(0.0),
+                ..VoicePart::default()
+            }]
+        } else {
+            self.parts.clone()
+        }
     }
 
     /// 播放原声时补的增益（dB），让原声与成品同响度。没有美化结果时为 0

@@ -41,6 +41,7 @@ function makeProject(words: Word[], markerTime: number): Project {
 				words,
 				language: "zh",
 				clips: [],
+				parts: [],
 				duck: false,
 				duckDb: -14,
 			},

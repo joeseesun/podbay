@@ -121,6 +121,21 @@
 	border-bottom: 1px solid var(--line);
 }
 
+.track-header.selected {
+	background: var(--accent-soft);
+}
+
+.track-header:has(.th-status) {
+	cursor: pointer;
+}
+
+.th-status {
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .th-row {
 	display: flex;
 	align-items: center;

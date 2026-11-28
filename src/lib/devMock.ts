@@ -156,8 +156,8 @@ function project(id: string): ProjectView {
 		createdAt: summary.createdAt,
 		updatedAt: summary.updatedAt,
 		tracks: summary.duration === 0 ? [] : [
-			{ id: "t1", name: "乔木", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a1.wav", enhancedAsset: "a1.wav", useEnhanced: true, repairedAsset: "a1.wav", enhance: { ...MOCK_ENHANCE }, enhanceReport: MOCK_REPORT, offset: 0, duration: 60, words: voice, language: "zh", clips: [], duck: false, duckDb: -12 },
-			{ id: "t2", name: "嘉宾", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a2.wav", enhancedAsset: null, useEnhanced: false, repairedAsset: null, enhance: { ...MOCK_ENHANCE }, enhanceReport: null, offset: 0, duration: 60, words: [], language: "zh", clips: [], duck: false, duckDb: -12 },
+			{ id: "t1", name: "乔木", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a1.wav", enhancedAsset: "a1.wav", useEnhanced: true, repairedAsset: "a1.wav", enhance: { ...MOCK_ENHANCE }, enhanceReport: MOCK_REPORT, offset: 0, duration: 60, words: voice, language: "zh", clips: [], parts: [], duck: false, duckDb: -12 },
+			{ id: "t2", name: "嘉宾", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a2.wav", enhancedAsset: null, useEnhanced: false, repairedAsset: null, enhance: { ...MOCK_ENHANCE }, enhanceReport: null, offset: 0, duration: 60, words: [], language: "zh", clips: [], parts: [], duck: false, duckDb: -12 },
 		],
 		manualCuts: [],
 		pauseRule: { enabled: false, longerThan: 1.2, keep: 0.5 },

@@ -204,12 +204,6 @@
 .selection-pill kbd,
 .empty-card kbd {
 	margin-left: 2px;
-	padding: 0 4px;
-	border-radius: 3px;
-	background: var(--line);
-	font-family: var(--font-mono);
-	font-size: 10.5px;
-	opacity: 0.75;
 }
 
 .para {
@@ -760,31 +754,62 @@
 	cursor: default;
 }
 
-.voice-ab-bar {
+/* 试听对比：标题 + 三段开关 + 随选择变化的一句说明 */
+.voice-compare {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
+	flex-direction: column;
 	gap: 8px;
-	padding: 6px 10px;
+	padding: 10px 12px;
 	border-radius: var(--radius);
 	border: 1px solid var(--line);
 	background: var(--panel-2);
 }
 
-.voice-ab-bar {
-	flex-wrap: wrap;
+.voice-compare-switch {
+	align-self: stretch;
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
 }
 
-.voice-ab-bar kbd {
-	font-size: 10.5px;
-}
-
-.voice-removed-hint {
+.voice-compare-hint {
 	margin: 0;
-	padding: 6px 10px;
-	border-radius: var(--radius);
-	background: var(--amber-soft);
-	color: var(--text);
+	line-height: 1.5;
+}
+
+.voice-compare-hint.warn {
+	color: var(--amber);
+}
+
+/* 卡片分段的小标题：主标题 + 右侧淡色补充 */
+.voice-block {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.voice-block-title {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--text-strong);
+}
+
+.voice-block-title .muted {
+	font-weight: 400;
+	font-size: 11px;
+}
+
+.voice-intro {
+	margin: 0;
+	line-height: 1.5;
+}
+
+.track-list > li.voice-track-card.focused {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
 }
 
 /* 声音卡里的实测结论：✓ 做了，· 判断后没必要做 */

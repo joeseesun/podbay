@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
+ * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceParts；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
  * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
- * [POS]: 多轨波形画布，支持剪辑后/原始双视图、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪
+ * [POS]: 多轨波形画布，支持剪辑后/原始双视图、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪；
+ *        点人声波形选中所在片段（同时照常定位播放头），画片段分界、选中描边与淡入淡出斜线
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { onPeaks, PEAKS_PER_SECOND, peaksFor } from "../lib/peaks";
 import { playback } from "../lib/stores";
 import { cssVar, useAppearance, useTheme } from "../lib/theme";
 import { contentEnd, outputToSession, sessionToOutput } from "../lib/timeline";
+import { type PartRef, partAt, voiceParts } from "../lib/voiceParts";
 import type { ProjectHandle } from "../lib/useProject";
 
 export const RULER = 28;
@@ -47,6 +49,9 @@ interface Props {
 	setSelection: (span: Span | null) => void;
 	selectedClip: string | null;
 	setSelectedClip: (id: string | null) => void;
+	/** 选中的人声片段；点人声波形即选中所在那一段 */
+	selectedPart: PartRef | null;
+	setSelectedPart: (part: PartRef | null) => void;
 	onSeek: (output: number) => void;
 	commit: ProjectHandle["commit"];
 	follow: boolean;
@@ -125,7 +130,7 @@ export function TimelineCanvas(props: Props) {
 		if (!canvas) return;
 		const context = canvas.getContext("2d");
 		if (!context) return;
-		const { project, timeline, mode, pps, selectedClip } = latest.current;
+		const { project, timeline, mode, pps, selectedClip, selectedPart } = latest.current;
 		const { width, scroll } = size.current;
 		const height = RULER + project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
 		const ratio = window.devicePixelRatio || 1;
@@ -164,7 +169,6 @@ export function TimelineCanvas(props: Props) {
 		let top = RULER;
 		const voiceTop = RULER;
 		let voiceBottom = RULER;
-		const anySolo = project.tracks.some((track) => track.solo);
 		project.tracks.forEach((track, trackIndex) => {
 			const lane = laneHeight(track);
 			context.fillStyle = light
@@ -181,7 +185,7 @@ export function TimelineCanvas(props: Props) {
 			context.fillStyle = light ? "rgba(24,24,27,0.05)" : "rgba(255,255,255,0.045)";
 			context.fillRect(0, Math.round(top + lane / 2), width, 1);
 			const color = trackColor(project, track);
-			const audible = !track.muted && (!anySolo || track.solo);
+			const audible = !track.muted;
 			const alpha = audible ? 0.92 : 0.28;
 			if (track.kind === "voice") {
 				voiceBottom = top + lane;
@@ -227,6 +231,41 @@ export function TimelineCanvas(props: Props) {
 				} else {
 					context.fillStyle = "#5b6b84";
 					context.fillText(asset ? "加载波形…" : "无音频", 10, middle - 6);
+				}
+				// 人声片段：选中段铺底色描边，分界画竖线，淡入淡出画斜线
+				const parts = voiceParts(track);
+				for (const part of parts) {
+					const x0 = sessionToView(track.offset + part.start) * pps - scroll;
+					const x1 = sessionToView(track.offset + part.end) * pps - scroll;
+					if (x1 < 0 || x0 > width) continue;
+					const chosen = selectedPart?.trackId === track.id && selectedPart.partId === part.id;
+					if (chosen) {
+						context.fillStyle = hexAlpha(color, 0.14);
+						context.fillRect(x0, top + 2, Math.max(2, x1 - x0), lane - 4);
+						context.strokeStyle = hexAlpha(color, 0.9);
+						context.lineWidth = 1.5;
+						context.strokeRect(x0 + 0.75, top + 2.75, Math.max(2, x1 - x0) - 1.5, lane - 5.5);
+					}
+					if (part.start > 0.001 && x0 >= 0) {
+						context.fillStyle = light ? "rgba(24,24,27,0.55)" : "rgba(255,255,255,0.6)";
+						context.fillRect(Math.round(x0), top + 2, 1.5, lane - 4);
+					}
+					context.strokeStyle = light ? "rgba(24,24,27,0.5)" : "rgba(255,255,255,0.55)";
+					context.lineWidth = 1;
+					if (part.fadeIn > 0) {
+						const fx = sessionToView(track.offset + part.start + part.fadeIn) * pps - scroll;
+						context.beginPath();
+						context.moveTo(x0, top + lane - 3);
+						context.lineTo(fx, top + 3);
+						context.stroke();
+					}
+					if (part.fadeOut > 0) {
+						const fx = sessionToView(track.offset + part.end - part.fadeOut) * pps - scroll;
+						context.beginPath();
+						context.moveTo(fx, top + 3);
+						context.lineTo(x1, top + lane - 3);
+						context.stroke();
+					}
 				}
 				if (pps >= 60) {
 					context.font = "12px 'Noto Sans SC', -apple-system, sans-serif";
@@ -508,12 +547,19 @@ export function TimelineCanvas(props: Props) {
 					const kind = x - x0 < 8 ? "left" : x1 - x < 8 ? "right" : "move";
 					drag.current = { kind, startX: x, anchor: view, moved: false, trackIndex, clip };
 					latest.current.setSelectedClip(clip.id);
+					latest.current.setSelectedPart(null);
 					dirty.current.base = true;
 					return;
 				}
 			}
 		}
 		latest.current.setSelectedClip(null);
+		if (track?.kind === "voice") {
+			const local = viewToSession(view) - track.offset;
+			latest.current.setSelectedPart({ trackId: track.id, partId: partAt(track, local).id });
+		} else {
+			latest.current.setSelectedPart(null);
+		}
 		drag.current = { kind: "select", startX: x, anchor: view, moved: false };
 	};
 

@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
+ * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useVoicePartEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
- * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏与底部时间线，未转写也保留右侧 348px「声音工作室」；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏；有音轨就展开底部时间线（录完、导入后同样展开）；未转写也保留右侧 348px「声音工作室」；
+ *        选中人声轨（voiceFocus）= 打开声音页并定位到该说话人，不直接开跑处理；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
  *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -28,6 +29,8 @@ import {
 } from "../lib/timeline";
 import { newId, useClipEdits } from "../lib/useClipEdits";
 import { useProject } from "../lib/useProject";
+import { useVoicePartEdits } from "../lib/useVoicePartEdits";
+import type { PartRef } from "../lib/voiceParts";
 import { EditEmptyState } from "./EditEmptyState";
 import { EditorTimeline } from "./EditorTimeline";
 import { IconUpload } from "./Icons";
@@ -72,6 +75,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [fitSignal, setFitSignal] = useState(0);
 	const [selection, setSelection] = useState<Span | null>(null);
 	const [selectedClip, setSelectedClip] = useState<string | null>(null);
+	/** 选中的人声片段（与音乐片段互斥） */
+	const [selectedPart, setSelectedPart] = useState<PartRef | null>(null);
 	const [wordSel, setWordSel] = useState<WordSelection | null>(null);
 	const [editTrigger, setEditTrigger] = useState(0);
 	const [reviewSignal, setReviewSignal] = useState(0);
@@ -79,7 +84,10 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [tab, setTab] = useState<Tab>(() => (hasInitialWords ? "clean" : "enhance"));
 	const [sideOpen, setSideOpen] = useState(true);
 	const [outlineOpen, setOutlineOpen] = useState(false);
-	const [timelineOpen, setTimelineOpen] = useState(false);
+	// 有音轨就默认展开时间线：录完、导入后直接看到音轨（用户反馈）
+	const [timelineOpen, setTimelineOpen] = useState(() => initial.project.tracks.length > 0);
+	/** 选中的人声轨：右侧「声音」页定位到它 */
+	const [voiceFocus, setVoiceFocus] = useState<string | null>(null);
 	const [timelineHeight, setTimelineHeight] = useState(256);
 	const [splitting, setSplitting] = useState(false);
 	// 三台：没有人声轨时先进录制台（DESIGN.md §2）
@@ -152,6 +160,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				const paths = event.payload.paths.filter((p) => AUDIO_EXTENSIONS.includes(p.split(".").pop()?.toLowerCase() ?? ""));
 				if (paths.length > 0) {
 					setStage("edit");
+					setTimelineOpen(true);
 					api.importAudio({ projectId: project.id, paths, kind: "voice", at: 0 }).catch(fail);
 				}
 				else if (event.payload.paths.length > 0) say("拖入的文件中没有支持的音频或视频格式。", "error");
@@ -322,6 +331,14 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	);
 
 	const { clipInfo, splitSelectedClip, deleteClip } = useClipEdits({ project, commit, selectedClip, setSelectedClip, say });
+	const { partInfo, splitSelectedPart, cutSelectedPart } = useVoicePartEdits({
+		project,
+		timeline,
+		commit,
+		selectedPart,
+		setSelectedPart,
+		say,
+	});
 
 	const restoreCut = useCallback(
 		(span: Span) => {
@@ -359,6 +376,10 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		cutSelection,
 		selectedClip,
 		setSelectedClip,
+		selectedPart,
+		setSelectedPart,
+		splitSelectedPart,
+		cutSelectedPart,
 		deleteClip,
 		splitSelectedClip,
 		addMarker,
@@ -435,11 +456,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		});
 	};
 
+	/** 先选中、再处理：选中人声轨只打开它的声音卡片，处理由卡片里的按钮或改设置触发 */
 	const enhanceOne = (trackId: string) => {
 		setSideOpen(true);
 		setTab("enhance");
-		const track = project.tracks.find((item) => item.id === trackId);
-		if (track) api.enhanceTrack(project.id, trackId, track.enhance).catch(fail);
+		setVoiceFocus(trackId);
 	};
 
 	const alignClap = async () => {
@@ -558,6 +579,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onSettings={() => onSettings("asr")}
 					onClose={() => setStage("edit")}
 					onRecorded={(view, options) => {
+						setTimelineOpen(true);
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
 						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
@@ -701,6 +723,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 										onImportMusic={() => void importFiles("music", false, null)}
 										onInfo={say}
 										onError={fail}
+										focusTrackId={voiceFocus}
 									/>
 								)}
 							</div>
@@ -721,6 +744,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					follow={follow}
 					selection={selection}
 					selectedClip={selectedClip}
+					selectedPart={selectedPart}
+					partInfo={partInfo}
+					onSelectedPart={setSelectedPart}
+					onSplitPart={splitSelectedPart}
+					onCutPart={cutSelectedPart}
 					clipInfo={clipInfo}
 					commit={commit}
 					onStartResize={startResize}
@@ -743,6 +771,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onRestoreCut={restoreCut}
 					onTranscribe={(id) => void transcribe([id])}
 					onEnhance={enhanceOne}
+					selectedTrackId={voiceFocus}
 					onImportMusic={(id) => void importFiles("music", false, id ?? null)}
 					onAlignClap={() => void alignClap()}
 				/>

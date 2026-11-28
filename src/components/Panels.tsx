@@ -23,12 +23,15 @@ export function EnhancePanel({
 	onImportMusic,
 	onInfo,
 	onError,
+	focusTrackId = null,
 }: {
 	project: Project;
 	commit: ProjectHandle["commit"];
 	onImportMusic: () => void;
 	onInfo: (text: string) => void;
 	onError: (error: unknown) => void;
+	/** 时间线上选中的人声轨，声音页定位到它 */
+	focusTrackId?: string | null;
 }) {
 	const setGain = (trackId: string, gainDb: number) =>
 		commit(
@@ -39,8 +42,7 @@ export function EnhancePanel({
 
 	return (
 		<div className="panel sound-studio">
-			<p className="muted small-text">声音已在一键成片里处理好，这里用来对比和微调。原始录音永不改写。</p>
-			<VoicePanel project={project} commit={commit} onError={onError} />
+			<VoicePanel project={project} commit={commit} onError={onError} focusTrackId={focusTrackId} />
 
 			<section className="music-studio-section" aria-label="背景配乐">
 				{music.length > 0 && (

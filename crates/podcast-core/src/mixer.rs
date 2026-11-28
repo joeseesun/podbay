@@ -1,15 +1,16 @@
 /**
- * [INPUT]: 依赖 model::{Project, Track, TrackKind, db_to_gain}、timeline::Timeline 与 wav::{AudioAsset, WavWriter}
+ * [INPUT]: 依赖 model::{Project, Track, TrackKind, VoicePart, PartSource, db_to_gain}、timeline::Timeline 与 wav::{AudioAsset, WavWriter}
  * [OUTPUT]: 导出 Mixer、MixState、Monitor、frames 与 render_to_wav
  * [POS]: podcast-core 的 48 kHz 多轨混音器。播放器与导出共用 render，所以试听即成片。
  *        Monitor 只影响试听：Product 听成片设置，Original 听原声，Removed 听原声减降噪结果（被拿掉的声音）。
- *        原声一律按 Track::original_trim_db 补偿到与成品同响度，对比不骗耳朵（VOICE.md §8.3）。导出固定用 Product
+ *        人声轨按 VoicePart 拆成片段：每段自选素材（跟随整轨/原声/处理后）、片段音量与淡入淡出。
+ *        音轨只看静音，独奏已废弃。原声一律按 Track::original_trim_db 补偿到与成品同响度，对比不骗耳朵（VOICE.md §8.3）。导出固定用 Product
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::model::{Project, TrackKind, db_to_gain};
+use crate::model::{PartSource, Project, Track, TrackKind, db_to_gain};
 use crate::timeline::Timeline;
 use crate::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
 
@@ -46,13 +47,120 @@ pub enum Monitor {
     Removed,
 }
 
-struct VoiceLane {
+/// 一条人声轨上的一个片段，时间是素材内帧号。首段向前、末段向后延伸到无穷，保证片段之间不留缝
+struct LanePart {
+    start: i64,
+    end: i64,
     asset: Arc<AudioAsset>,
     /// Removed 模式下从 asset 里减掉的降噪结果
     minus: Option<Arc<AudioAsset>>,
+    /// 片段音量 × 同响度补偿
+    gain: f32,
+    /// 淡入从片段真实起点算，淡出到真实终点（start/end 对首末段做了延伸）
+    fade_from: i64,
+    fade_to: i64,
+    fade_in: i64,
+    fade_out: i64,
+}
+
+impl LanePart {
+    #[inline]
+    fn envelope(&self, frame: i64) -> f32 {
+        let mut gain = self.gain;
+        if self.fade_in > 0 && frame < self.fade_from + self.fade_in {
+            gain *= ((frame - self.fade_from) as f32 / self.fade_in as f32).clamp(0.0, 1.0);
+        }
+        if self.fade_out > 0 && frame > self.fade_to - self.fade_out {
+            gain *= ((self.fade_to - frame) as f32 / self.fade_out as f32).clamp(0.0, 1.0);
+        }
+        gain
+    }
+}
+
+struct VoiceLane {
+    parts: Vec<LanePart>,
     offset: i64,
     left: f32,
     right: f32,
+}
+
+impl VoiceLane {
+    /// 从素材内帧号 `local` 起读 out.len() 帧：按片段选素材、减去降噪结果、乘片段音量与淡入淡出
+    fn read(&self, local: i64, out: &mut [f32], scratch: &mut [f32]) {
+        out.fill(0.0);
+        let end = local + out.len() as i64;
+        let first = self.parts.partition_point(|part| part.end <= local);
+        for part in &self.parts[first..] {
+            if part.start >= end {
+                break;
+            }
+            let from = local.max(part.start);
+            let to = end.min(part.end);
+            if to <= from {
+                continue;
+            }
+            let at = (from - local) as usize;
+            let count = (to - from) as usize;
+            let slice = &mut out[at..at + count];
+            part.asset.read_mono(from, slice);
+            if let Some(minus) = &part.minus {
+                minus.read_mono(from, &mut scratch[..count]);
+                for (value, removed) in slice.iter_mut().zip(&scratch[..count]) {
+                    *value -= removed;
+                }
+            }
+            for (index, value) in slice.iter_mut().enumerate() {
+                *value *= part.envelope(from + index as i64);
+            }
+        }
+    }
+}
+
+/// 一条人声轨按试听模式与片段设置拆成 LanePart。素材缺失的片段跳过（静音）
+fn lane_parts(
+    track: &Track,
+    lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
+    monitor: Monitor,
+) -> Vec<LanePart> {
+    let original = track.asset.as_deref().and_then(lookup);
+    let enhanced = track.enhanced_asset.as_deref().and_then(lookup);
+    let repaired = track.repaired_asset.as_deref().and_then(lookup);
+    // 原声要补到与成品同响度：成片本来用处理后的声音，或者正在做对比
+    let level_match = enhanced.is_some() && (track.use_enhanced || monitor != Monitor::Product);
+    let trim = db_to_gain(track.original_trim_db());
+    let parts = track.voice_parts();
+    let last = parts.len().saturating_sub(1);
+    parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| {
+            let use_enhanced = monitor == Monitor::Product
+                && enhanced.is_some()
+                && match part.source {
+                    PartSource::Auto => track.use_enhanced,
+                    PartSource::Original => false,
+                    PartSource::Enhanced => true,
+                };
+            let (asset, minus) = match monitor {
+                // 没有降噪结果：这段什么都没拿掉
+                Monitor::Removed => (original.clone()?, Some(repaired.clone()?)),
+                _ if use_enhanced => (enhanced.clone()?, None),
+                _ => (original.clone()?, None),
+            };
+            let matched = if !use_enhanced && level_match { trim } else { 1.0 };
+            Some(LanePart {
+                start: if index == 0 { i64::MIN / 2 } else { frames(part.start) },
+                end: if index == last { i64::MAX / 2 } else { frames(part.end) },
+                asset,
+                minus,
+                gain: db_to_gain(part.gain_db) * matched,
+                fade_from: frames(part.start),
+                fade_to: frames(part.end),
+                fade_in: frames(part.fade_in.max(0.0)),
+                fade_out: frames(part.fade_out.max(0.0)),
+            })
+        })
+        .collect()
 }
 
 struct SegmentFrames {
@@ -122,45 +230,27 @@ impl Mixer {
         lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
         monitor: Monitor,
     ) -> Self {
-        let any_solo = project.tracks.iter().any(|track| track.solo);
         let master = db_to_gain(project.master_gain_db);
-        let audible = |muted: bool, solo: bool| !muted && (!any_solo || solo);
         let mut voices = Vec::new();
         let mut music = Vec::new();
         for track in &project.tracks {
-            if !audible(track.muted, track.solo) {
+            // 独奏已从界面移除（Track::solo 只为旧节目读取兼容保留），这里只看静音
+            if track.muted {
                 continue;
             }
             let gain = db_to_gain(track.gain_db) * master;
             let (left, right) = balance(track.pan);
             match track.kind {
                 TrackKind::Voice => {
-                    let product = track.active_asset();
-                    let original = track.asset.as_deref();
-                    let (name, minus) = match monitor {
-                        Monitor::Product => (product, None),
-                        Monitor::Original => (original, None),
-                        Monitor::Removed => match track.repaired_asset.as_deref().and_then(lookup) {
-                            Some(repaired) => (original, Some(repaired)),
-                            // 没有降噪结果：什么都没拿掉
-                            None => continue,
-                        },
-                    };
-                    let Some(asset) = name.and_then(lookup) else {
+                    let parts = lane_parts(track, lookup, monitor);
+                    if parts.is_empty() {
                         continue;
-                    };
-                    // 听的是原声就补到与成品同响度
-                    let trim = if name == original && product != original {
-                        db_to_gain(track.original_trim_db())
-                    } else {
-                        1.0
-                    };
+                    }
                     voices.push(VoiceLane {
-                        asset,
-                        minus,
+                        parts,
                         offset: frames(track.offset),
-                        left: left * gain * trim,
-                        right: right * gain * trim,
+                        left: left * gain,
+                        right: right * gain,
                     });
                 }
                 TrackKind::Music => {
@@ -264,14 +354,11 @@ impl Mixer {
                 }
                 let source = segment.src_start + (from - segment.out_start);
                 for lane in &self.voices {
-                    lane.asset
-                        .read_mono(source - lane.offset, &mut state.left[..n]);
-                    if let Some(minus) = &lane.minus {
-                        minus.read_mono(source - lane.offset, &mut state.right[..n]);
-                        for index in 0..n {
-                            state.left[index] -= state.right[index];
-                        }
-                    }
+                    lane.read(
+                        source - lane.offset,
+                        &mut state.left[..n],
+                        &mut state.right[..n],
+                    );
                     for index in 0..n {
                         let sample = state.left[index] * state.window[index];
                         let at = offset + index;
@@ -515,5 +602,54 @@ mod tests {
         assert!((sample(Monitor::Original) - 0.4 * db_to_gain(6.0)).abs() < 1e-3);
         // 被拿掉的声音 = (0.4 − 0.3) × 同响度补偿
         assert!((sample(Monitor::Removed) - 0.1 * db_to_gain(6.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn voice_parts_pick_source_gain_and_fades() {
+        use crate::model::{PartSource, VoicePart};
+        let dir = tempfile::tempdir().unwrap();
+        let mut names = std::collections::HashMap::new();
+        for (name, value) in [("raw", 0.2f32), ("fx", 0.5)] {
+            let path = dir.path().join(name);
+            write_wav(&path, &vec![value; 96_000], 1, SAMPLE_RATE).unwrap();
+            names.insert(name, Arc::new(AudioAsset::open(&path).unwrap()));
+        }
+        let project = Project {
+            tracks: vec![Track {
+                id: "v".into(),
+                asset: Some("raw".into()),
+                enhanced_asset: Some("fx".into()),
+                use_enhanced: true,
+                duration: 2.0,
+                parts: vec![
+                    VoicePart {
+                        id: "a".into(),
+                        start: 0.0,
+                        end: 1.0,
+                        fade_in: 0.5,
+                        ..VoicePart::default()
+                    },
+                    VoicePart {
+                        id: "b".into(),
+                        start: 1.0,
+                        end: 2.0,
+                        gain_db: -6.0,
+                        source: PartSource::Original,
+                        ..VoicePart::default()
+                    },
+                ],
+                ..Track::default()
+            }],
+            ..Project::default()
+        };
+        let timeline = timeline::compute(&project, None);
+        let mixer = Mixer::build(&project, &timeline, &|name| names.get(name).cloned());
+        let mut out = vec![0.0; 96_000 * 2];
+        mixer.render(0, &mut out, &mut MixState::default());
+        // 第一段：处理后 0.5，淡入 0.5 秒，0.25 秒处约一半
+        assert!((out[2 * 12_000] - 0.25).abs() < 0.01, "{}", out[2 * 12_000]);
+        assert!((out[2 * 36_000] - 0.5).abs() < 1e-3);
+        // 第二段：原声 0.2，−6 dB
+        assert!((out[2 * 72_000] - 0.2 * db_to_gain(-6.0)).abs() < 1e-3);
     }
 }

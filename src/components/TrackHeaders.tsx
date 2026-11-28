@@ -1,20 +1,23 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/useProject、Icons 与 TimelineCanvas 布局常量
- * [OUTPUT]: 导出 TrackHeaders 组件，管理每条音轨的命名、静音/独奏、音量、声像、美化对比与对齐偏移
- * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口
+ * [OUTPUT]: 导出 TrackHeaders 组件，管理每条音轨的命名、静音、音量、声音处理入口与对齐偏移
+ * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口。
+ *        点人声轨的空白处 = 选中这条轨，右侧「声音」页定位到这位说话人的卡片（先选中、再处理）。不提供独奏与声像
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
 import type { Project, Track } from "../lib/api";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconMore, IconMusic } from "./Icons";
+import { IconMore, IconMusic, IconVolume, IconVolumeOff } from "./Icons";
 import { laneHeight, RULER, trackColor } from "./TimelineCanvas";
 
 interface Props {
 	project: Project;
 	commit: ProjectHandle["commit"];
 	onTranscribe: (trackId: string) => void;
+	/** 选中一条人声轨：右侧打开「声音」页并定位到它 */
 	onEnhance: (trackId: string) => void;
+	selectedTrackId?: string | null;
 	onImportMusic: (trackId?: string) => void;
 	onAlignClap?: () => void;
 }
@@ -56,7 +59,17 @@ function Menu({
 	);
 }
 
-export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImportMusic, onAlignClap }: Props) {
+/** 人声轨第二行的状态：处理结果与对齐偏移，用人话说 */
+function voiceStatus(track: Track): string {
+	const parts: string[] = [];
+	if (track.enhancedAsset) parts.push(track.useEnhanced ? "已处理" : "成片用原声");
+	else parts.push("未处理");
+	if (track.words.length > 0) parts.push("已转写");
+	if (track.offset > 0.001) parts.push(`偏移 +${track.offset.toFixed(2)}s`);
+	return parts.join(" · ");
+}
+
+export function TrackHeaders({ project, commit, onTranscribe, onEnhance, selectedTrackId, onImportMusic, onAlignClap }: Props) {
 	const [menu, setMenu] = useState<string | null>(null);
 	const multiVoice = project.tracks.filter((track) => track.kind === "voice" && track.asset).length >= 2;
 	const change = (trackId: string, patch: Partial<Track>, coalesce?: string) =>
@@ -95,7 +108,7 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 				const actions: Array<[string, () => void, boolean?]> = voice
 					? [
 							["转写此轨", () => onTranscribe(track.id)],
-							["美化人声", () => onEnhance(track.id)],
+							["声音处理…", () => onEnhance(track.id)],
 							...(multiVoice && onAlignClap ? ([["按拍手自动对齐（多轨同步）", onAlignClap]] as Array<[string, () => void]>) : []),
 							["提前 0.05 秒（多轨对齐）", () => change(track.id, { offset: Math.max(0, track.offset - 0.05) })],
 							["延后 0.05 秒（多轨对齐）", () => change(track.id, { offset: track.offset + 0.05 })],
@@ -111,7 +124,17 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 					["删除音轨", () => remove(track.id), true],
 				);
 				return (
-					<div key={track.id} className="track-header" style={{ height: laneHeight(track) }}>
+					<div
+						key={track.id}
+						className={`track-header ${voice && selectedTrackId === track.id ? "selected" : ""}`}
+						style={{ height: laneHeight(track) }}
+						onClick={(event) => {
+							if (!voice) return;
+							const target = event.target as HTMLElement;
+							if (target.closest("input, button, .menu")) return;
+							onEnhance(track.id);
+						}}
+					>
 						<div className="th-row">
 							<span className="th-dot" style={{ background: color }} aria-hidden />
 							<input
@@ -122,21 +145,13 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 							/>
 							<button
 								type="button"
-								className={`toggle ${track.muted ? "on mute" : ""}`}
+								className={`toggle icon ${track.muted ? "on mute" : ""}`}
 								aria-pressed={track.muted}
-								title="静音 (Mute)"
+								aria-label={track.muted ? "取消静音" : "静音"}
+								title={track.muted ? "已静音，点一下恢复" : "静音这条轨"}
 								onClick={() => change(track.id, { muted: !track.muted })}
 							>
-								M
-							</button>
-							<button
-								type="button"
-								className={`toggle ${track.solo ? "on solo" : ""}`}
-								aria-pressed={track.solo}
-								title="独奏 (Solo)"
-								onClick={() => change(track.id, { solo: !track.solo })}
-							>
-								S
+								{track.muted ? <IconVolumeOff size={14} /> : <IconVolume size={14} />}
 							</button>
 							<div className="menu-anchor">
 								<button
@@ -167,37 +182,7 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, onImpor
 								{track.gainDb.toFixed(1)}
 							</span>
 						</label>
-						{voice && (
-							<div className="th-row th-slider">
-								<span>声像</span>
-								<input
-									type="range"
-									min={-1}
-									max={1}
-									step={0.05}
-									value={track.pan}
-									aria-label="声像"
-									onChange={(event) => change(track.id, { pan: Number(event.target.value) }, "pan")}
-									onDoubleClick={() => change(track.id, { pan: 0 })}
-								/>
-								{track.enhancedAsset ? (
-									<button
-										type="button"
-										className={`chip ${track.useEnhanced ? "active" : ""}`}
-										title="切换美化 / 原声对比"
-										onClick={() => change(track.id, { useEnhanced: !track.useEnhanced })}
-									>
-										{track.useEnhanced ? "美化" : "原声"}
-									</button>
-								) : track.offset > 0.001 ? (
-									<span className="value muted" title="音轨起始偏移">
-										+{track.offset.toFixed(2)}s
-									</span>
-								) : (
-									<span className="value muted">{track.words.length > 0 ? "已转写" : ""}</span>
-								)}
-							</div>
-						)}
+						{voice && <div className="th-row th-status muted">{voiceStatus(track)}</div>}
 					</div>
 				);
 			})}

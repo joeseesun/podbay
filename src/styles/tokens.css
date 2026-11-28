@@ -260,6 +260,17 @@ kbd {
 	box-shadow: 0 1px 0 var(--line);
 }
 
+/* 按钮里的快捷键提示跟随按钮文字色：深色主按钮上也清楚可读 */
+button kbd {
+	height: 18px;
+	border-color: color-mix(in srgb, currentColor 28%, transparent);
+	background: color-mix(in srgb, currentColor 12%, transparent);
+	box-shadow: none;
+	font-size: 11px;
+	color: inherit;
+	opacity: 1;
+}
+
 mark {
 	background: var(--amber-soft);
 	color: var(--text-strong);
