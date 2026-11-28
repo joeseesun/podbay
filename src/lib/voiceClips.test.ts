@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track, VoiceClip } from "./api";
-import { clipAt, moveClip, removeClip, snapStart, splitClip } from "./voiceClips";
+import { clipAt, moveClip, removeClip, snapStart, splitClip, trimClip } from "./voiceClips";
 
 const clip = (id: string, start: number, length: number): VoiceClip => ({
 	id,
@@ -64,5 +64,28 @@ describe("voiceClips", () => {
 		expect(snapStart(9.9, 5, [10], 0.2)).toEqual({ start: 10, at: 10 });
 		expect(snapStart(4.95, 5, [10], 0.2)).toEqual({ start: 5, at: 10 });
 		expect(snapStart(3, 5, [10], 0.2)).toEqual({ start: 3, at: null });
+	});
+
+	it("Q 裁掉播放头之前、W 裁掉之后；独占的时间一并剪掉", () => {
+		const project = {
+			takes: [],
+			manualCuts: [],
+			tracks: [row("host", [clip("a", 0, 10)])],
+		} as unknown as Project;
+		const left = trimClip(project, "host", "a", 4, "left", newId)!;
+		const [kept] = left.project.tracks[0].voiceClips;
+		expect(kept).toMatchObject({ id: left.keep.clipId, start: 4, sourceIn: 4, sourceOut: 10 });
+		expect(left.project.manualCuts).toEqual([{ start: 0, end: 4 }]);
+
+		const right = trimClip(project, "host", "a", 4, "right", newId)!;
+		expect(right.keep.clipId).toBe("a");
+		expect(right.project.tracks[0].voiceClips).toEqual([expect.objectContaining({ id: "a", start: 0, sourceOut: 4 })]);
+		expect(right.project.manualCuts).toEqual([{ start: 4, end: 10 }]);
+	});
+
+	it("播放头不在片段里面就不裁", () => {
+		const project = { takes: [], manualCuts: [], tracks: [row("host", [clip("a", 0, 10)])] } as unknown as Project;
+		expect(trimClip(project, "host", "a", 12, "left", newId)).toBeNull();
+		expect(trimClip(project, "host", "a", 0.05, "right", newId)).toBeNull();
 	});
 });

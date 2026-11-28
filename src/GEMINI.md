@@ -44,9 +44,9 @@ lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 �
 lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章色块，确定性 mulberry32）、霞鹜文楷封面合成与并发缓存
 lib/voiceprint.test.ts: 声纹画三种画风确定性单测与霞鹜文楷按实字加载校验
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
-lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
-lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
-lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
+lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割、裁到播放头（Q/W，音乐不收拢时间）与删除；导出 newId
+lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、裁到播放头 trimClip（= 拆分再删一边，独占的时间随 removeClip 收拢）、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
+lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、裁到播放头（Q/W）、删除这一段
 lib/voiceRows.ts: 一行人声的处理状态纯函数（用到哪些录音、最近的实测结果、是否待补处理），声音卡片与自动补处理共用
 lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么；默认处理开着自动降噪时，从没处理过、用处理后声音的行也自动处理
 lib/useQuickRecord.ts: 剪辑台里随时录音：用这一行记下的麦（lib/inputs）从播放头录进一行，录音中 setGain 实时调录音音量，录完换上节目、选中新段、按需转写；录完是否转写由默认处理的自动整理开关决定
@@ -64,9 +64,9 @@ lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Home.tsx: 节目库：侧栏切换当前播客（「新播客」只在侧栏问名字，回车即建并切过去）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（阶段：未录音 / 已录音·未转写 / 已转写，时长，修改时间；整行点进剪辑，悬停出重命名/删除/更多）与原生右键菜单；深夜问候放在标题下；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
-components/Icons.tsx: 零依赖线性 SVG 图标集（含目录列表 IconList、静音 IconVolume/IconVolumeOff）
+components/Icons.tsx: 零依赖线性 SVG 图标集（含向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
-components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、⌫ 剪掉选中的已拆分人声片段、Esc 取消选中），监听只绑定一次
+components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、Q / W 把选中片段裁到播放头、⌫ 剪掉选中的已拆分人声片段、Esc 取消选中），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
@@ -79,7 +79,7 @@ components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、�
 components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch 与搜索条
 components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录制、导入或双声道导入，未转写时给出音轨数、时长、引擎与「转写文稿」
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
-components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分 (S)、删除 (⌫)、＋ 插入音频；录音从音轨头 ● 开始，录音中这里只显示计时与停止）、「原始录音 / 加工后」视图切换（默认原始录音）、选区动作与画布联动；片段属性在右侧检查器
+components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分 (S)、向左裁 (Q)、向右裁 (W)、删除 (⌫)、＋ 插入音频；录音从音轨头 ● 开始，录音中这里只显示计时与停止）、「原始录音 / 加工后」视图切换（默认原始录音）、选区动作与画布联动；片段属性在右侧检查器
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
 components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边

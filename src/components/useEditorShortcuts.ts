@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖 react 的 useEffect、useRef；依赖 lib/stores 的 playback
  * [OUTPUT]: 导出 useEditorShortcuts 钩子与 EditorShortcuts 上下文类型
- * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、⌫ 删除选中的人声片段）。从 Editor 抽出；
+ * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、Q / W 把选中片段裁到播放头（去掉前面 / 后面）、⌫ 删除选中的人声片段）。从 Editor 抽出；
  *        监听只绑定一次，通过 ref 读取最新上下文。审阅面板在捕获阶段先接管 J/K/Enter/X/Space/O
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import type { MarkerKind, Span } from "../lib/api";
-import type { ClipRef } from "../lib/voiceClips";
+import type { ClipRef, TrimSide } from "../lib/voiceClips";
 import { playback } from "../lib/stores";
 import type { TranscriptSearch } from "./TranscriptSearch";
 import type { WordSelection } from "./TranscriptView";
@@ -42,9 +42,11 @@ export interface EditorShortcuts {
 	setSelectedClip: (id: string | null) => void;
 	deleteClip: () => void;
 	splitSelectedClip: () => void;
+	trimSelectedClip: (side: TrimSide) => void;
 	selectedVoiceClip: ClipRef | null;
 	setSelectedVoiceClip: (clip: ClipRef | null) => void;
 	splitSelectedVoiceClip: () => void;
+	trimSelectedVoiceClip: (side: TrimSide) => void;
 	deleteSelectedVoiceClip: () => void;
 	addMarker: (kind?: MarkerKind) => void;
 	/** Esc：检查器退一层（审阅 → 片段 → 行） */
@@ -131,6 +133,12 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 			} else if (key === "s" && !meta && k.selectedVoiceClip) {
 				event.preventDefault();
 				k.splitSelectedVoiceClip();
+			} else if ((key === "q" || key === "w") && !meta && !event.shiftKey && (k.selectedClip || k.selectedVoiceClip)) {
+				// 剪映、Premiere 的习惯：Q 去掉播放头之前，W 去掉之后
+				event.preventDefault();
+				const side: TrimSide = key === "q" ? "left" : "right";
+				if (k.selectedClip) k.trimSelectedClip(side);
+				else k.trimSelectedVoiceClip(side);
 			} else if (event.shiftKey && key === "j") {
 				event.preventDefault();
 				k.setSpeed(Math.max(0.75, (playback.get().speed || 1) - 0.25));

@@ -354,8 +354,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		[commit, project, say, timeline],
 	);
 
-	const { clipInfo, splitSelectedClip, deleteClip } = useClipEdits({ project, commit, selectedClip, setSelectedClip, say });
-	const { voiceClipInfo, splitSelectedVoiceClip, deleteSelectedVoiceClip } = useVoiceClipEdits({
+	const { clipInfo, splitSelectedClip, trimSelectedClip, deleteClip } = useClipEdits({ project, commit, selectedClip, setSelectedClip, say });
+	const { voiceClipInfo, splitSelectedVoiceClip, trimSelectedVoiceClip, deleteSelectedVoiceClip } = useVoiceClipEdits({
 		project,
 		timeline,
 		commit,
@@ -403,9 +403,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		selectedVoiceClip,
 		setSelectedVoiceClip,
 		splitSelectedVoiceClip,
+		trimSelectedVoiceClip,
 		deleteSelectedVoiceClip,
 		deleteClip,
 		splitSelectedClip,
+		trimSelectedClip,
 		addMarker,
 		holdOriginal: (held) => holdOriginal(project.id, held),
 		back: () => (quick.recording ? void quick.stop() : inspectorBack()),
@@ -843,6 +845,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					voiceClipInfo={voiceClipInfo}
 					onSelectedVoiceClip={selectVoiceClip}
 					onSplitVoiceClip={splitSelectedVoiceClip}
+					onTrim={(side) => (voiceClipInfo ? trimSelectedVoiceClip(side) : trimSelectedClip(side))}
 					onDeleteVoiceClip={deleteSelectedVoiceClip}
 					onRecordInto={(trackId) => quick.toggle(trackId)}
 					onRecordGain={quick.setGain}

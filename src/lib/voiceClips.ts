@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api 的 Project/Track/VoiceClip 类型；依赖 lib/timeline 的 clipEnd、mergeSpans
- * [OUTPUT]: 导出 ClipRef、clipAt、splitClip、patchClip、moveClip、snapStart、removeClip、clipLabel
- * [POS]: 人声片段的纯函数层。时间线画布（选中）、片段检查器（改属性）、快捷键 S / ⌫ 共用；
+ * [OUTPUT]: 导出 ClipRef、TrimSide、clipAt、splitClip、trimClip、patchClip、moveClip、snapStart、removeClip、clipLabel
+ * [POS]: 人声片段的纯函数层。时间线画布（选中）、片段检查器（改属性）、快捷键 S / Q / W / ⌫ 共用；
  *        后端 mixer.rs 只读 Track.voiceClips，拆分、改属性、删除都在这里完成后整体 commit。
  *        时间一律是录音时间（session 秒）：VoiceClip.start 与 splitClip 的拆分点都在这条轴上
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -35,6 +35,30 @@ export function splitClip(track: Track, clipId: string, session: number, newId: 
 	const right: VoiceClip = { ...clip, id: newId(), start: session, sourceIn: cut, fadeIn: 0 };
 	const voiceClips = track.voiceClips.flatMap((item) => (item.id === clipId ? [left, right] : [item]));
 	return { track: { ...track, voiceClips }, right };
+}
+
+/** 裁掉播放头哪一边：left = 去掉播放头之前（Q），right = 去掉播放头之后（W） */
+export type TrimSide = "left" | "right";
+
+/**
+ * 把一段裁到录音时间 session（剪映「向左/向右裁剪」、Premiere Q/W）。
+ * 等于在 session 拆分再删掉一边：删掉的那段时间里别的行也没有人声时，后面的内容往前补，与 removeClip 同一规则。
+ * 离两端太近返回 null；留下的那一段 id 不变时沿用原 id
+ */
+export function trimClip(
+	project: Project,
+	trackId: string,
+	clipId: string,
+	session: number,
+	side: TrimSide,
+	newId: () => string,
+): { project: Project; keep: ClipRef } | null {
+	const track = project.tracks.find((item) => item.id === trackId);
+	const result = track && splitClip(track, clipId, session, newId);
+	if (!result) return null;
+	const split = { ...project, tracks: project.tracks.map((item) => (item.id === trackId ? result.track : item)) };
+	const [drop, keep] = side === "left" ? [clipId, result.right.id] : [result.right.id, clipId];
+	return { project: removeClip(split, trackId, drop), keep: { trackId, clipId: keep } };
 }
 
 export function patchClip(track: Track, clipId: string, patch: Partial<VoiceClip>): Track {

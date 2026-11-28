@@ -1,15 +1,15 @@
 /**
  * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、QuickInputMenu、TrackHeaders、TimelineCanvas 与 Icons
  * [OUTPUT]: 导出 EditorTimeline 可拖拽高度的多轨时间线面板组件
- * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分 (S)、删除 (⌫)、＋ 插入音频；录音中显示计时与停止）、「原始录音 / 加工后」视图切换、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
+ * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分 (S)、向左裁 (Q)、向右裁 (W)、删除 (⌫)、＋ 插入音频；录音中显示计时与停止）、「原始录音 / 加工后」视图切换、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Clip, Project, Span, Take, Timeline, Track, VoiceClip } from "../lib/api";
 import { clock, duration } from "../lib/format";
 import type { QuickRecording } from "../lib/useQuickRecord";
-import type { ClipRef } from "../lib/voiceClips";
+import type { ClipRef, TrimSide } from "../lib/voiceClips";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconMaximize, IconPlay, IconPlus, IconScissors, IconTrash } from "./Icons";
+import { IconMaximize, IconPlay, IconPlus, IconScissors, IconTrash, IconTrimLeft, IconTrimRight } from "./Icons";
 import { TimelineCanvas, type ViewMode } from "./TimelineCanvas";
 import { TrackHeaders } from "./TrackHeaders";
 
@@ -29,6 +29,8 @@ interface Props {
 	voiceClipInfo: { track: Track; clip: VoiceClip; take: Take } | null;
 	onSelectedVoiceClip: (clip: ClipRef | null) => void;
 	onSplitVoiceClip: () => void;
+	/** Q / W：选中的片段裁到播放头，去掉前面或后面 */
+	onTrim: (side: TrimSide) => void;
 	onDeleteVoiceClip: () => void;
 	/** 录进哪一行；null = 没有人声行，按音源名新建 */
 	onRecordInto: (trackId: string | null) => void;
@@ -79,6 +81,7 @@ export function EditorTimeline({
 	voiceClipInfo,
 	onSelectedVoiceClip,
 	onSplitVoiceClip,
+	onTrim,
 	onDeleteVoiceClip,
 	onRecordInto,
 	onRecordGain,
@@ -128,6 +131,24 @@ export function EditorTimeline({
 							title="在播放头处把选中的片段拆成两段"
 						>
 							<IconScissors size={14} /> 拆分 <kbd className="tl-key">(S)</kbd>
+						</button>
+						<button
+							type="button"
+							className="ghost small icon-btn"
+							disabled={!clipInfo && !voiceClipInfo}
+							onClick={() => onTrim("left")}
+							title="去掉选中片段在播放头之前的部分"
+						>
+							<IconTrimLeft size={14} /> 向左裁 <kbd className="tl-key">(Q)</kbd>
+						</button>
+						<button
+							type="button"
+							className="ghost small icon-btn"
+							disabled={!clipInfo && !voiceClipInfo}
+							onClick={() => onTrim("right")}
+							title="去掉选中片段在播放头之后的部分"
+						>
+							<IconTrimRight size={14} /> 向右裁 <kbd className="tl-key">(W)</kbd>
 						</button>
 						<button
 							type="button"

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯 React SVG 矢量图标集
- * [OUTPUT]: 导出播客工作台全套线性图标组件（含设置页用的调色板、信息、硬盘、芯片、云、显示器）
+ * [OUTPUT]: 导出播客工作台全套线性图标组件（含向左/向右裁 IconTrimLeft/IconTrimRight、设置页用的调色板、信息、硬盘、芯片、云、显示器）
  * [POS]: components/ 下的统一视觉图标原语，供 Home、Editor、Timeline、Panels、RecordStudio 与设置页复用
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -122,6 +122,24 @@ export const IconScissors = (p: IconProps) => (
 		<line x1="20" x2="8.12" y1="4" y2="15.88" />
 		<line x1="14.47" x2="20" y1="14.48" y2="20" />
 		<line x1="8.12" x2="12" y1="8.12" y2="12" />
+	</Svg>
+);
+
+/** 向左裁（Q）：竖线是播放头，留下右边的片段，左边虚线是被去掉的 */
+export const IconTrimLeft = (p: IconProps) => (
+	<Svg {...p}>
+		<line x1="9" x2="9" y1="3" y2="21" />
+		<rect x="12" y="7" width="9" height="10" rx="1.5" />
+		<path d="M3 7h2M3 17h2M3 10v4" strokeDasharray="2 2" />
+	</Svg>
+);
+
+/** 向右裁（W）：留下左边的片段，右边虚线是被去掉的 */
+export const IconTrimRight = (p: IconProps) => (
+	<Svg {...p}>
+		<line x1="15" x2="15" y1="3" y2="21" />
+		<rect x="3" y="7" width="9" height="10" rx="1.5" />
+		<path d="M19 7h2M19 17h2M21 10v4" strokeDasharray="2 2" />
 	</Svg>
 );
 
