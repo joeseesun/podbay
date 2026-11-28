@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、@tauri-apps/api/menu（右键菜单）、lib/{api,format,commands,notify,voiceprint}、VoiceprintModal、SettingsAi/SettingsAsr 的就绪判定与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、@tauri-apps/api/menu（右键菜单）、lib/{api,format,commands,notify,voiceprint}、VoiceprintModal、lib/ai 的就绪判定与 Icons
  * [OUTPUT]: 导出节目库组件 Home
  * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏上段切换当前播客（Show）、下段按阶段筛选；主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表。
  *        列表只含当前播客的节目，新建的节目由后端归入当前播客。先取节目库再取列表：两条命令都会触发旧节目迁移，串行避免并发写同一文件。
@@ -15,8 +15,7 @@ import { clock, friendlyDate, isLateNight } from "../lib/format";
 import { notify } from "../lib/notify";
 import { saveVoiceprintStyle, storedVoiceprintStyle, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
 import { IconBookmark, IconFileText, IconFolder, IconMic, IconMore, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash, IconUpload, IconWaveform } from "./Icons";
-import { llmReady } from "./SettingsAi";
-import { asrReady } from "./SettingsAsr";
+import { asrReady, llmReady } from "../lib/ai";
 import type { SettingsLink } from "./SettingsView";
 import { VoiceprintModal, VoiceprintThumb } from "./VoiceprintModal";
 import type { Stage } from "./WorkbenchBar";

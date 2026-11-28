@@ -226,11 +226,81 @@ export interface Settings {
 	verbatim: boolean;
 	hints: string[];
 	fillers: string[];
-	doubao: { apiKey: string; appId: string; accessToken: string; resourceId: string };
-	llm: { baseUrl: string; apiKey: string; model: string };
+	/** 云端转写服务：按服务 id 存地址、模型与 Key。asrEngine 为 "local" 或其中一个 id */
+	asrServices: ServiceStore;
+	/** 大模型服务商：按服务 id 存地址、模型与 Key */
+	llmServices: ServiceStore;
+	/** 默认大模型：服务商 id，或本机助手 "acp:{助手}:{模型}" */
+	llmDefault: string | null;
+	agents: AgentConnection[];
+	agentsDisconnected: string[];
 	hfMirror: boolean;
 	/** 一键成片分级自动策略；autoLikely 为 null 表示还没问过用户 */
 	pipeline?: PipelinePolicy;
+}
+
+/* ============================== AI 服务 ============================== */
+
+export interface Endpoint {
+	baseUrl: string;
+	model: string;
+}
+
+export interface ServiceStore {
+	endpoints: Record<string, Endpoint>;
+	keys: Record<string, string>;
+}
+
+export interface AgentModel {
+	id: string;
+	name: string;
+}
+
+/** 已连接的本机 AI 助手（ACP） */
+export interface AgentConnection {
+	id: string;
+	name: string;
+	command: string;
+	args: string[];
+	models: AgentModel[];
+	/** 用户选的模型；空串表示助手自己的默认模型 */
+	model: string;
+}
+
+export type LlmGroup = "relay" | "provider" | "local";
+
+export interface LlmProvider {
+	id: string;
+	name: string;
+	group: LlmGroup;
+	protocol: "openai" | "anthropic" | "gemini" | "ollama";
+	baseUrl: string;
+	keyUrl: string | null;
+	models: string[];
+}
+
+export interface AsrService {
+	id: string;
+	name: string;
+	note: string;
+	protocol: "doubao" | "openAiTranscriptions" | "chatAudio";
+	baseUrl: string;
+	models: string[];
+	keyUrl: string | null;
+	needsKey: boolean;
+	/** 服务自己给逐字时间；否则由本机 Whisper 对齐 */
+	wordTimes: boolean;
+}
+
+export interface AiCatalog {
+	llm: LlmProvider[];
+	asr: AsrService[];
+	agents: Array<{ id: string; name: string; canPrepare: boolean }>;
+}
+
+export interface DiscoveredModel {
+	id: string;
+	name: string | null;
 }
 
 /* ============================== 一键成片流水线 ============================== */
@@ -573,7 +643,21 @@ export const api = {
 	listModels: () => invoke<ModelInfo[]>("list_models"),
 	rescanModels: () => invoke<ModelInfo[]>("rescan_models"),
 	downloadModel: (id: string) => invoke<string>("download_model", { id }),
-	testLlm: (settings: Settings["llm"]) => invoke<string>("test_llm", { settings }),
+	/* ---------- AI 服务（ai_commands） ---------- */
+	aiCatalog: () => invoke<AiCatalog>("ai_catalog"),
+	discoverModels: (kind: "llm" | "asr", id: string, baseUrl: string, key: string) =>
+		invoke<DiscoveredModel[]>("discover_models", { kind, id, baseUrl, key }),
+	/** 用已保存的配置测试；id 可以是服务商或 acp:{助手}:{模型} */
+	testLlm: (id: string) => invoke<string>("test_llm", { id }),
+	/** 发两秒测试音，返回耗时毫秒 */
+	testAsr: (id: string) => invoke<number>("test_asr", { id }),
+	detectAgents: () => invoke<AgentConnection[]>("detect_agents"),
+	/** 找得到、没断开过的助手静默连上，返回最新 Settings */
+	autoConnectAgents: () => invoke<Settings>("auto_connect_agents"),
+	connectAgent: (id: string) => invoke<Settings>("connect_agent", { id }),
+	setAgentModel: (id: string, model: string) => invoke<Settings>("set_agent_model", { id, model }),
+	prepareAgent: (id: string) => invoke<Settings>("prepare_agent", { id }),
+	disconnectAgent: (id: string) => invoke<Settings>("disconnect_agent", { id }),
 	pipelineStatus: (projectId: string) => invoke<PipelineRecord | null>("pipeline_status", { projectId }),
 	pipelineStart: (projectId: string) => invoke<PipelineRecord>("pipeline_start", { projectId }),
 	pipelineResume: (projectId: string) => invoke<PipelineRecord>("pipeline_resume", { projectId }),

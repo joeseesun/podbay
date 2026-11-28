@@ -9,9 +9,10 @@ import { type ComponentType, useCallback, useEffect, useRef, useState } from "re
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
 import { IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
-import { llmReady, SettingsAi } from "./SettingsAi";
+import { asrReady, llmReady } from "../lib/ai";
+import { SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
-import { asrReady, SettingsAsr } from "./SettingsAsr";
+import { SettingsAsr } from "./SettingsAsr";
 import { Saved, type SectionProps } from "./SettingsControls";
 import { SettingsAbout, SettingsEdit, SettingsStorage } from "./SettingsGeneral";
 import { SettingsShow } from "./SettingsShow";

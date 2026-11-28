@@ -538,7 +538,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		}
 	};
 
-	const engineLabel = settings?.asrEngine === "doubao" ? "豆包" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
+	const engineLabel = settings && settings.asrEngine !== "local" ? "云端识别" : settings?.whisperModel?.includes("qwen") ? "Qwen3-ASR" : "本机模型";
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
 	const pending = useMemo(() => buildQueue(project).length, [project]);

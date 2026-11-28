@@ -148,8 +148,11 @@ export function OptionRow({
 	onPick,
 	trailing,
 	children,
+	radio = true,
 }: {
 	on: boolean;
+	/** false 时不画单选圆点：只是一行状态 + 动作 */
+	radio?: boolean;
 	disabled?: boolean;
 	title: ReactNode;
 	meta?: ReactNode;
@@ -173,7 +176,7 @@ export function OptionRow({
 					}
 				}}
 			>
-				<span className={`radio ${on ? "on" : ""} ${disabled ? "off" : ""}`} aria-hidden />
+				{radio && <span className={`radio ${on ? "on" : ""} ${disabled ? "off" : ""}`} aria-hidden />}
 				<span className="option-copy">
 					<span className="option-title">{title}</span>
 					{meta && <span className="option-meta">{meta}</span>}

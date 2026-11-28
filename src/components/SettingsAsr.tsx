@@ -1,14 +1,17 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、ModelInfo；依赖 lib/stores 的 tasks、onTask、useStore；依赖 SettingsControls 原语与 Icons
- * [OUTPUT]: 导出 SettingsAsr 分区组件与 asrReady 就绪判定
- * [POS]: 设置页「转写」分区：先选引擎（本机 / 豆包），本机模型列表含 Qwen3-ASR 与 Whisper，并标出复用自哪个软件；最后是识别偏好
+ * [INPUT]: 依赖 lib/api 的 api、errorText、ModelInfo、AsrService；依赖 lib/ai 的 useAiCatalog；依赖 ServiceEditor；依赖 lib/stores 的 tasks、onTask、useStore；依赖 SettingsControls 原语与 Icons
+ * [OUTPUT]: 导出 SettingsAsr 分区组件
+ * [POS]: 设置页「转写」分区：先选引擎（本机 / 云端）。本机模型列表含 Qwen3-ASR 与 Whisper，并标出复用自哪个软件；
+ *        云端列出 asr::cloud 的服务（豆包只要 API Key），选中项就地展开 ServiceEditor；最后是识别偏好
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useState } from "react";
-import { api, errorText, type ModelInfo, type Settings } from "../lib/api";
+import { useAiCatalog } from "../lib/ai";
+import { api, type AsrService, errorText, type ModelInfo } from "../lib/api";
 import { onTask, tasks, useStore } from "../lib/stores";
 import { IconCheck, IconCloud, IconCpu } from "./Icons";
-import { Block, Check, Disclosure, EngineCard, ListField, OptionRow, type SectionProps, TextField } from "./SettingsControls";
+import { ServiceEditor } from "./ServiceEditor";
+import { Block, Check, EngineCard, ListField, OptionRow, type SectionProps } from "./SettingsControls";
 
 const LANGUAGES: Array<[string, string]> = [
 	["zh", "中文"],
@@ -17,15 +20,6 @@ const LANGUAGES: Array<[string, string]> = [
 	["yue", "粤语"],
 	["auto", "自动识别"],
 ];
-
-export function doubaoReady(settings: Settings): boolean {
-	const d = settings.doubao;
-	return d.apiKey.trim() !== "" || (d.appId.trim() !== "" && d.accessToken.trim() !== "");
-}
-
-export function asrReady(settings: Settings, models: ModelInfo[]): boolean {
-	return settings.asrEngine === "doubao" ? doubaoReady(settings) : models.some((model) => model.path);
-}
 
 function size(mb: number): string {
 	return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
@@ -115,32 +109,65 @@ function LocalModels({ settings, save, models, onError, onRescan }: SectionProps
 	);
 }
 
-/* ============================== 豆包云端 ============================== */
+/* ============================== 云端识别 ============================== */
 
-function Doubao({ settings, save }: SectionProps) {
-	const doubao = settings.doubao;
-	const patch = (next: Partial<Settings["doubao"]>) => void save({ doubao: { ...doubao, ...next } });
+function CloudServices({ settings, save, models }: SectionProps & { models: ModelInfo[] }) {
+	const catalog = useAiCatalog();
+	const services = catalog?.asr ?? [];
+	const chosen = services.find((service) => service.id === settings.asrEngine) ?? services[0];
+	const hasTiming = models.some((model) => model.engine === "whisper" && model.path);
+
+	const pick = (service: AsrService) => {
+		const endpoints = settings.asrServices.endpoints[service.id]
+			? settings.asrServices.endpoints
+			: { ...settings.asrServices.endpoints, [service.id]: { baseUrl: service.baseUrl, model: service.models[0] ?? "" } };
+		void save({ asrEngine: service.id, asrServices: { ...settings.asrServices, endpoints } });
+	};
+
 	return (
-		<Block
-			title="豆包语音"
-			desc="在火山引擎控制台「豆包语音」开通「录音文件识别大模型 · 极速版」。识别时音频会上传到火山引擎。"
-		>
-			<TextField label="API Key" type="password" mono value={doubao.apiKey} placeholder="新版控制台只需填这一项" onCommit={(apiKey) => patch({ apiKey })} />
-			{!doubaoReady(settings) && <p className="s-callout warn">还没填密钥，转写会失败。</p>}
-			<Disclosure label="旧版控制台与高级参数" meta={doubao.appId ? "已填写" : undefined}>
-				<div className="s-grid-2">
-					<TextField label="App ID" mono value={doubao.appId} onCommit={(appId) => patch({ appId })} />
-					<TextField label="Access Token" type="password" mono value={doubao.accessToken} onCommit={(accessToken) => patch({ accessToken })} />
-				</div>
-				<TextField
-					label="Resource ID"
-					mono
-					value={doubao.resourceId}
-					placeholder="volc.bigasr.auc_turbo"
-					hint="留空使用默认值"
-					onCommit={(resourceId) => patch({ resourceId })}
-				/>
-			</Disclosure>
+		<Block title="云端识别" desc="音频会上传到服务商识别，按量计费。泊声按字剪辑：豆包自带逐字时间；其他服务的逐字时间由本机 Whisper 对齐补上。">
+			<div className="option-list" role="radiogroup" aria-label="云端识别服务">
+				{services.map((service) => {
+					const on = service.id === chosen?.id && settings.asrEngine !== "local";
+					const configured = Boolean(settings.asrServices.keys[service.id]?.trim()) || !service.needsKey;
+					return (
+						<OptionRow
+							key={service.id}
+							on={on}
+							title={service.name}
+							meta={service.note}
+							onPick={() => pick(service)}
+							trailing={
+								<>
+									{service.wordTimes && <span className="tag">逐字时间</span>}
+									{configured && settings.asrServices.endpoints[service.id] && (
+										<span className="ok-text small-text">
+											<IconCheck size={12} /> 已配置
+										</span>
+									)}
+								</>
+							}
+						>
+							{on && (
+								<ServiceEditor
+									kind="asr"
+									info={{
+										...service,
+										addressHint: "https://…/v1",
+										discoverable: service.protocol !== "doubao",
+									}}
+									store={settings.asrServices}
+									onChange={(asrServices) => void save({ asrServices })}
+									onTest={async () => `可用 · ${await api.testAsr(service.id)} 毫秒`}
+								/>
+							)}
+						</OptionRow>
+					);
+				})}
+			</div>
+			{chosen && !chosen.wordTimes && settings.asrEngine !== "local" && !hasTiming && (
+				<p className="s-callout warn">还没有本机 Whisper 模型，逐字时间只能按句估算。到「本机模型」下载「Base（量化）」（约 60 MB）即可。</p>
+			)}
 		</Block>
 	);
 }
@@ -164,14 +191,20 @@ export function SettingsAsr(props: SectionProps) {
 		});
 	}, []);
 
-	const local = settings.asrEngine !== "doubao";
+	const local = settings.asrEngine === "local";
 
 	return (
 		<>
 			<Block title="转写引擎" desc="录音或导入后，用它把语音转成带时间戳的文稿。">
 				<div className="engine-switch">
-					<EngineCard on={local} icon={<IconCpu size={18} />} title="本机模型" desc="Qwen3-ASR 或 Whisper，免费离线" onClick={() => void save({ asrEngine: "whisper" })} />
-					<EngineCard on={!local} icon={<IconCloud size={18} />} title="豆包云端" desc="中文更准更快，需要火山引擎 Key" onClick={() => void save({ asrEngine: "doubao" })} />
+					<EngineCard on={local} icon={<IconCpu size={18} />} title="本机模型" desc="Qwen3-ASR 或 Whisper，免费离线，音频不出电脑" onClick={() => void save({ asrEngine: "local" })} />
+					<EngineCard
+						on={!local}
+						icon={<IconCloud size={18} />}
+						title="云端识别"
+						desc="豆包、硅基流动、智谱、Groq、OpenAI 等，需要 API Key"
+						onClick={() => void save({ asrEngine: local ? "doubao" : settings.asrEngine })}
+					/>
 				</div>
 			</Block>
 
@@ -188,7 +221,7 @@ export function SettingsAsr(props: SectionProps) {
 					}
 				/>
 			) : (
-				<Doubao {...props} />
+				<CloudServices {...props} models={models} />
 			)}
 			{error && <p className="s-callout error">{error}</p>}
 

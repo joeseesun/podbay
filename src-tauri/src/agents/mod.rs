@@ -210,6 +210,7 @@ impl AgentPreset {
             command: command.to_string_lossy().into_owned(),
             args: self.args.iter().map(|v| (*v).to_owned()).collect(),
             models: vec![],
+            model: String::new(),
         }
     }
 
@@ -540,8 +541,7 @@ fn models_from_session(session: &Value) -> (Option<String>, Vec<AgentModel>) {
     }
 }
 
-/// 只读模型、不允许浏览器登录（测试用）
-#[cfg(test)]
+/// 只读模型、不弹浏览器登录：自动连接用
 pub async fn probe(connection: &AgentConnection) -> Result<Vec<AgentModel>, String> {
     probe_with_login(connection, false).await
 }
@@ -601,6 +601,7 @@ mod tests {
             command: "/usr/bin/python3".into(),
             args: vec![script.to_string_lossy().into_owned()],
             models: vec![],
+            model: String::new(),
         };
         (dir, connection)
     }

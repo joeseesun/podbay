@@ -46,6 +46,12 @@ fn main() {
             // 上次被杀掉时正在跑的流水线，从中断的步骤继续
             let handle = app.handle().clone();
             std::thread::spawn(move || pipeline::recover_all(&handle));
+            // 本机 AI 助手默认连上：找得到、没被用户断开过的，后台静默连接
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let state = handle.state::<state::AppState>();
+                ai_commands::auto_connect(&state).await;
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -109,6 +115,8 @@ fn main() {
             ai_commands::test_llm,
             ai_commands::test_asr,
             ai_commands::detect_agents,
+            ai_commands::auto_connect_agents,
+            ai_commands::set_agent_model,
             ai_commands::connect_agent,
             ai_commands::prepare_agent,
             ai_commands::disconnect_agent,

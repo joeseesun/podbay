@@ -75,7 +75,13 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<Settings> {
+pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> CmdResult<Settings> {
+    // 助手连接只由 ai_commands 写：前端快照可能比后台自动连接旧
+    {
+        let current = state.settings.lock().unwrap();
+        settings.agents = current.agents.clone();
+        settings.agents_disconnected = current.agents_disconnected.clone();
+    }
     settings::save(&state.data_dir, &settings).or_fail()?;
     *state.settings.lock().unwrap() = settings.clone();
     Ok(settings)

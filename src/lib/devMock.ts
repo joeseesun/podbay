@@ -7,7 +7,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AppInfo, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
+import type { AiCatalog, AppInfo, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
 import { take, voiceTrack } from "./fixtures";
 import { DEFAULT_ENHANCE } from "./tracks";
 import { mulberry32 } from "./voiceprint";
@@ -81,15 +81,44 @@ const info: AppInfo = {
 
 let settings: Settings = {
 	projectsDir: null,
-	asrEngine: "whisper",
+	asrEngine: "local",
 	whisperModel: null,
 	language: "zh",
 	verbatim: true,
 	hints: ["乔木", "DeepSeek", "Claude"],
 	fillers: ["嗯", "呃", "啊", "那个", "就是"],
-	doubao: { apiKey: "", appId: "", accessToken: "", resourceId: "" },
-	llm: { baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-demo", model: "deepseek-chat" },
+	asrServices: { endpoints: {}, keys: {} },
+	llmServices: {
+		endpoints: { deepseek: { baseUrl: "https://api.deepseek.com/v1/chat/completions", model: "deepseek-chat" } },
+		keys: { deepseek: "sk-demo" },
+	},
+	llmDefault: "deepseek",
+	agents: [],
+	agentsDisconnected: [],
 	hfMirror: true,
+};
+
+const aiCatalog: AiCatalog = {
+	llm: [
+		{ id: "siliconflow", name: "硅基流动", group: "relay", protocol: "openai", baseUrl: "https://api.siliconflow.cn/v1/chat/completions", keyUrl: "https://cloud.siliconflow.cn/account/ak", models: ["deepseek-ai/deepseek-v4-flash"] },
+		{ id: "openrouter", name: "OpenRouter", group: "relay", protocol: "openai", baseUrl: "https://openrouter.ai/api/v1/chat/completions", keyUrl: "https://openrouter.ai/settings/keys", models: [] },
+		{ id: "deepseek", name: "DeepSeek", group: "provider", protocol: "openai", baseUrl: "https://api.deepseek.com/v1/chat/completions", keyUrl: "https://platform.deepseek.com/api_keys", models: ["deepseek-flash", "deepseek-v4-pro"] },
+		{ id: "moonshot-cn", name: "Kimi", group: "provider", protocol: "openai", baseUrl: "https://api.moonshot.cn/v1/chat/completions", keyUrl: null, models: ["kimi-k3"] },
+		{ id: "anthropic", name: "Anthropic", group: "provider", protocol: "anthropic", baseUrl: "https://api.anthropic.com/v1/messages", keyUrl: null, models: ["claude-sonnet-5-5"] },
+		{ id: "ollama", name: "Ollama", group: "local", protocol: "ollama", baseUrl: "http://127.0.0.1:11434/api/chat", keyUrl: null, models: ["qwen3.5"] },
+		{ id: "custom", name: "自定义（OpenAI 兼容）", group: "provider", protocol: "openai", baseUrl: "", keyUrl: null, models: [] },
+	],
+	asr: [
+		{ id: "doubao", name: "豆包语音", note: "中文准、自带逐字时间。只需 API Key。", protocol: "doubao", baseUrl: "https://openspeech.bytedance.com/api/v3", models: ["bigmodel"], keyUrl: "https://console.volcengine.com/speech/new/setting/apikeys", needsKey: true, wordTimes: true },
+		{ id: "siliconflow", name: "硅基流动", note: "可选 Qwen3-ASR、SenseVoice 等云端语音模型。", protocol: "openAiTranscriptions", baseUrl: "https://api.siliconflow.cn/v1", models: ["Qwen/Qwen3-ASR-1.7B"], keyUrl: null, needsKey: true, wordTimes: false },
+		{ id: "groq", name: "Groq（Whisper）", note: "速度很快，返回句子时间。", protocol: "openAiTranscriptions", baseUrl: "https://api.groq.com/openai/v1", models: ["whisper-large-v3-turbo"], keyUrl: null, needsKey: true, wordTimes: false },
+	],
+	agents: [
+		{ id: "claude", name: "Claude Code", canPrepare: true },
+		{ id: "codex", name: "Codex", canPrepare: true },
+		{ id: "gemini", name: "Gemini CLI", canPrepare: false },
+		{ id: "kimi", name: "Kimi CLI", canPrepare: false },
+	],
 };
 
 let mockSpeed = 1;
@@ -241,7 +270,8 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	app_info: () => info,
 	get_settings: () => settings,
 	save_settings: (args) => {
-		settings = args.settings as Settings;
+		// 与后端一致：助手连接只由助手命令写
+		settings = { ...(args.settings as Settings), agents: settings.agents, agentsDisconnected: settings.agentsDisconnected };
 		return settings;
 	},
 	list_projects: () => projects,
@@ -324,7 +354,38 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	},
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
-	test_llm: () => "pong",
+	test_llm: () => "连接成功",
+	test_asr: () => 820,
+	ai_catalog: () => aiCatalog,
+	discover_models: () => [
+		{ id: "deepseek-chat", name: null },
+		{ id: "deepseek-reasoner", name: null },
+		{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
+	],
+	detect_agents: () => [
+		{ id: "claude", name: "Claude Code", command: "/opt/homebrew/bin/claude-agent-acp", args: [], models: [], model: "" },
+		{ id: "codex", name: "Codex", command: "/opt/homebrew/bin/codex-acp", args: [], models: [], model: "" },
+	],
+	connect_agent: (args) => {
+		const id = String(args.id);
+		const name = id === "claude" ? "Claude Code" : "Codex";
+		const models = id === "claude" ? [{ id: "sonnet", name: "Sonnet" }, { id: "opus", name: "Opus" }] : [{ id: "gpt-5.6", name: "GPT-5.6" }];
+		settings = { ...settings, agents: [...settings.agents.filter((a) => a.id !== id), { id, name, command: "", args: [], models, model: models[0].id }] };
+		return settings;
+	},
+	auto_connect_agents: () => {
+		if (!settings.agents.some((a) => a.id === "claude")) routes.connect_agent({ id: "claude" });
+		return settings;
+	},
+	set_agent_model: (args) => {
+		settings = { ...settings, agents: settings.agents.map((a) => (a.id === args.id ? { ...a, model: String(args.model) } : a)) };
+		return settings;
+	},
+	prepare_agent: (args) => routes.connect_agent(args),
+	disconnect_agent: (args) => {
+		settings = { ...settings, agents: settings.agents.filter((a) => a.id !== args.id) };
+		return settings;
+	},
 };
 
 export function installDevMock() {

@@ -56,6 +56,19 @@ pub struct AgentConnection {
     pub command: String,
     pub args: Vec<String>,
     pub models: Vec<AgentModel>,
+    /// 用户给这个助手选的模型；空串表示用助手自己的默认模型
+    pub model: String,
+}
+
+impl AgentConnection {
+    /// 换上新读到的模型列表；原来选的模型不在了就退到第一个
+    pub fn update_models(&mut self, mut models: Vec<AgentModel>) {
+        models.retain(|model| !model.id.trim().is_empty());
+        if !models.iter().any(|model| model.id == self.model) {
+            self.model = models.first().map_or_else(String::new, |model| model.id.clone());
+        }
+        self.models = models;
+    }
 }
 
 /// 旧版单一大模型配置。只在读入时迁移，不再写出

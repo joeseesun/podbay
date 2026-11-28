@@ -1,7 +1,9 @@
 /**
  * [INPUT]: 依赖 llm 的服务商目录、discover 与 chat_provider；依赖 asr::cloud 的转写服务目录与 test；依赖 agents 的检测、准备与连接；
  *          依赖 settings 落盘与 AppState.settings
- * [OUTPUT]: 导出 IPC 命令 ai_catalog、discover_models、test_llm、test_asr、detect_agents、connect_agent、prepare_agent、disconnect_agent
+ * [OUTPUT]: 导出 IPC 命令 ai_catalog、discover_models、test_llm、test_asr、detect_agents、auto_connect_agents、connect_agent、prepare_agent、disconnect_agent；
+ *           set_agent_model；另导出 auto_connect 供启动时在后台跑一次。助手连接（agents / agentsDisconnected）只由这里的命令写，
+ *           save_settings 不覆盖它们，避免设置页的旧快照冲掉后台刚连上的助手
  * [POS]: 设置页「AI」「转写」两个分区的后端。目录是静态数据，地址与 Key 由前端经 save_settings 存；
  *        这里只做需要后端的事：联网取模型列表、测试连接、启动本机助手。改助手连接后直接落盘并返回新的 Settings
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -73,6 +75,7 @@ pub async fn test_llm(state: State<'_, AppState>, id: String) -> CmdResult<Strin
     if let Some(rest) = id.strip_prefix("acp:") {
         let (agent, model) = rest.split_once(':').unwrap_or((rest, ""));
         let connection = settings.agents.iter().find(|c| c.id == agent).ok_or("这个助手还没连接")?;
+        let model = if model.is_empty() { connection.model.as_str() } else { model };
         return agents::chat(connection, model, system, user).await;
     }
     let provider = llm::provider(&id).ok_or("不认识的服务商")?;
@@ -99,8 +102,13 @@ pub async fn detect_agents(state: State<'_, AppState>) -> CmdResult<Vec<AgentCon
     tauri::async_runtime::spawn_blocking(move || agents::detect_all(&data_dir)).await.map_err(|error| error.to_string())
 }
 
-fn store_connection(state: &AppState, connection: AgentConnection) -> CmdResult<Settings> {
+/// 存一个刚连上的助手：保留用户原来选的模型（还在列表里的话），新连接默认用列表第一个
+fn store_connection(state: &AppState, mut connection: AgentConnection, models: Vec<agents::AgentModel>) -> CmdResult<Settings> {
     let mut settings = state.settings();
+    if let Some(old) = settings.agents.iter().find(|old| old.id == connection.id) {
+        connection.model = old.model.clone();
+    }
+    connection.update_models(models);
     settings.agents_disconnected.retain(|id| *id != connection.id);
     settings.agents.retain(|old| old.id != connection.id);
     settings.agents.push(connection);
@@ -109,25 +117,67 @@ fn store_connection(state: &AppState, connection: AgentConnection) -> CmdResult<
     Ok(settings)
 }
 
+/// 自动连接：本机找得到、还没连接、用户也没断开过的助手，逐个静默连上（不弹浏览器登录，失败就跳过）
+pub async fn auto_connect(state: &AppState) -> Settings {
+    let data_dir = state.data_dir.clone();
+    let detected = tauri::async_runtime::spawn_blocking(move || agents::detect_all(&data_dir)).await.unwrap_or_default();
+    let settings = state.settings();
+    let pending: Vec<_> = detected
+        .into_iter()
+        .filter(|agent| !settings.agents_disconnected.contains(&agent.id) && !settings.agents.iter().any(|saved| saved.id == agent.id))
+        .collect();
+    let mut latest = settings;
+    for connection in pending {
+        match agents::probe(&connection).await {
+            Ok(models) => {
+                if let Ok(next) = store_connection(state, connection, models) {
+                    latest = next;
+                }
+            }
+            Err(error) => eprintln!("auto connect {} skipped: {error}", connection.id),
+        }
+    }
+    latest
+}
+
+#[tauri::command]
+pub async fn auto_connect_agents(state: State<'_, AppState>) -> CmdResult<Settings> {
+    Ok(auto_connect(&state).await)
+}
+
 /// 连接一个已装好的助手：启动它、读模型列表、存下来。Codex 首次连接允许浏览器登录 ChatGPT
 #[tauri::command]
 pub async fn connect_agent(state: State<'_, AppState>, id: String) -> CmdResult<Settings> {
     let data_dir = state.data_dir.clone();
     let wanted = id.clone();
-    let mut connection = tauri::async_runtime::spawn_blocking(move || agents::detect_all(&data_dir).into_iter().find(|c| c.id == wanted))
+    let connection = tauri::async_runtime::spawn_blocking(move || agents::detect_all(&data_dir).into_iter().find(|c| c.id == wanted))
         .await
         .map_err(|error| error.to_string())?
         .ok_or("这台电脑上没找到这个助手")?;
-    connection.models = agents::connect(&connection).await?;
-    store_connection(&state, connection)
+    let models = agents::connect(&connection).await?;
+    store_connection(&state, connection, models)
 }
 
 /// 没装的 Claude Code / Codex：先装适配器再连接
 #[tauri::command]
 pub async fn prepare_agent(state: State<'_, AppState>, id: String) -> CmdResult<Settings> {
-    let mut connection = agents::prepare(&id, &state.data_dir).await?;
-    connection.models = agents::connect(&connection).await?;
-    store_connection(&state, connection)
+    let connection = agents::prepare(&id, &state.data_dir).await?;
+    let models = agents::connect(&connection).await?;
+    store_connection(&state, connection, models)
+}
+
+/// 给已连接的助手换模型
+#[tauri::command]
+pub fn set_agent_model(state: State<'_, AppState>, id: String, model: String) -> CmdResult<Settings> {
+    let mut settings = state.settings();
+    let connection = settings.agents.iter_mut().find(|c| c.id == id).ok_or("这个助手还没连接")?;
+    if !model.is_empty() && !connection.models.iter().any(|m| m.id == model) {
+        return Err("助手里没有这个模型".into());
+    }
+    connection.model = model;
+    settings::save(&state.data_dir, &settings).or_fail()?;
+    *state.settings.lock().unwrap() = settings.clone();
+    Ok(settings)
 }
 
 #[tauri::command]

@@ -39,8 +39,9 @@ pub fn ready(settings: &Settings, id: &str) -> bool {
 pub fn target(settings: &Settings) -> Option<Target<'_>> {
     if let Some(chosen) = settings.llm_default.as_deref() {
         if let Some(rest) = chosen.strip_prefix("acp:") {
-            let (agent, model) = rest.split_once(':').unwrap_or((rest, ""));
-            if settings.agents.iter().any(|connection| connection.id == agent) {
+            let (agent, chosen_model) = rest.split_once(':').unwrap_or((rest, ""));
+            if let Some(connection) = settings.agents.iter().find(|connection| connection.id == agent) {
+                let model = if chosen_model.is_empty() { connection.model.as_str() } else { chosen_model };
                 return Some(Target::Agent { agent, model });
             }
         } else if ready(settings, chosen) {
@@ -221,8 +222,10 @@ mod tests {
         let mut settings = configured("deepseek", "k");
         settings.llm_default = Some("acp:claude:sonnet".into());
         assert!(matches!(target(&settings), Some(Target::Provider(..))));
-        settings.agents.push(AgentConnection { id: "claude".into(), ..AgentConnection::default() });
+        settings.agents.push(AgentConnection { id: "claude".into(), model: "opus".into(), ..AgentConnection::default() });
         assert!(matches!(target(&settings), Some(Target::Agent { agent: "claude", model: "sonnet" })));
+        settings.llm_default = Some("acp:claude".into());
+        assert!(matches!(target(&settings), Some(Target::Agent { agent: "claude", model: "opus" })));
     }
 
     #[test]

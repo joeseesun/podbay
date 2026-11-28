@@ -625,3 +625,205 @@
 .sound-name:hover { border-color: var(--line-2); }
 .sound-name:focus { border-color: var(--accent); outline: none; background: var(--field-bg); }
 .sound-source { white-space: nowrap; }
+
+/* ============================== AI 服务（ServiceEditor / 服务商列表） ============================== */
+.service-list {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--line-2);
+	border-radius: var(--radius-lg);
+	background: var(--panel-2);
+	overflow: hidden;
+}
+
+.service-list:empty {
+	display: none;
+}
+
+.service-row + .service-row {
+	border-top: 1px solid var(--line);
+}
+
+.service-head {
+	display: grid;
+	grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto auto;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 11px 14px;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	text-align: left;
+	font-size: 13.5px;
+	transition: background-color 0.12s ease-out;
+}
+
+.service-head:hover {
+	background: var(--raise);
+}
+
+.service-name {
+	color: var(--text-strong);
+	font-weight: 500;
+}
+
+.service-meta {
+	overflow: hidden;
+	color: var(--muted);
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.service-state {
+	font-size: 12px;
+}
+
+.service-chev {
+	color: var(--faint);
+	transition: transform 0.15s var(--ease);
+}
+
+.service-row.open .service-chev {
+	transform: rotate(180deg);
+}
+
+.service-row.open .service-head {
+	background: var(--raise);
+}
+
+.service-row > .service-editor {
+	padding: 14px 14px 12px;
+	border-top: 1px solid var(--line);
+}
+
+.option-row > .service-editor {
+	flex-basis: 100%;
+	padding-top: 12px;
+	border-top: 1px solid var(--line);
+}
+
+.service-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.service-key {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.service-key .link {
+	align-self: flex-start;
+}
+
+.service-foot .spacer {
+	flex: 1;
+}
+
+.model-chips {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.model-chips .chip {
+	font-family: var(--font-mono);
+	font-size: 11.5px;
+}
+
+.model-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 8px;
+	padding: 8px;
+	border: 1px solid var(--line-2);
+	border-radius: var(--radius);
+	background: var(--field-bg);
+}
+
+.model-search {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 6px;
+	color: var(--muted);
+}
+
+.model-search input {
+	flex: 1;
+	min-width: 0;
+	padding: 5px 0;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 12.5px;
+	outline: none;
+}
+
+.model-list {
+	display: flex;
+	flex-direction: column;
+	max-height: 220px;
+	overflow-y: auto;
+}
+
+.model-item {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: transparent;
+	color: var(--text);
+	font-size: 12.5px;
+	text-align: left;
+}
+
+.model-item:hover {
+	background: var(--raise);
+}
+
+.model-item.on {
+	background: var(--accent-soft);
+	color: var(--text-strong);
+}
+
+.add-service {
+	align-self: flex-start;
+	margin-top: 10px;
+}
+
+.provider-picker {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 12px;
+	padding: 14px;
+	border: 1px dashed var(--line-strong);
+	border-radius: var(--radius-lg);
+}
+
+.provider-group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.provider-picker > .link {
+	align-self: flex-start;
+}
+
+.agent-model {
+	max-width: 180px;
+	padding: 4px 8px;
+	font-size: 12.5px;
+}
