@@ -10,12 +10,12 @@
 1. Check host architecture: `uname -m`
 2. On Apple Silicon (arm64), download the fixed latest DMG: `curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg` (GitHub mirror: `https://github.com/joeseesun/podbay/releases/latest/download/Podbay-mac-apple-silicon.dmg`)
 3. Verify SHA-256 against the release manifest (https://podbay.qiaomu.ai/download/latest.json): `shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg`
-4. Mount and copy to Applications without sudo: `hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet`
-5. Verify code signature and launch: `codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app`
-6. On Intel (x86_64), clone `https://github.com/joeseesun/podbay.git` and run `bun install && bun run tauri build --bundles app`.
+4. Verify the Apple-notarized DMG with Gatekeeper: `spctl --assess --type open --context context:primary-signature /tmp/Podbay-mac-apple-silicon.dmg`
+5. Mount and copy to Applications without sudo: `hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet`
+6. Verify code signature and launch: `codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app`
+7. On Intel (x86_64), clone `https://github.com/joeseesun/podbay.git` and run `bun install && bun run tauri build --bundles app`.
 
 ## Steps the person does themselves
-- If macOS shows a first-launch prompt (Developer ID signed, not yet Apple notarized), right-click 泊声.app -> Open or allow it in System Settings -> Privacy & Security.
 - Grant macOS Microphone access when Podbay launches for the first time.
 - Choose and download local Whisper or Qwen3-ASR models (or managed FFmpeg) inside Settings.
 - Enter optional cloud LLM / ASR API keys directly inside Settings -> AI / ASR (never ask for or store keys in files or chat).

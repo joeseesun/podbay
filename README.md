@@ -53,7 +53,7 @@ cd podbay && bun install && bun run tauri dev
 - 固定最新 DMG 链接：https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
 - GitHub Releases 镜像：https://github.com/joeseesun/podbay/releases/latest
 
-> 签名说明：安装包已使用 Apple `Developer ID Application`（Hardened Runtime）签名，暂未完成 Apple 公证；首次打开如遇系统提示，右键 `泊声.app` 点「打开」或在「系统设置 → 隐私与安全性」点「仍要打开」即可。
+> 安装包已通过 Apple 公证并附带票据。打开 DMG，把「泊声」拖入「应用程序」，再双击启动。
 
 ### 前置条件（从源码构建）
 
@@ -158,7 +158,7 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
 - **使用成本**：软件本身免费开源；使用本地模型零额外费用；配置第三方云端转写 / LLM API 时按服务商计费。
 - **当前限制**：
   - 当前以 **macOS 原生桌面体验**为主（依赖 macOS 原生标题栏、CoreAudio/`cpal`、Whisper Metal 加速），Windows / Linux 尚未完成原生适配与测试。
-  - 暂未提供签名公证后的自动更新分发包，现阶段推荐从源码构建使用。
+  - 新版本可从官网下载并手动更新。
 
 ---
 
@@ -214,7 +214,9 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
 
 ## Quick Start (macOS)
 
-Prerequisites: macOS, Rust (Edition 2024), [Bun](https://bun.sh/), Xcode Command Line Tools.
+On Apple Silicon, download the Apple-notarized DMG, open it, then drag Podbay into Applications. [Download Podbay](https://podbay.qiaomu.ai/en/download/)
+
+To build from source, install these prerequisites: macOS, Rust (Edition 2024), [Bun](https://bun.sh/), Xcode Command Line Tools.
 
 ```bash
 git clone https://github.com/joeseesun/podbay.git
