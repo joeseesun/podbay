@@ -176,8 +176,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 
 	/* ---------- 新播客：侧栏里只问一个名字，其余信息以后在「播客」设置里补 ---------- */
 	const [naming, setNaming] = useState<string | null>(null);
-	const createShow = async () => {
-		const name = naming?.trim() ?? "";
+	const createShow = async (raw: string) => {
+		const name = raw.trim();
 		setNaming(null);
 		if (!name) return;
 		try {
@@ -375,10 +375,14 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							placeholder="给播客起个名字，回车"
 							aria-label="新播客的名字"
 							onChange={(event) => setNaming(event.target.value)}
-							onBlur={() => void createShow()}
+							onBlur={(event) => void createShow(event.currentTarget.value)}
 							onKeyDown={(event) => {
 								if (event.key === "Enter") event.currentTarget.blur();
-								if (event.key === "Escape") setNaming(null);
+								if (event.key === "Escape") {
+									// 失焦时读输入框里的字：先清空再失焦，Esc 就不会建出播客
+									event.currentTarget.value = "";
+									event.currentTarget.blur();
+								}
 							}}
 						/>
 					)}
