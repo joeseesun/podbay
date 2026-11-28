@@ -109,9 +109,10 @@ const aiCatalog: AiCatalog = {
 		{ id: "custom", name: "自定义（OpenAI 兼容）", group: "provider", protocol: "openai", baseUrl: "", keyUrl: null, models: [] },
 	],
 	asr: [
-		{ id: "doubao", name: "豆包语音", note: "中文准、自带逐字时间。只需 API Key。", protocol: "doubao", baseUrl: "https://openspeech.bytedance.com/api/v3", models: ["bigmodel"], keyUrl: "https://console.volcengine.com/speech/new/setting/apikeys", needsKey: true, wordTimes: true },
-		{ id: "siliconflow", name: "硅基流动", note: "可选 Qwen3-ASR、SenseVoice 等云端语音模型。", protocol: "openAiTranscriptions", baseUrl: "https://api.siliconflow.cn/v1", models: ["Qwen/Qwen3-ASR-1.7B"], keyUrl: null, needsKey: true, wordTimes: false },
-		{ id: "groq", name: "Groq（Whisper）", note: "速度很快，返回句子时间。", protocol: "openAiTranscriptions", baseUrl: "https://api.groq.com/openai/v1", models: ["whisper-large-v3-turbo"], keyUrl: null, needsKey: true, wordTimes: false },
+		{ id: "doubao", name: "豆包语音", note: "中文准、自带逐字时间，只需 API Key。", protocol: "doubao", baseUrl: "https://openspeech.bytedance.com/api/v3", models: ["auto", "volc.seedasr.auc", "volc.bigasr.auc_turbo", "volc.seedasr.sauc.duration", "volc.seedasr.sauc.concurrent"], modelLabels: ["自动（按 Key 开通的资源）", "录音文件识别 2.0", "极速版", "流式识别 2.0 · 小时版", "流式识别 2.0 · 并发版"], keyUrl: "https://console.volcengine.com/speech/new/setting/apikeys", llmKey: null, needsKey: true, wordTimes: true },
+		{ id: "deepseek", name: "DeepSeek", note: "和大模型共用一个 Key。", protocol: "deepSeek", baseUrl: "https://api.deepseek.com/v1", models: ["deepseek-asr"], modelLabels: [], keyUrl: null, llmKey: "deepseek", needsKey: true, wordTimes: false },
+		{ id: "siliconflow", name: "硅基流动", note: "可选 Qwen3-ASR、SenseVoice 等云端语音模型。", protocol: "openAiTranscriptions", baseUrl: "https://api.siliconflow.cn/v1", models: ["Qwen/Qwen3-ASR-1.7B"], modelLabels: [], keyUrl: null, llmKey: "siliconflow", needsKey: true, wordTimes: false },
+		{ id: "groq", name: "Groq（Whisper）", note: "速度很快，返回句子时间。", protocol: "openAiTranscriptions", baseUrl: "https://api.groq.com/openai/v1", models: ["whisper-large-v3-turbo"], modelLabels: [], keyUrl: null, llmKey: "groq", needsKey: true, wordTimes: false },
 	],
 	agents: [
 		{ id: "claude", name: "Claude Code", canPrepare: true },
@@ -376,7 +377,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
 	test_llm: () => "连接成功",
-	test_asr: () => 820,
+	test_asr: () => "可用 · 录音文件识别 2.0 · 820 毫秒",
 	ai_catalog: () => aiCatalog,
 	discover_models: () => [
 		{ id: "deepseek-chat", name: null },

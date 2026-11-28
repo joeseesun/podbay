@@ -27,6 +27,7 @@ mod tr {
     pub const CANCELLED: &str = "助手取消了这次请求";
     pub const EMPTY_REPLY: &str = "助手没有返回文字";
     pub const MODEL_MISSING: &str = "助手里没有这个模型了，请在设置里重新选";
+    pub const AGENT_FAILED: &str = "助手调用模型失败";
     pub const PREPARE_FAILED: &str = "无法准备助手，请检查网络后重试";
 }
 
@@ -582,13 +583,40 @@ pub async fn chat(
         }
         let result = process.request("session/prompt", json!({"sessionId":process.session,"prompt":[{"type":"text","text":format!("{system}\n\n{user}") }]})).await?;
         if result["stopReason"] == "cancelled" { return Err(tr::CANCELLED.into()); }
-        if process.response.trim().is_empty() { return Err(tr::EMPTY_REPLY.into()); }
-        Ok(std::mem::take(&mut process.response))
+        let reply = clean_reply(&process.response).map_err(|detail| {
+            if model.is_empty() { format!("{}：{detail}", tr::AGENT_FAILED) } else { format!("{}（模型 {model}）：{detail}。可以在 设置 › AI 里给这个助手换个模型，或选「助手默认模型」", tr::AGENT_FAILED) }
+        })?;
+        if reply.is_empty() { return Err(tr::EMPTY_REPLY.into()); }
+        Ok(reply)
     }).await.map_err(|_| tr::TIMEOUT.to_owned())?
+}
+
+/// 助手把模型报错当普通文字回过来（如 Codex 的 `{"type":"error",…}`），还会夹带「Warning: …」提示行。
+/// 去掉提示行；正文里出现错误 JSON 就当失败，取出它的 message
+pub fn clean_reply(text: &str) -> Result<String, String> {
+    if let Some(start) = text.find(r#"{"type":"error""#) {
+        let tail = &text[start..];
+        let end = tail.rfind('}').map_or(tail.len(), |end| end + 1);
+        let message = serde_json::from_str::<Value>(&tail[..end])
+            .ok()
+            .and_then(|value| value["error"]["message"].as_str().or_else(|| value["message"].as_str()).map(str::to_string))
+            .unwrap_or_else(|| tail.chars().take(200).collect());
+        return Err(message);
+    }
+    let kept: Vec<&str> = text.lines().skip_while(|line| line.trim_start().starts_with("Warning:") || line.trim().is_empty()).collect();
+    Ok(kept.join("\n").trim().to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agent_errors_in_reply_text_become_failures() {
+        let text = "Warning: Model metadata for `gpt-6.2-sol` not found.\n\n{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'gpt-6.2-sol' model is not supported\"}}";
+        assert_eq!(super::clean_reply(text).unwrap_err(), "The 'gpt-6.2-sol' model is not supported");
+        assert_eq!(super::clean_reply("Warning: x\n\n大家好").unwrap(), "大家好");
+        assert_eq!(super::clean_reply("正文\nWarning: 保留").unwrap(), "正文\nWarning: 保留");
+    }
+
     use super::*;
     #[cfg(unix)]
     fn mock_agent(body: &str) -> (tempfile::TempDir, AgentConnection) {
@@ -705,6 +733,22 @@ for line in sys.stdin:
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("ACP child survived cancellation");
+    }
+
+    /// PODBAY_TEST_AGENT=codex [PODBAY_TEST_MODEL=…] cargo test installed_adapter_chat -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn installed_adapter_chat() {
+        let id = std::env::var("PODBAY_TEST_AGENT").unwrap();
+        let model = std::env::var("PODBAY_TEST_MODEL").unwrap_or_default();
+        let preset = PRESETS.iter().find(|p| p.id == id).unwrap();
+        let agent = detect_in(preset, &search_paths(), Path::new("/nonexistent")).expect("adapter must be installed");
+        let models = probe(&agent).await.unwrap();
+        eprintln!("models: {:?}", models.iter().map(|m| &m.id).collect::<Vec<_>>());
+        match chat(&agent, &model, "只回复“连接成功”。", "ping").await {
+            Ok(reply) => eprintln!("reply: {reply}"),
+            Err(error) => eprintln!("error: {error}"),
+        }
     }
 
     #[tokio::test]

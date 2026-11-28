@@ -691,7 +691,7 @@ pub(crate) async fn transcribe_cloud(
         base_url: service.base_url.into(),
         model: service.models.first().copied().unwrap_or_default().into(),
     });
-    let key = settings.asr_services.key(service.id).to_string();
+    let key = cloud::key_for(&settings, service).to_string();
     let timing = if service.word_times { None } else { models::resolve_fast(&state.data_dir).ok() };
     let language = if settings.language == "auto" { "zh".to_string() } else { settings.language.clone() };
     let ffmpeg_path = state.ffmpeg()?;
@@ -715,7 +715,7 @@ pub(crate) async fn transcribe_cloud(
         let upload_share = if timing.is_some() { 0.7 } else { 1.0 };
         let report = move |fraction: f32| reporter.progress(base + fraction * share * upload_share, &format!("{name}识别「{label}」"));
         let result = if service.word_times {
-            asr::doubao::transcribe(&endpoint.base_url, &key, &settings.hints, samples, report, move || watcher.cancelled()).await?
+            asr::doubao::transcribe(&endpoint.base_url, &key, &endpoint.model, &settings.hints, samples, report, move || watcher.cancelled()).await?
         } else {
             let samples = Arc::new(samples);
             let segments = cloud::recognize_segments(service, endpoint.clone(), key.clone(), &settings.hints, samples.clone(), report, move || watcher.cancelled()).await?;

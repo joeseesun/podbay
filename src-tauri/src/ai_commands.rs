@@ -52,8 +52,8 @@ pub fn ai_catalog() -> AiCatalog {
 pub async fn discover_models(kind: String, id: String, base_url: String, key: String) -> CmdResult<Vec<discover::DiscoveredModel>> {
     let (protocol, api_base) = if kind == "asr" {
         let service = cloud::service(&id).ok_or("不认识的转写服务")?;
-        if service.protocol == cloud::Protocol::Doubao {
-            return Err("豆包语音不提供模型列表".into());
+        if matches!(service.protocol, cloud::Protocol::Doubao | cloud::Protocol::DeepSeek) {
+            return Err(format!("{} 不提供模型列表", service.name));
         }
         (llm::Protocol::OpenAi, true)
     } else {
@@ -83,16 +83,16 @@ pub async fn test_llm(state: State<'_, AppState>, id: String) -> CmdResult<Strin
     llm::chat_provider(provider, &endpoint, settings.llm_services.key(&id), system, user, false).await.or_fail()
 }
 
-/// 发两秒测试音，返回耗时毫秒
+/// 发两秒测试音，返回一句结果（豆包会说明试通的是哪个资源）
 #[tauri::command]
-pub async fn test_asr(state: State<'_, AppState>, id: String) -> CmdResult<u64> {
+pub async fn test_asr(state: State<'_, AppState>, id: String) -> CmdResult<String> {
     let settings = state.settings();
     let service = cloud::service(&id).ok_or("不认识的转写服务")?;
     let endpoint = settings.asr_services.endpoint(&id).cloned().unwrap_or_else(|| Endpoint {
         base_url: service.base_url.into(),
         model: service.models.first().copied().unwrap_or_default().into(),
     });
-    cloud::test(service, &endpoint, settings.asr_services.key(&id)).await.map(|ms| ms as u64).or_fail()
+    cloud::test(service, &endpoint, cloud::key_for(&settings, service)).await.or_fail()
 }
 
 /// 这台电脑上能找到的助手（含已连接的）

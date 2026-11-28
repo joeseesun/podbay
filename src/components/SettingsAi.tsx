@@ -207,6 +207,7 @@ function Agents({ settings, save, catalog }: SectionProps & { catalog: ReturnTyp
 									value={connected.model}
 									onChange={(event) => void run(preset.id, () => api.setAgentModel(preset.id, event.target.value))}
 								>
+									<option value="">助手默认模型</option>
 									{connected.models.map((model) => (
 										<option key={model.id} value={model.id}>
 											{model.name}

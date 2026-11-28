@@ -31,6 +31,7 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros", "fs", "io-u
 base64 = "0.22"
 dirs = "6"
 url = "2"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tempfile = "3"
 libc = "0.2"
 sha2 = "0.10"

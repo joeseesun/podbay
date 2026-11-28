@@ -288,10 +288,14 @@ export interface AsrService {
 	id: string;
 	name: string;
 	note: string;
-	protocol: "doubao" | "openAiTranscriptions" | "chatAudio";
+	protocol: "doubao" | "openAiTranscriptions" | "chatAudio" | "deepSeek";
 	baseUrl: string;
 	models: string[];
+	/** 与 models 一一对应的中文名，可为空 */
+	modelLabels: string[];
 	keyUrl: string | null;
+	/** 设置 › AI 里同一家服务商的 id：转写没填 Key 时沿用那边的 */
+	llmKey: string | null;
 	needsKey: boolean;
 	/** 服务自己给逐字时间；否则由本机 Whisper 对齐 */
 	wordTimes: boolean;
@@ -659,8 +663,8 @@ export const api = {
 		invoke<DiscoveredModel[]>("discover_models", { kind, id, baseUrl, key }),
 	/** 用已保存的配置测试；id 可以是服务商或 acp:{助手}:{模型} */
 	testLlm: (id: string) => invoke<string>("test_llm", { id }),
-	/** 发两秒测试音，返回耗时毫秒 */
-	testAsr: (id: string) => invoke<number>("test_asr", { id }),
+	/** 发两秒测试音，返回一句结果（豆包会说明试通的是哪个资源） */
+	testAsr: (id: string) => invoke<string>("test_asr", { id }),
 	detectAgents: () => invoke<AgentConnection[]>("detect_agents"),
 	/** 找得到、没断开过的助手静默连上，返回最新 Settings */
 	autoConnectAgents: () => invoke<Settings>("auto_connect_agents"),

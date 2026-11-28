@@ -3,7 +3,7 @@
  *          依赖 SettingsControls 的 TextField；依赖 Icons
  * [OUTPUT]: 导出 ServiceEditor 组件与 ServiceInfo 类型
  * [POS]: 设置页里一个云端服务的编辑面板，「AI」的大模型服务商与「转写」的云端识别共用：API Key、地址、模型（常用模型 +
- *        「获取模型列表」可搜索选择）、测试连接、移除。只改 ServiceStore 里这一项，由外层 save 落盘
+ *        「获取模型列表」可搜索选择，模型可带中文名）、测试连接、移除。Key 可沿用别处（inheritedKey）只改 ServiceStore 里这一项，由外层 save 落盘
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -18,7 +18,11 @@ export interface ServiceInfo {
 	baseUrl: string;
 	keyUrl: string | null;
 	models: string[];
+	/** 与 models 一一对应的中文名；有就显示名字 */
+	modelLabels?: string[];
 	needsKey: boolean;
+	/** Key 没填时沿用的来源，例如「设置 › AI 里 DeepSeek 的 Key」 */
+	inheritedKey?: string;
 	/** 地址字段的含义：完整请求地址（大模型）或 API 前缀（转写） */
 	addressHint: string;
 	/** 能不能「获取模型列表」 */
@@ -82,7 +86,7 @@ export function ServiceEditor({ kind, info, store, onChange, onTest, onRemove }:
 		return (words ? list.filter((m) => `${m.id} ${m.name ?? ""}`.toLowerCase().includes(words)) : list).slice(0, 200);
 	}, [found, query]);
 
-	const keyMissing = info.needsKey && !key.trim();
+	const keyMissing = info.needsKey && !key.trim() && !info.inheritedKey;
 
 	return (
 		<div className="service-editor">
@@ -92,7 +96,7 @@ export function ServiceEditor({ kind, info, store, onChange, onTest, onRemove }:
 					type="password"
 					mono
 					value={key}
-					placeholder={info.needsKey ? "粘贴 API Key" : "本机服务通常不需要 Key"}
+					placeholder={info.inheritedKey ? `留空则沿用${info.inheritedKey}` : info.needsKey ? "粘贴 API Key" : "本机服务通常不需要 Key"}
 					onCommit={(value) => patch({}, value)}
 				/>
 				{info.keyUrl && (
@@ -110,9 +114,15 @@ export function ServiceEditor({ kind, info, store, onChange, onTest, onRemove }:
 			{info.models.length > 0 && (
 				<div className="model-chips" role="group" aria-label="常用模型">
 					<span className="s-label">常用</span>
-					{info.models.map((model) => (
-						<button key={model} type="button" className={`chip ${endpoint.model === model ? "on" : ""}`} onClick={() => patch({ model })}>
-							{model}
+					{info.models.map((model, index) => (
+						<button
+							key={model}
+							type="button"
+							className={`chip ${info.modelLabels?.[index] ? "labeled" : ""} ${endpoint.model === model ? "on" : ""}`}
+							title={model}
+							onClick={() => patch({ model })}
+						>
+							{info.modelLabels?.[index] ?? model}
 						</button>
 					))}
 				</div>

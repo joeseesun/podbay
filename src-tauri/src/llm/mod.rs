@@ -1,7 +1,7 @@
 //! [INPUT]: 依赖 settings 的 Settings / Endpoint / ServiceStore；依赖 catalog 的服务商目录；依赖 agents 的本机助手对话
 //! [OUTPUT]: 导出 chat（按默认模型发一次对话）、chat_provider（指定服务商，测试连接用）、parse_object、backoff；
 //!           转出 catalog 与 discover 的公开项
-//! [POS]: 所有大模型调用的唯一入口。ai.rs、compose.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
+//! [POS]: 所有大模型调用的唯一入口。本机助手的模型被拒时依次换模型（agent_chat），调通的记在内存里。ai.rs、compose.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
 //!        请求格式按协议分四种（OpenAI 兼容 / Anthropic / Gemini / Ollama），429 与 5xx 退避重试（照 Capwise 移植）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 pub mod catalog;
@@ -59,9 +59,47 @@ pub async fn chat(settings: &Settings, system: &str, user: &str, json_mode: bool
         Target::Provider(provider, endpoint, key) => chat_provider(provider, endpoint, key, system, user, json_mode).await,
         Target::Agent { agent, model } => {
             let connection = settings.agents.iter().find(|connection| connection.id == agent).context("这个本机助手已断开")?;
-            crate::agents::chat(connection, model, system, user).await.map_err(anyhow::Error::msg)
+            agent_chat(connection, model, system, user).await.map_err(anyhow::Error::msg)
         }
     }
+}
+
+/* ============================== 本机助手：模型调不动时换一个 ============================== */
+
+/// 每个助手上次调通的模型：下次先用它
+static WORKING_MODEL: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
+const MODEL_ATTEMPTS: usize = 4;
+
+/// 报错说的是模型本身不能用（账号不支持、目录里没有），换模型有意义
+fn model_rejected(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    lower.contains("model") && ["not supported", "not_found", "not found", "not_in_accessible", "does not exist", "unsupported"].iter().any(|w| lower.contains(w))
+}
+
+/// 先用记住的或选中的模型；被拒就依次试助手默认模型与它列出的其他模型，调通的记下来。
+/// Codex 用 ChatGPT 账号登录时，它自己配置的默认模型也可能调不动，所以不能只退回默认
+async fn agent_chat(connection: &crate::settings::AgentConnection, chosen: &str, system: &str, user: &str) -> Result<String, String> {
+    let remembered = WORKING_MODEL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|map| map.get(&connection.id).cloned());
+    let mut order: Vec<String> = Vec::new();
+    for candidate in remembered.into_iter().chain([chosen.to_string(), String::new()]).chain(connection.models.iter().map(|m| m.id.clone())) {
+        if !order.contains(&candidate) {
+            order.push(candidate);
+        }
+    }
+    let mut first_error = None;
+    for model in order.into_iter().take(MODEL_ATTEMPTS) {
+        match crate::agents::chat(connection, &model, system, user).await {
+            Ok(reply) => {
+                WORKING_MODEL.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(connection.id.clone(), model);
+                return Ok(reply);
+            }
+            Err(error) if model_rejected(&error) => {
+                first_error.get_or_insert(error);
+            }
+            Err(error) => return Err(first_error.unwrap_or(error)),
+        }
+    }
+    Err(first_error.unwrap_or_else(|| "助手没有可用的模型".into()))
 }
 
 fn jitter() -> f64 {
@@ -226,6 +264,24 @@ mod tests {
         assert!(matches!(target(&settings), Some(Target::Agent { agent: "claude", model: "sonnet" })));
         settings.llm_default = Some("acp:claude".into());
         assert!(matches!(target(&settings), Some(Target::Agent { agent: "claude", model: "opus" })));
+    }
+
+    /// 本机装了 Codex 时：cargo test codex_switches_model -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore = "needs a local Codex"]
+    async fn codex_switches_model() {
+        let mut codex = crate::agents::detect_all(std::path::Path::new("/nonexistent")).into_iter().find(|a| a.id == "codex").unwrap();
+        codex.models = crate::agents::connect(&codex).await.unwrap();
+        let reply = agent_chat(&codex, "gpt-6.2-sol", "只回复“连接成功”。", "ping").await;
+        eprintln!("{reply:?} via {:?}", WORKING_MODEL.lock().unwrap().as_ref().and_then(|m| m.get("codex").cloned()));
+        assert!(reply.is_ok());
+    }
+
+    #[test]
+    fn only_model_errors_trigger_a_switch() {
+        assert!(model_rejected("The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."));
+        assert!(model_rejected("model_not_found"));
+        assert!(!model_rejected("请先在这个助手的命令行里登录"));
     }
 
     #[test]

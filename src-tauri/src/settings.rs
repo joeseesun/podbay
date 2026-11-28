@@ -61,11 +61,12 @@ pub struct AgentConnection {
 }
 
 impl AgentConnection {
-    /// 换上新读到的模型列表；原来选的模型不在了就退到第一个
+    /// 换上新读到的模型列表；原来选的模型不在了就回到「助手默认模型」（空串）。
+    /// 不默认选列表第一个：Codex 用 ChatGPT 账号登录时，列表里的模型不一定都能调
     pub fn update_models(&mut self, mut models: Vec<AgentModel>) {
         models.retain(|model| !model.id.trim().is_empty());
         if !models.iter().any(|model| model.id == self.model) {
-            self.model = models.first().map_or_else(String::new, |model| model.id.clone());
+            self.model = String::new();
         }
         self.models = models;
     }
@@ -206,8 +207,14 @@ pub fn migrate(settings: &mut Settings) {
         settings.asr_services.keys.insert("doubao".into(), old.api_key.trim().into());
         settings.asr_services.endpoints.entry("doubao".into()).or_insert_with(|| Endpoint {
             base_url: crate::asr::cloud::DOUBAO_BASE.into(),
-            model: "bigmodel".into(),
+            model: crate::asr::doubao::AUTO.into(),
         });
+    }
+    // 旧版豆包只有极速版（bigmodel）：改成自动，按 Key 开通的资源选
+    if let Some(doubao) = settings.asr_services.endpoints.get_mut("doubao")
+        && !crate::asr::doubao::Resource::ALL.iter().any(|resource| resource.id() == doubao.model)
+    {
+        doubao.model = crate::asr::doubao::AUTO.into();
     }
     if settings.asr_engine == "whisper" || settings.asr_engine.is_empty() {
         settings.asr_engine = "local".into();

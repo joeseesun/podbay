@@ -6,7 +6,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useState } from "react";
-import { useAiCatalog } from "../lib/ai";
+import { asrKey, useAiCatalog } from "../lib/ai";
 import { api, type AsrService, errorText, type ModelInfo } from "../lib/api";
 import { onTask, tasks, useStore } from "../lib/stores";
 import { IconCheck, IconCloud, IconCpu } from "./Icons";
@@ -129,7 +129,8 @@ function CloudServices({ settings, save, models }: SectionProps & { models: Mode
 			<div className="option-list" role="radiogroup" aria-label="云端识别服务">
 				{services.map((service) => {
 					const on = service.id === chosen?.id && settings.asrEngine !== "local";
-					const configured = Boolean(settings.asrServices.keys[service.id]?.trim()) || !service.needsKey;
+					const configured = Boolean(asrKey(settings, service)) || !service.needsKey;
+					const sharedFrom = service.llmKey && settings.llmServices.keys[service.llmKey]?.trim() ? catalog?.llm.find((p) => p.id === service.llmKey)?.name : undefined;
 					return (
 						<OptionRow
 							key={service.id}
@@ -154,11 +155,12 @@ function CloudServices({ settings, save, models }: SectionProps & { models: Mode
 									info={{
 										...service,
 										addressHint: "https://…/v1",
-										discoverable: service.protocol !== "doubao",
+										discoverable: service.protocol !== "doubao" && service.protocol !== "deepSeek",
+										inheritedKey: sharedFrom ? ` 设置 › AI 里 ${sharedFrom} 的 Key` : undefined,
 									}}
 									store={settings.asrServices}
 									onChange={(asrServices) => void save({ asrServices })}
-									onTest={async () => `可用 · ${await api.testAsr(service.id)} 毫秒`}
+									onTest={() => api.testAsr(service.id)}
 								/>
 							)}
 						</OptionRow>

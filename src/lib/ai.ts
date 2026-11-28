@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 lib/api 的 api、AiCatalog、ModelInfo、Settings 类型；依赖 react 的 useEffect / useState
- * [OUTPUT]: 导出 useAiCatalog、llmReady、llmProviderReady、asrReady、llmChoices、LLM_GROUPS、agentChoiceId
+ * [OUTPUT]: 导出 useAiCatalog、llmReady、llmProviderReady、asrReady、asrKey、llmChoices、LLM_GROUPS、agentChoiceId
  * [POS]: 设置页「AI」「转写」与节目库就绪提示共用的判定层。旧默认值 acp:{助手}:{模型} 也认作这个助手。目录从后端取一次并缓存；
  *        就绪规则与后端 llm::ready / llm::target 保持同一口径：地址、模型、需要时的 Key，或一个已连接的本机助手
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useState } from "react";
-import { type AiCatalog, api, type LlmGroup, type ModelInfo, type Settings } from "./api";
+import { type AiCatalog, type AsrService, api, type LlmGroup, type ModelInfo, type Settings } from "./api";
 
 let cached: Promise<AiCatalog> | null = null;
 
@@ -56,9 +56,16 @@ export function llmReady(settings: Settings): boolean {
 	return Object.keys(settings.llmServices.endpoints).some((id) => llmProviderReady(settings, id)) || settings.agents.length > 0;
 }
 
+/** 与后端 cloud::key_for 同一口径：转写自己的 Key 优先，没填就沿用 AI 里同一家的 */
+export function asrKey(settings: Settings, service: Pick<AsrService, "id" | "llmKey">): string {
+	return settings.asrServices.keys[service.id]?.trim() || (service.llmKey ? (settings.llmServices.keys[service.llmKey]?.trim() ?? "") : "");
+}
+
+/** 只用于节目库与设置导航的就绪点；目录未载入时按 id 判断能否沿用 AI 的 Key */
 export function asrReady(settings: Settings, models: ModelInfo[]): boolean {
 	if (settings.asrEngine === "local") return models.some((model) => model.path);
-	const endpoint = settings.asrServices.endpoints[settings.asrEngine];
-	const key = settings.asrServices.keys[settings.asrEngine]?.trim();
-	return settings.asrEngine === "local-server" || settings.asrEngine === "custom" ? Boolean(endpoint?.model) : Boolean(key);
+	const id = settings.asrEngine;
+	if (id === "local-server" || id === "custom") return Boolean(settings.asrServices.endpoints[id]?.model);
+	const shared: Record<string, string> = { deepseek: "deepseek", siliconflow: "siliconflow", glm: "zhipu", stepfun: "stepfun", mimo: "mimo", groq: "groq", openai: "openai" };
+	return Boolean(asrKey(settings, { id, llmKey: shared[id] ?? null }));
 }

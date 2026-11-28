@@ -10,7 +10,7 @@ src/clap_align.rs: 双系统多轨拍手互相关自动对齐桥接层（按行�
 src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存节目名、主播、封面风格、声音标识、口播模板、术语表；shows/current.txt 记当前节目；migrate/adopt 按 JSON 值只改 showId，把无主或指向已删节目的期归入默认节目，幂等且保留未知字段
 src/ai_commands.rs: 设置 › AI / 转写的后端：服务目录、获取模型列表、测试连接、本机助手检测/自动连接/选模型/断开；助手连接只由这里写，save_settings 保留它们
 src/trash.rs: 「最近删除」：删除把节目目录挪进根目录 .trash/ 并记删除时间，可恢复或彻底删除，30 天后列出时自动清理
-src/agents/mod.rs: 本机 AI 助手（ACP 协议）客户端，照 Capwise 移植：预设、PATH/nvm 等位置检测、子进程 initialize→session/new→选模型→prompt，拒绝文件/终端/权限请求
+src/agents/mod.rs: 本机 AI 助手（ACP 协议）客户端，照 Capwise 移植：预设、PATH/nvm 等位置检测、子进程 initialize→session/new→选模型→prompt，拒绝文件/终端/权限请求；clean_reply 把夹在回复里的模型报错识别为失败
 src/agents/managed.rs: Apple 芯片上为 Claude Code / Codex 装自带 Node 的 ACP 适配器（固定版本、校验 SHA-256、隔离 npm 环境）
 src/compose.rs: ai_compose 命令：按稿子或提纲两套系统提示，带上当前播客名、主播与术语表，一问一答不进任务队列
 src/show_commands.rs: 节目 IPC 命令（list_shows、save_show、create_show、set_current_show），独立于 commands.rs
@@ -21,7 +21,7 @@ src/soundcheck.rs: 4 秒试音质量分析、自动设增益建议（suggest_gai
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
-src/llm/mod.rs: 所有大模型调用的唯一入口 chat：按默认模型走云端服务商（四种协议，退避重试）或本机助手；chat_provider 供测试
+src/llm/mod.rs: 所有大模型调用的唯一入口 chat：按默认模型走云端服务商（四种协议，退避重试）或本机助手；助手的模型被拒时依次换模型并记住调通的；chat_provider 供测试
 src/llm/catalog.rs: 大模型服务商目录（中转 / 服务商 / 本机，28 家，照 Capwise）、地址补全与 https/本机 http 校验
 src/llm/discover.rs: 「获取模型列表」：请求地址推出 /models、/api/tags 或 Gemini 分页地址，读取去重
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
@@ -37,10 +37,11 @@ src/pipeline/edits.rs: 每处修改的形状（三级置信度、一句话理由
 src/pipeline/trim.rs: 规则精简分级：独立「呃」「嗯」、≥2 秒静音、对上前缀的重录 = 确定；口吃与说一半重说 = 较确定；口头禅与 AI 标记 = 需判断。重跑先收回上次修改，用户恢复过的不再自动剪
 src/pipeline/retake.rs: 口误重录识别，前端 lib/retakes.ts 的 Rust 移植（两边算法必须一致）
 src/asr/mod.rs: ASR 引擎模块入口（align、cloud、doubao、qwen、whisper）
-src/asr/cloud.rs: 云端转写服务目录（豆包、硅基流动、智谱、阶跃、MiMo、Groq、OpenAI、本机服务、自定义）与切段上传；非豆包服务只回文字段，逐字时间由 commands 用本机 Whisper 对齐
+src/asr/cloud.rs: 云端转写服务目录（豆包、DeepSeek、硅基流动、智谱、阶跃、MiMo、Groq、OpenAI、本机服务、自定义），key_for 让同一家服务沿用 AI 里的 Key与切段上传；非豆包服务只回文字段，逐字时间由 commands 用本机 Whisper 对齐
 src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器；Builder 负责把识别片段拆成可剪的词（两种本机引擎共用）
 src/asr/qwen.rs: 本机 Qwen3-ASR 转写：查找或安装 CrispASR 识别程序（复用 SubCast 等已装的），Qwen 出文字、最快的 Whisper 出逐字时间
 src/asr/align.rs: 纯函数逐字对齐：段内最长公共子序列匹配借用参考时间，未匹配的字在锚点间按字数插值；segments_to_words 供 Qwen 与云端服务共用
-src/asr/doubao.rs: 火山引擎豆包录音文件极速版：只用 API Key，热词走 corpus.context，自带逐字时间；切段函数也供 cloud 用
+src/asr/doubao.rs: 豆包语音：只用 API Key，按 Key 开通的资源自动选（录音文件识别 2.0 提交+查询、极速版、流式 2.0），试通的记住；热词走 corpus.context，自带逐字时间；切段函数也供 cloud 用
+src/asr/doubao_stream.rs: 豆包流式识别 2.0（WebSocket sauc/bigmodel_nostream）的二进制帧收发，照 Capwise 移植
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

@@ -1,5 +1,5 @@
 //! [INPUT]: 依赖 doubao 的切段函数与逐字识别；依赖 align::Segment；依赖 llm::backoff / error_message / address_allowed；依赖 settings::Endpoint
-//! [OUTPUT]: 导出 Service、SERVICES、DOUBAO_BASE、service、recognize_segments、test
+//! [OUTPUT]: 导出 Service、SERVICES、DOUBAO_BASE、service、key_for（转写 Key 没填时沿用 AI 里同一家的）、recognize_segments、test
 //! [POS]: 云端转写服务目录与请求（照 Capwise `asr_cloud.rs` 移植）。泊声按字剪辑：豆包直接给逐字时间，走 doubao；
 //!        其他服务只给文字或句子时间，这里只负责切段、上传、拿回 Segment，逐字时间由 commands 用本机 Whisper 对齐补上
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -33,6 +33,8 @@ pub enum Protocol {
     OpenAiTranscriptions,
     /// POST {base}/chat/completions，音频放在 input_audio
     ChatAudio,
+    /// DeepSeek：POST {base}/tools/asr，multipart 只有 file，单次 ≤ 120 秒 / 8 MiB，只回文字
+    DeepSeek,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -44,7 +46,11 @@ pub struct Service {
     pub protocol: Protocol,
     pub base_url: &'static str,
     pub models: &'static [&'static str],
+    /// 与 models 一一对应的中文名；为空就直接显示模型 id
+    pub model_labels: &'static [&'static str],
     pub key_url: Option<&'static str>,
+    /// 设置 › AI 里同一家服务商的 id：转写没单独填 Key 时沿用那边的
+    pub llm_key: Option<&'static str>,
     pub needs_key: bool,
     /// 服务自己给逐字时间；否则用本机 Whisper 补
     pub word_times: bool,
@@ -58,37 +64,55 @@ pub struct Service {
 }
 
 const fn openai_style(id: &'static str, name: &'static str, note: &'static str, base_url: &'static str, models: &'static [&'static str], key_url: Option<&'static str>) -> Service {
-    Service { id, name, note, protocol: Protocol::OpenAiTranscriptions, base_url, models, key_url, needs_key: true, word_times: false, prompt_hints: false, chunk_target: 20.0, chunk_max: 40.0 }
+    Service { id, name, note, protocol: Protocol::OpenAiTranscriptions, base_url, models, model_labels: &[], key_url, llm_key: None, needs_key: true, word_times: false, prompt_hints: false, chunk_target: 20.0, chunk_max: 40.0 }
 }
 
 pub static SERVICES: &[Service] = &[
     Service {
         id: "doubao",
         name: "豆包语音",
-        note: "中文准、自带逐字时间。在火山引擎「豆包语音」开通录音文件识别极速版，只需 API Key。",
+        note: "中文准、自带逐字时间，只需 API Key。录音文件识别 2.0、极速版、流式识别 2.0 开通哪个用哪个。",
         protocol: Protocol::Doubao,
         base_url: DOUBAO_BASE,
-        models: &["bigmodel"],
+        models: &["auto", "volc.seedasr.auc", "volc.bigasr.auc_turbo", "volc.seedasr.sauc.duration", "volc.seedasr.sauc.concurrent"],
+        model_labels: &["自动（按 Key 开通的资源）", "录音文件识别 2.0", "极速版", "流式识别 2.0 · 小时版", "流式识别 2.0 · 并发版"],
         key_url: Some("https://console.volcengine.com/speech/new/setting/apikeys"),
+        llm_key: None,
         needs_key: true,
         word_times: true,
         prompt_hints: false,
         chunk_target: 300.0,
         chunk_max: 540.0,
     },
-    openai_style("siliconflow", "硅基流动", "可选 Qwen3-ASR、SenseVoice 等云端语音模型。", "https://api.siliconflow.cn/v1",
-        &["Qwen/Qwen3-ASR-1.7B", "FunAudioLLM/SenseVoiceSmall", "XingChenAGI/XingChenASR-V3.2"], Some("https://cloud.siliconflow.cn/account/ak")),
-    Service { chunk_target: 18.0, chunk_max: 28.0, ..openai_style("glm", "智谱 GLM", "长录音会自动分段识别再合并。", "https://open.bigmodel.cn/api/paas/v4", &["glm-asr-2512"], Some("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys")) },
-    openai_style("stepfun", "阶跃星辰", "Step ASR，费用按服务商规则计算。", "https://api.stepfun.com/v1", &["stepaudio-2.5-asr", "step-asr"], Some("https://platform.stepfun.com/interface-key")),
-    Service { protocol: Protocol::ChatAudio, ..openai_style("mimo", "小米 MiMo", "支持粤语、吴语、闽南语、四川话。", "https://api.xiaomimimo.com/v1", &["mimo-v2.5-asr"], Some("https://platform.xiaomimimo.com/")) },
-    Service { prompt_hints: true, ..openai_style("groq", "Groq（Whisper）", "速度很快，返回句子时间。", "https://api.groq.com/openai/v1", &["whisper-large-v3-turbo", "whisper-large-v3"], Some("https://console.groq.com/keys")) },
-    Service { prompt_hints: true, ..openai_style("openai", "OpenAI", "whisper-1 返回句子时间。", "https://api.openai.com/v1", &["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"], Some("https://platform.openai.com/api-keys")) },
+    Service {
+        protocol: Protocol::DeepSeek,
+        llm_key: Some("deepseek"),
+        chunk_target: 60.0,
+        chunk_max: 110.0,
+        ..openai_style("deepseek", "DeepSeek", "中文准、自动识别语种，和大模型共用一个 Key。只回文字，逐字时间由本机 Whisper 对齐。", "https://api.deepseek.com/v1", &["deepseek-asr"], Some("https://platform.deepseek.com/api_keys"))
+    },
+    Service { llm_key: Some("siliconflow"), ..openai_style("siliconflow", "硅基流动", "可选 Qwen3-ASR、SenseVoice 等云端语音模型。", "https://api.siliconflow.cn/v1",
+        &["Qwen/Qwen3-ASR-1.7B", "FunAudioLLM/SenseVoiceSmall", "XingChenAGI/XingChenASR-V3.2"], Some("https://cloud.siliconflow.cn/account/ak")) },
+    Service { chunk_target: 18.0, chunk_max: 28.0, llm_key: Some("zhipu"), ..openai_style("glm", "智谱 GLM", "长录音会自动分段识别再合并。", "https://open.bigmodel.cn/api/paas/v4", &["glm-asr-2512"], Some("https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys")) },
+    Service { llm_key: Some("stepfun"), ..openai_style("stepfun", "阶跃星辰", "Step ASR，费用按服务商规则计算。", "https://api.stepfun.com/v1", &["stepaudio-2.5-asr", "step-asr"], Some("https://platform.stepfun.com/interface-key")) },
+    Service { protocol: Protocol::ChatAudio, llm_key: Some("mimo"), ..openai_style("mimo", "小米 MiMo", "支持粤语、吴语、闽南语、四川话。", "https://api.xiaomimimo.com/v1", &["mimo-v2.5-asr"], Some("https://platform.xiaomimimo.com/")) },
+    Service { prompt_hints: true, llm_key: Some("groq"), ..openai_style("groq", "Groq（Whisper）", "速度很快，返回句子时间。", "https://api.groq.com/openai/v1", &["whisper-large-v3-turbo", "whisper-large-v3"], Some("https://console.groq.com/keys")) },
+    Service { prompt_hints: true, llm_key: Some("openai"), ..openai_style("openai", "OpenAI", "whisper-1 返回句子时间。", "https://api.openai.com/v1", &["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"], Some("https://platform.openai.com/api-keys")) },
     Service { needs_key: false, ..openai_style("local-server", "本机服务（OpenAI 兼容）", "你在本机跑的识别服务，如 mlx-qwen3-asr，音频不离开这台电脑。", "http://127.0.0.1:8765/v1", &["Qwen/Qwen3-ASR-0.6B", "whisper-1"], None) },
     Service { needs_key: false, ..openai_style("custom", "自定义（OpenAI 兼容）", "任何兼容 /audio/transcriptions 的服务。", "", &[], None) },
 ];
 
 pub fn service(id: &str) -> Option<&'static Service> {
     SERVICES.iter().find(|service| service.id == id)
+}
+
+/// 转写用的 Key：转写里单独填的优先，没填就沿用 设置 › AI 里同一家的
+pub fn key_for<'a>(settings: &'a crate::settings::Settings, service: &Service) -> &'a str {
+    let own = settings.asr_services.key(service.id);
+    if !own.is_empty() {
+        return own;
+    }
+    service.llm_key.map_or("", |id| settings.llm_services.key(id))
 }
 
 impl Service {
@@ -185,6 +209,13 @@ async fn send_once(client: &reqwest::Client, request: &Request<'_>, wav: &[u8], 
     let name = service.name;
     let builder = match service.protocol {
         Protocol::Doubao => return Err(Failure::Fatal("豆包走逐字识别，不经过这里".into())),
+        Protocol::DeepSeek => {
+            let file = reqwest::multipart::Part::bytes(wav.to_vec())
+                .file_name("chunk.wav")
+                .mime_str("audio/wav")
+                .map_err(|error| Failure::Fatal(error.to_string()))?;
+            client.post(format!("{base}/tools/asr")).multipart(reqwest::multipart::Form::new().part("file", file))
+        }
         Protocol::OpenAiTranscriptions => {
             let segments = service.wants_segments(&endpoint.model);
             let file = reqwest::multipart::Part::bytes(wav.to_vec())
@@ -246,6 +277,10 @@ async fn send_once(client: &reqwest::Client, request: &Request<'_>, wav: &[u8], 
                 None => spread(&tidy(&parsed.text), start, end),
             })
         }
+        Protocol::DeepSeek => {
+            let value: Value = response.json().await.map_err(|_| unreadable())?;
+            Ok(spread(&tidy(value["text"].as_str().unwrap_or_default()), start, end))
+        }
         _ => {
             let value: Value = response.json().await.map_err(|_| unreadable())?;
             let text = value.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default();
@@ -287,11 +322,11 @@ fn check(service: &Service, endpoint: &Endpoint, key: &str) -> anyhow::Result<()
     if !address_allowed(&endpoint.base_url) {
         bail!("{} 的地址必须是 https，或本机的 http 地址", service.name);
     }
-    if endpoint.model.trim().is_empty() {
+    if endpoint.model.trim().is_empty() && service.protocol != Protocol::DeepSeek {
         bail!("请先给 {} 选一个模型", service.name);
     }
     if service.needs_key && key.trim().is_empty() {
-        bail!("请先在 设置 › 转写 里填写 {} 的 API Key", service.name);
+        bail!("请先填写 {} 的 API Key（转写里填，或在 设置 › AI 里配好同一家）", service.name);
     }
     Ok(())
 }
@@ -341,21 +376,21 @@ pub async fn recognize_segments(
     Ok(pieces.into_iter().flat_map(|(_, segments)| segments).collect())
 }
 
-/// 「测试」：发两秒 440 Hz 正弦波，能拿到回复就算通（返回毫秒）
-pub async fn test(service: &'static Service, endpoint: &Endpoint, key: &str) -> anyhow::Result<u128> {
+/// 「测试」：发两秒 440 Hz 正弦波，能拿到回复就算通。返回一句给人看的结果
+pub async fn test(service: &'static Service, endpoint: &Endpoint, key: &str) -> anyhow::Result<String> {
     check(service, endpoint, key)?;
+    let started = std::time::Instant::now();
+    if service.protocol == Protocol::Doubao {
+        let resource = super::doubao::probe(&endpoint.base_url, key, &endpoint.model).await?;
+        return Ok(format!("可用 · {resource} · {} 毫秒", started.elapsed().as_millis()));
+    }
     let tone: Vec<f32> = (0..SAMPLE_RATE * 2)
         .map(|index| (index as f32 * 440.0 * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 0.2)
         .collect();
-    let started = std::time::Instant::now();
-    if service.protocol == Protocol::Doubao {
-        super::doubao::transcribe(&endpoint.base_url, key, &[], tone, |_| {}, || false).await?;
-    } else {
-        let client = reqwest::Client::new();
-        let request = Request { service, endpoint, key: key.trim(), prompt: "" };
-        with_retry(&client, &request, &tone, 0.0).await?;
-    }
-    Ok(started.elapsed().as_millis())
+    let client = reqwest::Client::new();
+    let request = Request { service, endpoint, key: key.trim(), prompt: "" };
+    with_retry(&client, &request, &tone, 0.0).await?;
+    Ok(format!("可用 · {} 毫秒", started.elapsed().as_millis()))
 }
 
 #[cfg(test)]
