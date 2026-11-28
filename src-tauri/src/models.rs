@@ -1,7 +1,7 @@
 //! 转写模型目录：Whisper（ggml）与 Qwen3-ASR（GGUF）。
 //!
 //! 优先复用本机已有的模型：泊声自己的目录、SubCast，以及扫描到的其他软件
-//! （Application Support、App Store 沙盒、Hugging Face 缓存等）里的副本，
+//! （Application Support、Hugging Face 缓存、App Store 沙盒等）里的副本；不扫「下载」等受隐私保护的文件夹，
 //! 验证文件头后原地使用，不复制也不重复下载。
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -122,21 +122,26 @@ fn looks_like_model(path: &Path, kind: &str) -> bool {
         && if kind == "qwen3" { &magic == b"GGUF" } else { matches!(&magic, b"lmgg" | b"ggjt" | b"GGUF") }
 }
 
-/// 其他软件常放语音模型的位置（whisper.cpp 前端、录屏软件、Hugging Face 缓存……）。
+/// 其他软件常放语音模型的位置（SubCast、whisper.cpp 前端、录屏软件、Hugging Face 缓存……）。
+/// 顺序就是优先级：最可能有模型、又不会弹隐私授权的先查。
+/// 不查「下载」「文稿」「桌面」：安装版每次重签名后读它们都会弹授权框并卡住扫描，把后面的软件挤出 3 秒预算
 fn roots() -> Vec<(PathBuf, usize)> {
     let home = dirs::home_dir().unwrap_or_default();
-    let mut roots = vec![
+    let mut roots = Vec::new();
+    if let Some(support) = dirs::data_dir() {
+        roots.push((support.join("ai.qiaomu.subcast"), 2));
+        // 每个软件单独作为一个根，各自有预算，大目录挤不掉排在后面的软件
+        for entry in std::fs::read_dir(&support).into_iter().flatten().flatten() {
+            if entry.file_name() != "ai.qiaomu.subcast" {
+                roots.push((entry.path(), 2));
+            }
+        }
+    }
+    roots.extend([
         (home.join(".cache/huggingface/hub"), 5),
         (home.join(".cache"), 3),
         (home.join("whisper.cpp/models"), 1),
-        (home.join("Downloads"), 1),
-    ];
-    // 每个软件单独作为一个根，各自有预算，大目录挤不掉排在后面的软件
-    if let Some(support) = dirs::data_dir() {
-        for entry in std::fs::read_dir(&support).into_iter().flatten().flatten() {
-            roots.push((entry.path(), 2));
-        }
-    }
+    ]);
     for base in [home.join("Library/Containers"), home.join("Library/Group Containers")] {
         for entry in std::fs::read_dir(&base).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -194,7 +199,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, budget: &mut usize) {
     }
 }
 
-/// 扫描结果缓存一分钟；设置页的「重新查找」会清空它。
+/// 扫描结果缓存一分钟；设置页的「重新查找」会清空它。超时没扫完且一个都没找到时不缓存，下次重扫
 fn found(data_dir: &Path) -> Vec<PathBuf> {
     let mut guard = SCANNED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, list)) = guard.as_ref()
@@ -204,9 +209,11 @@ fn found(data_dir: &Path) -> Vec<PathBuf> {
     }
     let mut raw = Vec::new();
     let started = Instant::now();
+    let mut complete = true;
     walk(&models_dir(data_dir), 0, &mut raw, &mut 1_000);
     for (root, depth) in roots() {
         if started.elapsed().as_secs() >= 3 {
+            complete = false;
             break;
         }
         walk(&root, depth, &mut raw, &mut 3_000);
@@ -225,7 +232,9 @@ fn found(data_dir: &Path) -> Vec<PathBuf> {
             list.push(real);
         }
     }
-    *guard = Some((Instant::now(), list.clone()));
+    if complete || !list.is_empty() {
+        *guard = Some((Instant::now(), list.clone()));
+    }
     list
 }
 

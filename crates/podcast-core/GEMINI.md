@@ -4,7 +4,7 @@
 Member list
 Cargo.toml: Crate 依赖（含 git 固定到 v0.5.6 的 deep_filter，tract 推理，模型编进二进制）与 `voice_bench` 听感基准示例入口配置
 src/lib.rs: 核心库模块导出清单
-src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、美化处方）、VoiceClip（Take 放在行上的一段，start 为录音时间）、音乐 Clip（start 为成片时间）、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）
+src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、美化处方）、VoiceClip（Take 放在行上的一段，start 为录音时间）、音乐 Clip（start 为成片时间）、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）；place_take 放新录音时把它占的时间从手动剪切里扣掉（补录要能被听到）
 src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射；merged_words 经 VoiceClip 把 Take 的字放到录音时间轴上
 src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避；Monitor 试听模式（成片 / 同响度原声 / 被拿掉的声音），导出固定成片；任何一行都可同时有录音片段（进人声总线，按 VoiceClip 选素材、乘片段音量与淡入淡出）与音乐片段（进音乐总线、按这一行闪避）；只看静音与音量，没有独奏与声像
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放

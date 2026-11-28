@@ -25,7 +25,7 @@ src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes
 src/llm/mod.rs: 所有大模型调用的唯一入口 chat：按默认模型走云端服务商（四种协议，退避重试）或本机助手；助手的模型被拒时依次换模型并记住调通的；chat_provider 供测试
 src/llm/catalog.rs: 大模型服务商目录（中转 / 服务商 / 本机，28 家，照 Capwise）、地址补全与 https/本机 http 校验
 src/llm/discover.rs: 「获取模型列表」：请求地址推出 /models、/api/tags 或 Gemini 分页地址，读取去重
-src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
+src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（SubCast 与 Application Support 优先、不扫「下载」等受隐私保护的文件夹、每个软件独立预算、验文件头、结果缓存一分钟，超时且没找到不缓存），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/music_library.rs: 内置 Capwise 20 首商用配乐曲库（resources/music/*.mp3）：分类清单、字节流试听与一键解码加入节目时间线（自动开启人声压低音乐）
 src/settings.rs: settings.json（0600）持久化；大模型与云端转写按服务 id 存地址/模型/Key，默认模型与本机助手连接也在这里；旧版单一配置与豆包 App ID 读入时迁移；ProcessingDefaults 存「默认处理」（自动整理、自动降噪、新音轨用处理后/原声与处方、配乐闪避、自动 AI 精修），row_template 是新人声行的模板；PipelinePolicy 存分级自动策略
 src/state.rs: 全局共享项目缓存、音频内存映射资产池、回溯缓冲 Retro 与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属；持有播放器的试听模式（不落盘），导出混音器固定成片

@@ -381,7 +381,8 @@ impl Project {
 
     /// 把一段新录音放上时间线，返回所在行的 id。
     /// 行的选择：给定的人声行 → 同名的人声行（同一位说话人接着录）→ 新建一行（重名时加序号）。
-    /// 新建的行从 `template` 拷贝处理设置（宿主按用户的「默认处理」给出）。`start` 为 None 时接在这一行已有内容之后
+    /// 新建的行从 `template` 拷贝处理设置（宿主按用户的「默认处理」给出）。`start` 为 None 时接在这一行已有内容之后。
+    /// 新录音要被听到：它占的时间从手动剪切里扣掉。否则补录落进以前删片段留下的剪切区，有波形却放不出声
     pub fn place_take(
         &mut self,
         take: Take,
@@ -414,6 +415,7 @@ impl Project {
             });
         let row = &mut self.tracks[index];
         let start = start.unwrap_or_else(|| row.voice_end()).max(0.0);
+        let heard = Span::new(start, start + take.duration);
         row.voice_clips.push(VoiceClip {
             id: new_id(),
             take: take.id.clone(),
@@ -424,6 +426,7 @@ impl Project {
         row.voice_clips.sort_by(|a, b| a.start.total_cmp(&b.start));
         let id = row.id.clone();
         self.takes.push(take);
+        self.manual_cuts = subtract_span(&self.manual_cuts, heard);
         id
     }
 
@@ -449,6 +452,22 @@ impl Project {
 
 pub fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
+}
+
+/// 从一组区间里扣掉一段：跨过它的区间拆成两半，被它盖住的整段去掉
+fn subtract_span(spans: &[Span], cut: Span) -> Vec<Span> {
+    spans
+        .iter()
+        .flat_map(|span| {
+            if span.end <= cut.start || span.start >= cut.end {
+                return vec![*span];
+            }
+            [Span::new(span.start, cut.start), Span::new(cut.end, span.end)]
+                .into_iter()
+                .filter(|piece| piece.len() > 1e-6)
+                .collect()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -485,5 +504,19 @@ mod tests {
         project.place_take(take("c", "嘉宾", 3.0), None, Some(0.0), &Track::voice_row(), &mut id);
         assert_eq!(project.tracks.len(), 2);
         assert_eq!(project.unique_track_name("主持人"), "主持人 2");
+    }
+
+    #[test]
+    fn new_take_is_heard_inside_old_cuts() {
+        let mut project = Project::default();
+        let mut seq = 0;
+        let mut id = || {
+            seq += 1;
+            format!("id{seq}")
+        };
+        // 以前删片段留下 8–18 秒的剪切；补录 4 秒落在 10–14
+        project.manual_cuts = vec![Span::new(0.0, 2.0), Span::new(8.0, 18.0)];
+        project.place_take(take("a", "嘉宾", 4.0), None, Some(10.0), &Track::voice_row(), &mut id);
+        assert_eq!(project.manual_cuts, vec![Span::new(0.0, 2.0), Span::new(8.0, 10.0), Span::new(14.0, 18.0)]);
     }
 }
