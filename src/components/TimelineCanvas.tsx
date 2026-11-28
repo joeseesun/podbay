@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceClips；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
  * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
- * [POS]: 多轨波形画布，支持原始录音/加工后双视图（默认原始录音）、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪；
+ * [POS]: 多轨波形画布，支持原始录音/加工后双视图（默认原始录音）、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪（两种视图都能点选、拖动音乐片段，单击片段即把播放头放到点的位置）；
  *        人声行按 VoiceClip 一块块画：底色、窗口内波形、分界、选中描边、淡入淡出斜线；点人声波形选中所在片段（同时照常定位播放头）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -682,9 +682,10 @@ export function TimelineCanvas(props: Props) {
 			return;
 		}
 		const track = project.tracks[trackIndex];
-		if (track && mode === "edited") {
+		// 音乐片段按成片时间存，画在 toView(clip.start)；两种视图都按画的位置命中
+		if (track) {
 			for (const clip of track.clips) {
-				const x0 = clip.start * pps - size.current.scroll;
+				const x0 = toView(clip.start) * pps - size.current.scroll;
 				const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
 				if (x >= x0 - 2 && x <= x1 + 2) {
 					const kind = x - x0 < 8 ? "left" : x1 - x < 8 ? "right" : "move";
@@ -735,7 +736,7 @@ export function TimelineCanvas(props: Props) {
 		const current = drag.current;
 		const { x, y, view, trackIndex } = locate(event);
 		if (!current) {
-			const { project, mode, pps } = latest.current;
+			const { project, pps } = latest.current;
 			let cursor = y < RULER ? "pointer" : "text";
 			const track = project.tracks[trackIndex];
 			let hover: string | null = null;
@@ -750,9 +751,9 @@ export function TimelineCanvas(props: Props) {
 				hoverClip.current = hover;
 				dirty.current.base = true;
 			}
-			if (y >= RULER && track && mode === "edited") {
+			if (y >= RULER && track) {
 				for (const clip of track.clips) {
-					const x0 = clip.start * pps - size.current.scroll;
+					const x0 = toView(clip.start) * pps - size.current.scroll;
 					const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
 					if (x >= x0 - 2 && x <= x1 + 2) cursor = x - x0 < 8 || x1 - x < 8 ? "ew-resize" : "grab";
 				}
@@ -803,7 +804,8 @@ export function TimelineCanvas(props: Props) {
 			const delta = view - current.anchor;
 			const clip = { ...current.clip };
 			if (current.kind === "move") {
-				clip.start = Math.max(0, clip.start + delta);
+				// 在视图轴上挪，再换回成片时间：原始录音视图里中间夹着剪掉的段也不跑偏
+				clip.start = Math.max(0, fromView(toView(clip.start) + delta));
 			} else if (current.kind === "left") {
 				const sourceIn = Math.min(clip.sourceOut - 0.2, Math.max(0, clip.sourceIn + delta));
 				clip.start = Math.max(0, clip.start + (sourceIn - clip.sourceIn));
@@ -822,7 +824,9 @@ export function TimelineCanvas(props: Props) {
 		const current = drag.current;
 		drag.current = null;
 		if (!current) return;
-		if ((current.kind === "select" || current.kind === "vmove") && !current.moved) {
+		// 单击（没拖动）选区空白、人声片段或音乐片段：都把播放头放到点的位置，拆分、Q/W 才有落点
+		const clicked = current.kind === "select" || current.kind === "vmove" || (current.kind === "move" && current.clip);
+		if (clicked && !current.moved) {
 			latest.current.setSelection(null);
 			latest.current.onSeek(fromView(locate(event).view));
 		}
