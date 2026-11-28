@@ -841,3 +841,94 @@ label.inline {
 	font-family: var(--font-mono);
 	font-size: 0.9em;
 }
+
+/* ============================== 细节打磨（出处见 DESIGN.md §「借鉴的细节」） ============================== */
+
+/* Raycast / Things：桌面应用的界面文字不该被误选；文稿、输入框、可读正文照常可选 */
+button,
+kbd,
+.sidebar-nav-item,
+.setup-title,
+.home-caption,
+.option-row,
+.service-head,
+.theme-card,
+.chip {
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* Arc / Things：窗口整体不跟着滚动回弹，滚动只发生在面板里 */
+html,
+body {
+	overscroll-behavior: none;
+}
+
+/* Linear：选中文字用强调色的浅底，不用系统蓝 */
+::selection {
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Vercel 界面准则：键盘焦点要看得见，且只在键盘操作时出现 */
+button:focus-visible,
+[role="radio"]:focus-visible,
+[role="row"]:focus-visible {
+	outline: 2px solid var(--accent-border);
+	outline-offset: 2px;
+}
+
+/* Vercel 界面准则：图标按钮的点击区不小于 28px */
+button.ghost.icon {
+	min-width: 28px;
+	min-height: 28px;
+}
+
+/* Vercel 界面准则：标题均衡断行，正文避免孤字 */
+h1,
+h2,
+h3,
+.setup-title {
+	text-wrap: balance;
+}
+
+p,
+.setup-desc,
+.option-meta {
+	text-wrap: pretty;
+}
+
+/* Linear：所有会变动的数字等宽，计时、时长、计数不抖 */
+.mono,
+kbd,
+.sidebar-count,
+.service-meta {
+	font-variant-numeric: tabular-nums;
+}
+
+/* Geist 材质：可点的卡片悬停时轻微抬起，靠阴影而不是加粗边框 */
+.new-card,
+.continue-card.clickable,
+.theme-card {
+	transition:
+		border-color 0.15s var(--ease),
+		box-shadow 0.15s var(--ease),
+		transform 0.15s var(--ease);
+}
+
+.new-card:hover:not(:disabled),
+.continue-card.clickable:hover,
+.theme-card:hover:not(.on) {
+	transform: translateY(-1px);
+	box-shadow: var(--shadow-md);
+}
+
+/* Vercel 界面准则：尊重「减少动态效果」，动画与过渡一律近乎瞬时 */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+	}
+}
