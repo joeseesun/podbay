@@ -1,34 +1,38 @@
 /**
- * [INPUT]: 依赖 cap_rnnoise 降噪模型、ffmpeg 滤镜管线、wav::{AudioAsset, SAMPLE_RATE, WavWriter} 与可选外部 deep-filter 可执行文件
- * [OUTPUT]: 导出 VoiceTimbre、EnhanceOptions、build_filter_chain、measure_k_weighted_lufs、denoise 与 enhance
- * [POS]: podcast-core 的广播级人声美化引擎，融合 master_me 自动电平骑手、PodcastPlugins 二维音色塑造、VAD 自适应降噪混合与纯 Rust BS.1770 响度对齐/前瞻限幅
+ * [INPUT]: 依赖 dfn（DeepFilterNet3 默认降噪与底噪实测）、cap_rnnoise（回落降噪）、ffmpeg 滤镜管线、wav::{AudioAsset, SAMPLE_RATE, WavWriter}
+ * [OUTPUT]: 导出 VoiceTimbre、EnhanceOptions、EnhanceReport、build_filter_chain、measure_k_weighted_lufs、loudness_spread_db、denoise（RNNoise）与 enhance
+ * [POS]: podcast-core 的人声美化烘焙链（VOICE.md 三层架构迁移前的过渡形态）：降噪 → 整形 → 响度对齐 → 真峰值限幅。
+ *        「先不伤害」：底噪已低于目标时不降噪；音量起伏不大时不跑电平骑手；默认音色为原味。
+ *        降噪默认用编进二进制的 DeepFilterNet3，力度 = 衰减上限；初始化失败才回落 RNNoise。
+ *        EnhanceReport 带回前后底噪与响度，宿主据此做同响度对比（原声轨按 original_trim_db 补偿）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use cap_rnnoise::{DELAY_SAMPLES, DenoiseState, FRAME_SIZE};
 use serde::{Deserialize, Serialize};
 
-use crate::ffmpeg;
+use crate::{dfn, ffmpeg};
 use crate::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
 
 /// 人声质感预设（灵感源自开源播客插件 PodcastPlugins：用听感词代替 EQ 频点参数）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum VoiceTimbre {
-    /// 原汁原味：不做音色 EQ 染色，保留麦克风原本声色。
+    /// 原汁原味：不做音色 EQ 染色，保留麦克风原本声色。默认值：不看音色直接加均衡会伤害好麦（VOICE.md §2.2）。
+    #[default]
     Natural,
     /// 温暖磁性：温和增强胸腔厚度、削去房间闷声，适合对谈与叙事播客。
-    #[default]
     Warm,
     /// 清澈通透：削减中低频浑浊、略微提亮咬字清晰度，适合知识口播。
     Clear,
 }
 
+/// 美化处方。随人声轨保存在节目文件里（Track::enhance）。
+/// `strength` 是总力度 0–1：降噪的目标底噪从 −60 dB（自然）到 −70 dB（干净）
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct EnhanceOptions {
@@ -47,16 +51,38 @@ impl Default for EnhanceOptions {
     fn default() -> Self {
         Self {
             denoise: true,
-            strength: 0.85,
+            strength: 0.5,
             highpass: true,
             deess: false,
             compress: true,
             leveler: true,
             normalize: true,
             target_lufs: -16.0,
-            timbre: VoiceTimbre::Warm,
+            timbre: VoiceTimbre::Natural,
         }
     }
+}
+
+/// 一次美化的实测结果。数值都来自测量，供面板说明「做了什么」与同响度对比
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EnhanceReport {
+    /// 实际使用的降噪引擎："deepfilternet3" / "rnnoise" / "none"（底噪已达标，未降噪）
+    pub engine: String,
+    pub floor_before_db: Option<f32>,
+    pub floor_after_db: Option<f32>,
+    /// 原声与成品的积分响度（LUFS）
+    pub lufs_original: Option<f32>,
+    pub lufs_enhanced: Option<f32>,
+    /// 原声要补多少分贝才与成品同响度
+    pub original_trim_db: f32,
+    /// 是否跑了电平骑手（音量起伏超过阈值才跑）
+    pub leveled: bool,
+    pub spread_before_db: Option<f32>,
+    /// 降噪中间产物是否已保留（用于「听被拿掉的声音」）
+    pub repaired: bool,
+    /// 这次实际使用的处方。与 Track::enhance 不同时，说明用户改了设置、成品待重算
+    pub options: EnhanceOptions,
 }
 
 /// 轻柔胶水压缩（放在自动电平骑手之后，避免把远近声压差硬压糊）。
@@ -66,8 +92,11 @@ const COMPRESSOR: &str =
 /// 借鉴 master_me 的自动电平骑手：200 ms 检测窗 + ~1.4 秒平滑 + -44 dBFS 门限（既救起轻声嘉宾又避免抬起停顿底噪）。
 const LEVELER: &str = "dynaudnorm=f=200:g=7:p=0.7:m=6:t=0.006:b=1";
 
-/// 目标真峰值上限：-1.5 dBTP（10^(-1.5/20)）。
-const TRUE_PEAK_LIMIT: f32 = 0.841_395;
+/// 目标真峰值上限：-1.0 dBTP（10^(-1/20)），4 倍过采样检测（VOICE.md §7.2）。
+const TRUE_PEAK_LIMIT: f32 = 0.891_251;
+
+/// 音量起伏超过它才跑电平骑手。干净稳定的录音不动（VOICE.md §2.2：dynaudnorm 对不需要拉平的声音也动手）
+const LEVELER_SPREAD_DB: f32 = 8.0;
 
 /// 按广播级处理顺序组装单遍 FFmpeg 滤镜链：防喷高通 → 质感 EQ → 去齿音 → 自动电平骑手 → 胶水压缩。
 pub fn build_filter_chain(options: &EnhanceOptions) -> String {
@@ -106,78 +135,7 @@ pub fn build_filter_chain(options: &EnhanceOptions) -> String {
     }
 }
 
-/// 探测本机可选的 DeepFilterNet3 官方 CLI（DEEP_FILTER_BIN 或 PATH）。
-fn find_deep_filter() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("DEEP_FILTER_BIN").map(PathBuf::from) {
-        return path.is_file().then_some(path);
-    }
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join("deep-filter"))
-            .find(|path| path.is_file())
-    })
-}
-
-/// 尝试用外部 DeepFilterNet3 做全频带神经降噪并按 strength 融合原声；失败则返回 false 让调用方平滑回落到 RNNoise。
-fn try_deep_filter(
-    bin: &Path,
-    ffmpeg_path: &Path,
-    input: &Path,
-    source: &AudioAsset,
-    output: &Path,
-    strength: f32,
-) -> bool {
-    let dir = output.with_extension("dfn.tmp.d");
-    if std::fs::create_dir_all(&dir).is_err() {
-        return false;
-    }
-    let ok = (|| -> anyhow::Result<()> {
-        let out = Command::new(bin)
-            .arg("-D")
-            .arg("-o")
-            .arg(&dir)
-            .arg(input)
-            .output()
-            .context("启动 deep-filter 失败")?;
-        if !out.status.success() {
-            bail!("deep-filter 返回非零状态");
-        }
-        let name = input.file_name().context("缺少输入文件名")?;
-        let produced = dir.join(name);
-        let staged = dir.join("staged.wav");
-        ffmpeg::decode_to_wav(ffmpeg_path, &produced, &staged, 1)?;
-        let wet = if strength.is_finite() {
-            strength.clamp(0.0, 1.0)
-        } else {
-            0.85
-        };
-        if wet >= 0.99 {
-            std::fs::copy(&staged, output)?;
-            return Ok(());
-        }
-        let cleaned = AudioAsset::open(&staged)?;
-        let frames = source.frames().min(cleaned.frames());
-        let mut writer = WavWriter::create(output, 1, SAMPLE_RATE)?;
-        let mut block = Vec::with_capacity(48_000);
-        for base in (0..frames).step_by(48_000) {
-            block.clear();
-            let end = (base + 48_000).min(frames);
-            for i in base..end {
-                let c = cleaned.sample(i, 0);
-                let d = source.mono(i);
-                block.push(c * wet + d * (1.0 - wet));
-            }
-            writer.write(&block)?;
-        }
-        writer.finish()?;
-        Ok(())
-    })()
-    .is_ok();
-    let _ = std::fs::remove_dir_all(&dir);
-    ok
-}
-
-/// RNNoise 降噪（VAD 自适应干湿混合：停顿期压干净底噪，开口期适度保留泛音减少金属感）。
+/// RNNoise 降噪（回落引擎，也用于录音时的实时监听场景）。VAD 自适应干湿混合：停顿期压干净底噪，开口期适度保留泛音。
 pub fn denoise(
     input: &AudioAsset,
     output: &Path,
@@ -288,14 +246,13 @@ impl Biquad {
     }
 }
 
-/// 纯 Rust 流式计算 48 kHz 单声道素材的 ITU-R BS.1770-4 积分响度（LUFS），静音返回 None。
-/// 节省 2 遍额外 FFmpeg `loudnorm` 子进程，内存占用恒定极低。
-pub fn measure_k_weighted_lufs(asset: &AudioAsset) -> Option<f32> {
+/// 400 ms K 加权块响度（步长 100 ms），只保留高于 −70 LUFS 的块。BS.1770 积分响度与起伏都基于它
+fn block_loudness(asset: &AudioAsset) -> Vec<f64> {
     const HOP: usize = (SAMPLE_RATE as usize) / 10; // 100 ms = 4800 采样
     const BLOCK_HOPS: usize = 4; // 400 ms = 4 × 100 ms
     let frames = asset.frames();
     if frames < HOP * BLOCK_HOPS {
-        return None;
+        return Vec::new();
     }
 
     // ITU-R BS.1770-4 标准 48 kHz K-加权双级滤波器系数
@@ -321,38 +278,81 @@ pub fn measure_k_weighted_lufs(asset: &AudioAsset) -> Option<f32> {
         hop_powers.push(sum_sq / HOP as f64);
     }
 
-    let mut block_loudness = Vec::with_capacity(hop_powers.len().saturating_sub(BLOCK_HOPS - 1));
-    for win in hop_powers.windows(BLOCK_HOPS) {
-        let mean_power = win.iter().sum::<f64>() / BLOCK_HOPS as f64;
-        if mean_power > 0.0 {
-            let lufs = -0.691 + 10.0 * mean_power.log10();
-            if lufs > -70.0 {
-                block_loudness.push(lufs);
-            }
-        }
-    }
-
-    let gate = |blocks: &[f64]| -> Option<f64> {
-        if blocks.is_empty() {
-            return None;
-        }
-        let mean = blocks
-            .iter()
-            .map(|l| 10f64.powf((l + 0.691) / 10.0))
-            .sum::<f64>()
-            / blocks.len() as f64;
-        Some(-0.691 + 10.0 * mean.log10())
-    };
-
-    let rel_threshold = gate(&block_loudness)? - 10.0;
-    let gated: Vec<f64> = block_loudness
-        .into_iter()
-        .filter(|l| *l > rel_threshold)
-        .collect();
-    gate(&gated).map(|v| v as f32)
+    hop_powers
+        .windows(BLOCK_HOPS)
+        .filter_map(|win| {
+            let mean_power = win.iter().sum::<f64>() / BLOCK_HOPS as f64;
+            let lufs = -0.691 + 10.0 * mean_power.max(1e-20).log10();
+            (lufs > -70.0).then_some(lufs)
+        })
+        .collect()
 }
 
-/// 应用线性增益，并用 5 ms 前瞻防削波限幅器严格压在 `TRUE_PEAK_LIMIT`（-1.5 dBTP）以内，同时精确对齐到 `target_frames` 长度。
+fn power_mean_lufs(blocks: &[f64]) -> Option<f64> {
+    if blocks.is_empty() {
+        return None;
+    }
+    let mean = blocks
+        .iter()
+        .map(|l| 10f64.powf((l + 0.691) / 10.0))
+        .sum::<f64>()
+        / blocks.len() as f64;
+    Some(-0.691 + 10.0 * mean.log10())
+}
+
+/// 相对门限（−10 LU）之后的语音块
+fn gated_blocks(asset: &AudioAsset) -> Vec<f64> {
+    let blocks = block_loudness(asset);
+    let Some(rel_threshold) = power_mean_lufs(&blocks).map(|l| l - 10.0) else {
+        return Vec::new();
+    };
+    blocks.into_iter().filter(|l| *l > rel_threshold).collect()
+}
+
+/// 纯 Rust 流式计算 48 kHz 单声道素材的 ITU-R BS.1770-4 积分响度（LUFS），静音返回 None。
+/// 节省 2 遍额外 FFmpeg `loudnorm` 子进程，内存占用恒定极低。
+pub fn measure_k_weighted_lufs(asset: &AudioAsset) -> Option<f32> {
+    power_mean_lufs(&gated_blocks(asset)).map(|v| v as f32)
+}
+
+/// 音量起伏（dB）：门限后 400 ms 块响度的 90% − 10% 分位。与基准集的 spreadDb 同口径
+pub fn loudness_spread_db(asset: &AudioAsset) -> Option<f32> {
+    let mut blocks = gated_blocks(asset);
+    if blocks.len() < 10 {
+        return None;
+    }
+    blocks.sort_by(f64::total_cmp);
+    let at = |q: f64| blocks[((blocks.len() - 1) as f64 * q).round() as usize];
+    Some((at(0.9) - at(0.1)) as f32)
+}
+
+/* ============================== 真峰值检测 ============================== */
+
+/// 4 倍过采样的半窗长：12 抽头加窗 sinc 插值出两采样之间的 3 个点
+const TP_HALF: usize = 6;
+
+/// 4 倍过采样的 3 个分数相位系数（t = 1/4, 2/4, 3/4），Hann 窗 sinc
+fn true_peak_taps() -> [[f32; TP_HALF * 2]; 3] {
+    let mut taps = [[0.0f32; TP_HALF * 2]; 3];
+    for (phase, row) in taps.iter_mut().enumerate() {
+        let t = (phase + 1) as f64 / 4.0;
+        for (k, tap) in row.iter_mut().enumerate() {
+            // 第 k 个抽头对应采样 m + k − (TP_HALF − 1)，插值点在 m + t
+            let x = t - (k as f64 - (TP_HALF as f64 - 1.0));
+            let sinc = if x.abs() < 1e-9 {
+                1.0
+            } else {
+                (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+            };
+            let window = 0.5 + 0.5 * (std::f64::consts::PI * x / TP_HALF as f64).cos();
+            *tap = (sinc * window) as f32;
+        }
+    }
+    taps
+}
+
+/// 应用线性增益，并用 5 ms 前瞻限幅器把真峰值压在 `TRUE_PEAK_LIMIT`（−1.0 dBTP）以内，同时精确对齐到 `target_frames` 长度。
+/// 检测用 4 倍过采样，码间峰值（两个采样之间的真实波峰）也计入，不只看采样峰值
 fn write_leveled_limited(
     shaped: &AudioAsset,
     output: &Path,
@@ -363,11 +363,14 @@ fn write_leveled_limited(
     const RELEASE_COEFF: f32 = 0.000_35; // ~60 ms 柔和释放
 
     let linear_gain = 10f32.powf(gain_db / 20.0);
+    let taps = true_peak_taps();
     let mut writer = WavWriter::create(output, 1, SAMPLE_RATE)?;
     let shaped_frames = shaped.frames();
     let total_steps = target_frames + LOOKAHEAD;
 
     let mut delay: VecDeque<f32> = VecDeque::with_capacity(LOOKAHEAD + 1);
+    // 最近 12 个采样，用于估计码间峰值
+    let mut history = [0.0f32; TP_HALF * 2];
     // 单调非增队列存放 `(步索引, 所需最小衰减系数)`，O(1) 求前瞻窗口最紧衰减目标
     let mut min_att: VecDeque<(usize, f32)> = VecDeque::with_capacity(LOOKAHEAD + 1);
     let mut att_env = 1.0f32;
@@ -379,7 +382,14 @@ fn write_leveled_limited(
         } else {
             0.0
         };
-        let peak = sample.abs();
+        history.copy_within(1.., 0);
+        history[TP_HALF * 2 - 1] = sample;
+        // 窗口中心两采样之间的 3 个插值点 + 采样本身，取最大值
+        let mut peak = sample.abs();
+        for row in &taps {
+            let value: f32 = row.iter().zip(&history).map(|(c, x)| c * x).sum();
+            peak = peak.max(value.abs());
+        }
         let req_att = if peak > TRUE_PEAK_LIMIT {
             TRUE_PEAK_LIMIT / peak
         } else {
@@ -397,8 +407,9 @@ fn write_leveled_limited(
 
         if step >= LOOKAHEAD {
             let out_idx = step - LOOKAHEAD;
+            // 插值点落后当前步 TP_HALF 个采样，所以窗口往回多留 TP_HALF
             while let Some(&(front_idx, _)) = min_att.front() {
-                if front_idx < out_idx {
+                if front_idx + TP_HALF < out_idx {
                     min_att.pop_front();
                 } else {
                     break;
@@ -427,53 +438,99 @@ fn write_leveled_limited(
     Ok(())
 }
 
+/* ============================== 烘焙链 ============================== */
+
+/// 降噪阶段：底噪达标则跳过；否则 DeepFilterNet3，初始化或推理失败时回落 RNNoise
+fn denoise_stage(
+    source: &AudioAsset,
+    output: &Path,
+    options: &EnhanceOptions,
+    report: &mut EnhanceReport,
+    progress: &mut dyn FnMut(f32, &str),
+    cancel: &AtomicBool,
+) -> anyhow::Result<bool> {
+    report.engine = "none".into();
+    if !options.denoise {
+        return Ok(false);
+    }
+    let Some(floor) = report.floor_before_db else {
+        return Ok(false);
+    };
+    // 目标底噪指成品里的底噪：响度对齐会把底噪一起抬高，先把这段增益算进去
+    let makeup = match (options.normalize, report.lufs_original) {
+        (true, Some(lufs)) => (options.target_lufs - lufs).clamp(-12.0, 24.0),
+        _ => 0.0,
+    };
+    let Some(limit) = dfn::atten_limit_db(floor + makeup, options.strength) else {
+        return Ok(false);
+    };
+    progress(0.0, "降噪中");
+    let dfn_result = dfn::denoise(
+        source,
+        output,
+        limit,
+        &mut |value| progress(value * 0.55, "降噪中"),
+        cancel,
+    );
+    match dfn_result {
+        Ok(()) => report.engine = "deepfilternet3".into(),
+        Err(error) => {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(error);
+            }
+            // 回落：RNNoise 只有干湿比，力度映射到 0.7–1.0
+            denoise(
+                source,
+                output,
+                0.7 + 0.3 * options.strength.clamp(0.0, 1.0),
+                &mut |value| progress(value * 0.55, "降噪中"),
+                cancel,
+            )?;
+            report.engine = "rnnoise".into();
+        }
+    }
+    Ok(true)
+}
+
+/// 美化一条人声：降噪 → 整形（高通/音色/去齿音/电平骑手/压缩）→ 响度对齐 → 真峰值限幅。
+/// `repaired` 给出时，降噪后的中间结果保留在那里（「听被拿掉的声音」用）；未降噪则不写该文件
 pub fn enhance(
     ffmpeg_path: &Path,
     input: &Path,
     output: &Path,
+    repaired: Option<&Path>,
     options: &EnhanceOptions,
     progress: &mut dyn FnMut(f32, &str),
     cancel: &AtomicBool,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<EnhanceReport> {
     let source = AudioAsset::open(input)?;
     let frames = source.frames();
     let denoised = output.with_extension("denoise.tmp.wav");
     let shaped = output.with_extension("shape.tmp.wav");
+    let mut report = EnhanceReport {
+        floor_before_db: dfn::noise_floor_db(&source),
+        lufs_original: measure_k_weighted_lufs(&source),
+        spread_before_db: loudness_spread_db(&source),
+        options: *options,
+        ..EnhanceReport::default()
+    };
     let result = (|| {
-        let stage_input = if options.denoise {
-            progress(0.0, "降噪中");
-            let used_dfn = if options.strength >= 0.6 {
-                find_deep_filter().is_some_and(|bin| {
-                    try_deep_filter(
-                        &bin,
-                        ffmpeg_path,
-                        input,
-                        &source,
-                        &denoised,
-                        options.strength,
-                    )
-                })
-            } else {
-                false
-            };
-            if !used_dfn {
-                denoise(
-                    &source,
-                    &denoised,
-                    options.strength,
-                    &mut |value| progress(value * 0.55, "降噪中"),
-                    cancel,
-                )?;
-            }
-            denoised.as_path()
-        } else {
-            input
-        };
+        let did_denoise =
+            denoise_stage(&source, &denoised, options, &mut report, progress, cancel)?;
+        let stage_input = if did_denoise { denoised.as_path() } else { input };
         if cancel.load(Ordering::Relaxed) {
             bail!("已取消");
         }
         progress(0.60, "润色人声与稳音量");
-        let chain = build_filter_chain(options);
+        let leveled = options.leveler
+            && report
+                .spread_before_db
+                .is_some_and(|spread| spread > LEVELER_SPREAD_DB);
+        report.leveled = leveled;
+        let chain = build_filter_chain(&EnhanceOptions {
+            leveler: leveled,
+            ..*options
+        });
         ffmpeg::run(
             ffmpeg_path,
             [
@@ -504,18 +561,30 @@ pub fn enhance(
             0.0
         };
         write_leveled_limited(&shaped_asset, output, frames, gain_db)?;
+        let finished = AudioAsset::open(output)?;
+        report.floor_after_db = dfn::noise_floor_db(&finished);
+        report.lufs_enhanced = measure_k_weighted_lufs(&finished);
+        report.original_trim_db = match (report.lufs_original, report.lufs_enhanced) {
+            (Some(before), Some(after)) => (after - before).clamp(-24.0, 24.0),
+            _ => 0.0,
+        };
+        if did_denoise && let Some(path) = repaired {
+            std::fs::rename(&denoised, path)?;
+            report.repaired = true;
+        }
         progress(1.0, "完成");
         Ok(())
     })();
     let _ = std::fs::remove_file(&denoised);
     let _ = std::fs::remove_file(&shaped);
-    result
+    result.map(|()| report)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::f64::consts::TAU;
+    use std::path::PathBuf;
 
     fn temp_wav_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -532,7 +601,7 @@ mod tests {
     fn options_serde_backward_compatible() {
         let legacy_json = r#"{"denoise":true,"strength":0.9,"highpass":true,"deess":false,"compress":true,"normalize":true,"targetLufs":-16.0}"#;
         let parsed: EnhanceOptions = serde_json::from_str(legacy_json).unwrap();
-        assert_eq!(parsed.timbre, VoiceTimbre::Warm);
+        assert_eq!(parsed.timbre, VoiceTimbre::Natural);
         assert!(parsed.leveler);
         assert!((parsed.strength - 0.9).abs() < 1e-6);
     }
@@ -553,7 +622,10 @@ mod tests {
         assert!(!nat_chain.contains("dynaudnorm="));
         assert!(nat_chain.contains("acompressor="));
 
-        let warm_chain = build_filter_chain(&EnhanceOptions::default());
+        let warm_chain = build_filter_chain(&EnhanceOptions {
+            timbre: VoiceTimbre::Warm,
+            ..EnhanceOptions::default()
+        });
         assert!(warm_chain.contains("equalizer=f=145"));
         assert!(warm_chain.contains("equalizer=f=260"));
         assert!(warm_chain.contains("dynaudnorm="));
@@ -613,6 +685,44 @@ mod tests {
         assert!(peak <= TRUE_PEAK_LIMIT + 1e-6, "peak exceeded limit: {peak}");
         let _ = std::fs::remove_file(&path_in);
         let _ = std::fs::remove_file(&path_out);
+    }
+
+    #[test]
+    fn limiter_catches_inter_sample_peaks() {
+        // 12 kHz 正弦相位 45°：采样峰值只有振幅的 0.707，真峰值等于振幅 1.0
+        let path_in = temp_wav_path("tp_in");
+        let path_out = temp_wav_path("tp_out");
+        let total = SAMPLE_RATE as usize / 2;
+        let sig: Vec<f32> = (0..total)
+            .map(|i| (TAU * 12_000.0 * i as f64 / SAMPLE_RATE as f64 + TAU / 8.0).sin() as f32)
+            .collect();
+        let mut writer = WavWriter::create(&path_in, 1, SAMPLE_RATE).unwrap();
+        writer.write(&sig).unwrap();
+        writer.finish().unwrap();
+        let asset = AudioAsset::open(&path_in).unwrap();
+        write_leveled_limited(&asset, &path_out, total, 0.0).unwrap();
+        let out = AudioAsset::open(&path_out).unwrap();
+        // 稳态段的采样峰值应被压到 0.891 × 0.707 附近
+        let peak = (total / 2..total)
+            .map(|i| out.sample(i, 0).abs())
+            .fold(0.0f32, f32::max);
+        assert!(peak < TRUE_PEAK_LIMIT * 0.75, "inter-sample peak not limited: {peak}");
+        let _ = std::fs::remove_file(&path_in);
+        let _ = std::fs::remove_file(&path_out);
+    }
+
+    #[test]
+    fn loudness_spread_is_small_for_steady_tone() {
+        let path = temp_wav_path("spread");
+        let sig: Vec<f32> = (0..SAMPLE_RATE as usize * 5)
+            .map(|i| 0.2 * (TAU * 440.0 * i as f64 / SAMPLE_RATE as f64).sin() as f32)
+            .collect();
+        let mut writer = WavWriter::create(&path, 1, SAMPLE_RATE).unwrap();
+        writer.write(&sig).unwrap();
+        writer.finish().unwrap();
+        let asset = AudioAsset::open(&path).unwrap();
+        assert!(loudness_spread_db(&asset).unwrap() < 0.5);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

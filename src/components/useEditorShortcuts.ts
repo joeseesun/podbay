@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 react 的 useEffect、useRef；依赖 lib/stores 的 playback
  * [OUTPUT]: 导出 useEditorShortcuts 钩子与 EditorShortcuts 上下文类型
- * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台）。从 Editor 抽出；
+ * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声）。从 Editor 抽出；
  *        监听只绑定一次，通过 ref 读取最新上下文。审阅面板在捕获阶段先接管 J/K/Enter/X/Space/O
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -42,6 +42,8 @@ export interface EditorShortcuts {
 	deleteClip: () => void;
 	splitSelectedClip: () => void;
 	addMarker: (kind?: MarkerKind) => void;
+	/** 按住 A 临时听原声，松开回到原来的试听模式 */
+	holdOriginal: (held: boolean) => void;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -127,6 +129,9 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 			} else if (event.shiftKey && key === "l") {
 				event.preventDefault();
 				k.setSpeed(Math.min(2, (playback.get().speed || 1) + 0.25));
+			} else if (key === "a" && !meta && !event.shiftKey && !event.altKey) {
+				event.preventDefault();
+				if (!event.repeat) k.holdOriginal(true);
 			} else if (event.key === "?") {
 				event.preventDefault();
 				k.setShortcutsOpen((v) => !v);
@@ -146,7 +151,18 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 				k.setPps((value) => Math.max(2, value / 1.5));
 			}
 		};
+		const keyup = (event: KeyboardEvent) => {
+			if (event.key.toLowerCase() === "a") latest.current.holdOriginal(false);
+		};
+		// 窗口失焦时 keyup 收不到，按住状态一并释放
+		const blur = () => latest.current.holdOriginal(false);
 		window.addEventListener("keydown", keydown);
-		return () => window.removeEventListener("keydown", keydown);
+		window.addEventListener("keyup", keyup);
+		window.addEventListener("blur", blur);
+		return () => {
+			window.removeEventListener("keydown", keydown);
+			window.removeEventListener("keyup", keyup);
+			window.removeEventListener("blur", blur);
+		};
 	}, []);
 }

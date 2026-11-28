@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
+ * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏与底部时间线，未转写也保留右侧 348px「声音工作室」；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
  *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
@@ -11,6 +11,7 @@ import { ask, open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, type Settings, type Span, type TrackClapResult, type TrackKind } from "../lib/api";
 import { clock } from "../lib/format";
+import { holdOriginal, resetMonitor } from "../lib/monitor";
 import { useCommand } from "../lib/commands";
 import { notify } from "../lib/notify";
 import { buildQueue } from "../lib/review";
@@ -191,7 +192,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				} else if (task.kind === "review") {
 					say(`AI 精修完成：剪掉 ${result.hidden} 处口水词，修正 ${result.rewritten} 处错字。可随时点字恢复。`);
 				} else if (task.kind === "enhance") {
-					say("声音美化完成，已切换到美化声轨。点音轨上的「美化/原声」可实时对比。");
+					say("声音处理完成。按住 A 可临时听原声（同响度），声音面板里还能听被拿掉的声音。");
 				} else if (task.kind === "export") {
 					say(`已导出到 ${result.path}`);
 				} else if (task.kind === "notes") {
@@ -361,7 +362,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		deleteClip,
 		splitSelectedClip,
 		addMarker,
+		holdOriginal: (held) => holdOriginal(project.id, held),
 	});
+
+	// 换节目：试听模式回到成片
+	useEffect(() => resetMonitor(project.id), [project.id]);
 
 	const startResize = (event: React.MouseEvent) => {
 		event.preventDefault();
@@ -433,17 +438,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const enhanceOne = (trackId: string) => {
 		setSideOpen(true);
 		setTab("enhance");
-		api.enhanceTrack(project.id, trackId, {
-			denoise: true,
-			strength: 0.85,
-			highpass: true,
-			deess: false,
-			compress: true,
-			leveler: true,
-			normalize: true,
-			targetLufs: -16,
-			timbre: "warm",
-		}).catch(fail);
+		const track = project.tracks.find((item) => item.id === trackId);
+		if (track) api.enhanceTrack(project.id, trackId, track.enhance).catch(fail);
 	};
 
 	const alignClap = async () => {

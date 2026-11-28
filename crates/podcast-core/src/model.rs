@@ -1,4 +1,13 @@
+/**
+ * [INPUT]: 依赖 serde 序列化；依赖 enhance::{EnhanceOptions, EnhanceReport} 作为人声轨的美化处方与实测结果
+ * [OUTPUT]: 导出 Project、Track、TrackKind、Word、Clip、Span、PauseRule、Marker 等节目数据模型与 db_to_gain
+ * [POS]: podcast-core 的节目文件（project.json）结构真相。字段一律 serde(default)，旧节目缺字段照常读入。
+ *        人声轨同时记原声、成品、降噪中间结果三份素材名，原始录音永不改写
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use serde::{Deserialize, Serialize};
+
+use crate::enhance::{EnhanceOptions, EnhanceReport};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Span {
@@ -91,6 +100,12 @@ pub struct Track {
     pub asset: Option<String>,
     pub enhanced_asset: Option<String>,
     pub use_enhanced: bool,
+    /// 降噪后、整形前的中间结果。原声减去它 = 被拿掉的声音
+    pub repaired_asset: Option<String>,
+    /// 这条人声的美化处方（力度、音色等），随节目保存，可按说话人分别设置
+    pub enhance: EnhanceOptions,
+    /// 最近一次美化的实测结果；原声按其中的 original_trim_db 补偿到与成品同响度
+    pub enhance_report: Option<EnhanceReport>,
     /// Where the asset starts on the recording (session) timeline.
     pub offset: f64,
     pub duration: f64,
@@ -115,6 +130,9 @@ impl Default for Track {
             asset: None,
             enhanced_asset: None,
             use_enhanced: false,
+            repaired_asset: None,
+            enhance: EnhanceOptions::default(),
+            enhance_report: None,
             offset: 0.0,
             duration: 0.0,
             words: Vec::new(),
@@ -134,6 +152,16 @@ impl Track {
             return Some(enhanced);
         }
         self.asset.as_deref()
+    }
+
+    /// 播放原声时补的增益（dB），让原声与成品同响度。没有美化结果时为 0
+    pub fn original_trim_db(&self) -> f32 {
+        if self.enhanced_asset.is_none() {
+            return 0.0;
+        }
+        self.enhance_report
+            .as_ref()
+            .map_or(0.0, |report| report.original_trim_db)
     }
 }
 

@@ -81,6 +81,7 @@ fn main() {
             commands::play,
             commands::pause_playback,
             commands::seek,
+            commands::set_monitor,
             commands::set_playback_speed,
             commands::playback_status,
             commands::cancel_task,

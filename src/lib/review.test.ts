@@ -21,7 +21,7 @@ function project(words: Word[]): Project {
 		markers: [],
 		showId: "",
 		tracks: [
-			{ id: "t1", name: "主持人", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a.wav", enhancedAsset: null, useEnhanced: false, offset: 0, duration: 20, words, language: "zh", clips: [], duck: false, duckDb: -12 },
+			{ id: "t1", name: "主持人", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a.wav", enhancedAsset: null, repairedAsset: null, enhanceReport: null, enhance: { denoise: true, strength: 0.5, highpass: true, deess: false, compress: true, leveler: true, normalize: true, targetLufs: -16, timbre: "natural" }, useEnhanced: false, offset: 0, duration: 20, words, language: "zh", clips: [], duck: false, duckDb: -12 },
 		],
 	};
 }

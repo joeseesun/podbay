@@ -11,6 +11,9 @@ memmap2 = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
+# DeepFilterNet3 神经降噪：纯 Rust tract 推理，default-model 把 8 MB 模型编进二进制。固定 v0.5.6（commit 978576aa）
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", tag = "v0.5.6", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
 
 [dev-dependencies]
 tempfile = "3"

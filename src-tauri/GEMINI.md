@@ -3,7 +3,7 @@
 
 Member list
 src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands 与 pipeline）；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线
-src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写路径以 pub(crate) 开放给流水线。录制命令已拆出
+src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写路径与 enhance_voice（美化一条人声并写回节目）以 pub(crate) 开放给流水线；set_monitor 切换试听模式。录制命令已拆出
 src/record_commands.rs: 录制台 IPC 命令（设备探测、起停录音与回溯开关、自动设增益试音、崩溃恢复、音效垫、拍手手动对齐）
 src/clap_align.rs: 双系统多轨拍手互相关自动对齐桥接层（读前 3 分钟、处理早开机副轨的全局时间轴右移）
 src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存节目名、主播、封面风格、声音标识、口播模板、术语表；shows/current.txt 记当前节目；migrate/adopt 按 JSON 值只改 showId，把无主或指向已删节目的期归入默认节目，幂等且保留未知字段
@@ -19,12 +19,12 @@ src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/music_library.rs: 内置 Capwise 20 首商用配乐曲库（resources/music/*.mp3）：分类清单、字节流试听与一键解码加入节目时间线（自动开启人声压低音乐）
 src/settings.rs: 本地加密权限 settings.json 持久化；PipelinePolicy 存分级自动策略（较确定级是否自动、长静音阈值与保留时长）
-src/state.rs: 全局共享项目缓存、音频内存映射资产池、回溯缓冲 Retro 与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属
+src/state.rs: 全局共享项目缓存、音频内存映射资产池、回溯缓冲 Retro 与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属；持有播放器的试听模式（不落盘），导出混音器固定成片
 src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
 src/pipeline/mod.rs: 一键成片流水线（PRODUCT.md §2.1、§2.2）的模块入口与六个 IPC 命令（status/start/resume/rerun/cancel/decide_likely）
 src/pipeline/plan.rs: 纯状态机与节目目录 pipeline.json 原子落盘：步骤顺序、开始/重跑/取消/失败/续跑规则与每步的修复方法；残留的「运行中」= 进程被杀，重开时回到待运行；两步之间取消 = 下一步记为已取消
-src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；失败消息 = 原因 + 修复方法；不调用 LLM；对齐只核对，转写复用 commands 的三条转写路径，声音修复与包装是空步骤
+src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；失败消息 = 原因 + 修复方法；不调用 LLM；对齐只核对，转写复用 commands 的三条转写路径；声音修复逐轨调 enhance_voice，单轨失败记进结果不中断；包装是空步骤
 src/pipeline/edits.rs: 每处修改的形状（三级置信度、一句话理由、字词或区间落点）与非破坏执行/收回；字词落点核对原文，重新转写后不误删
 src/pipeline/trim.rs: 规则精简分级：独立「呃」「嗯」、≥2 秒静音、对上前缀的重录 = 确定；口吃与说一半重说 = 较确定；口头禅与 AI 标记 = 需判断。重跑先收回上次修改，用户恢复过的不再自动剪
 src/pipeline/retake.rs: 口误重录识别，前端 lib/retakes.ts 的 Rust 移植（两边算法必须一致）

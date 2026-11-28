@@ -101,6 +101,8 @@
 
 ## 3. 声音医生
 
+> 本节已由 [VOICE.md](VOICE.md) 取代。声音相关的开发以 VOICE.md 为准，以下保留作背景。
+
 ### 3.1 现状与差距
 
 现有管线（`crates/podcast-core/src/enhance.rs`）：RNNoise → 80 Hz 高通 → 可选去齿音 → 2:1 压缩 → 限幅。

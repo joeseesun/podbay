@@ -2,7 +2,8 @@
  * [INPUT]: 依赖 @tauri-apps/api/mocks 的 mockIPC 与 mockWindows；依赖 lib/api 的数据类型与 lib/voiceprint 的 mulberry32
  * [OUTPUT]: 导出 installDevMock，在纯浏览器开发环境模拟 Tauri 后端（含确定性声纹画特征）
  * [POS]: lib 的开发期替身。main.tsx 仅在 DEV 且无 Tauri 宿主时动态加载它，生产包不含此文件。
- *        样例含两档播客（默认节目 + 第二档），用于核对节目库的播客切换与「播客」设置分区
+ *        样例含两档播客（默认节目 + 第二档），用于核对节目库的播客切换与「播客」设置分区；
+ *        样例节目的第一位说话人带一份已处理的声音实测结果，用于预览声音面板
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -60,6 +61,11 @@ function mockWavBuffer(): ArrayBuffer {
 }
 
 /* ============================== 样例数据 ============================== */
+
+const MOCK_ENHANCE = { denoise: true, strength: 0.5, highpass: true, deess: false, compress: true, leveler: true, normalize: true, targetLufs: -16, timbre: "natural" as const };
+
+/** 第一位说话人带一份已处理的实测结果，便于无后端预览声音面板 */
+const MOCK_REPORT = { engine: "deepfilternet3", floorBeforeDb: -41.6, floorAfterDb: -68.2, lufsOriginal: -27.4, lufsEnhanced: -16.1, originalTrimDb: 11.3, leveled: true, spreadBeforeDb: 12.8, repaired: true, options: MOCK_ENHANCE };
 
 const now = Date.now();
 const iso = (daysAgo: number) => new Date(now - daysAgo * 86_400_000).toISOString();
@@ -150,8 +156,8 @@ function project(id: string): ProjectView {
 		createdAt: summary.createdAt,
 		updatedAt: summary.updatedAt,
 		tracks: summary.duration === 0 ? [] : [
-			{ id: "t1", name: "乔木", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a1.wav", enhancedAsset: null, useEnhanced: false, offset: 0, duration: 60, words: voice, language: "zh", clips: [], duck: false, duckDb: -12 },
-			{ id: "t2", name: "嘉宾", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a2.wav", enhancedAsset: null, useEnhanced: false, offset: 0, duration: 60, words: [], language: "zh", clips: [], duck: false, duckDb: -12 },
+			{ id: "t1", name: "乔木", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a1.wav", enhancedAsset: "a1.wav", useEnhanced: true, repairedAsset: "a1.wav", enhance: { ...MOCK_ENHANCE }, enhanceReport: MOCK_REPORT, offset: 0, duration: 60, words: voice, language: "zh", clips: [], duck: false, duckDb: -12 },
+			{ id: "t2", name: "嘉宾", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a2.wav", enhancedAsset: null, useEnhanced: false, repairedAsset: null, enhance: { ...MOCK_ENHANCE }, enhanceReport: null, offset: 0, duration: 60, words: [], language: "zh", clips: [], duck: false, duckDb: -12 },
 		],
 		manualCuts: [],
 		pauseRule: { enabled: false, longerThan: 1.2, keep: 0.5 },
@@ -249,6 +255,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	builtin_music_audio: () => mockWavBuffer(),
 	add_builtin_music: () => "mock-add-music",
 	enhance_track: () => "mock-enhance",
+	set_monitor: () => undefined,
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
 	list_soundboard_pads: () => [],
 	start_recording: () => 0,

@@ -1,65 +1,21 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、MusicLibrary 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、VoicePanel、MusicLibrary 与 Icons
  * [OUTPUT]: 导出 EnhancePanel、ExportPanel 与转出的 NotesPanel
- * [POS]: 面板集合。EnhancePanel 为剪辑台右侧「声音工作室」（人声质感×环境二维调节、参数改动提醒、全局原声/美化对比、单轨音量与内置 20 首曲库配乐）；NotesPanel、ExportPanel 装在发布台
+ * [POS]: 面板集合。EnhancePanel 为剪辑台右侧「声音工作室」：上半是 VoicePanel（每位说话人一张卡、三段同响度试听），下半是背景配乐与内置 20 首曲库；NotesPanel、ExportPanel 装在发布台
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
-import { api, type EnhanceOptions, type ExportOptions, type Project, type Timeline, type VoiceTimbre } from "../lib/api";
+import { api, type ExportOptions, type Project, type Timeline } from "../lib/api";
 import { clock } from "../lib/format";
 import { runningTask, tasks, useStore } from "../lib/stores";
-import { isVoice } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconChevronDown, IconDownload, IconFolder } from "./Icons";
+import { IconDownload, IconFolder } from "./Icons";
 import { MusicLibrary } from "./MusicLibrary";
+import { VoicePanel } from "./VoicePanel";
 
 export { NotesPanel } from "./NotesPanel";
-
-const DEFAULT_ENHANCE: EnhanceOptions = {
-	denoise: true,
-	strength: 0.85,
-	highpass: true,
-	deess: false,
-	compress: true,
-	leveler: true,
-	normalize: true,
-	targetLufs: -16,
-	timbre: "warm",
-};
-
-const ENHANCE_ENVS: Array<{
-	id: "light" | "podcast" | "noisy";
-	label: string;
-	hint: string;
-	patch: Partial<EnhanceOptions>;
-}> = [
-	{
-		id: "light",
-		label: "轻度润色",
-		hint: "安静房间或好麦",
-		patch: { denoise: false, strength: 0.4, highpass: true, deess: false, compress: true, leveler: true },
-	},
-	{
-		id: "podcast",
-		label: "清晰播客",
-		hint: "日常推荐",
-		patch: { denoise: true, strength: 0.85, highpass: true, deess: false, compress: true, leveler: true },
-	},
-	{
-		id: "noisy",
-		label: "嘈杂环境",
-		hint: "空调 / 户外杂音",
-		patch: { denoise: true, strength: 1.0, highpass: true, deess: true, compress: true, leveler: true },
-	},
-];
-
-const TIMBRE_OPTIONS: Array<{ id: VoiceTimbre; label: string; hint: string }> = [
-	{ id: "warm", label: "温暖磁性", hint: "电台饱满感" },
-	{ id: "clear", label: "清澈通透", hint: "口播清晰靠前" },
-	{ id: "natural", label: "原汁原味", hint: "不改音色" },
-];
 
 export function EnhancePanel({
 	project,
@@ -74,238 +30,17 @@ export function EnhancePanel({
 	onInfo: (text: string) => void;
 	onError: (error: unknown) => void;
 }) {
-	const [options, setOptions] = useState<EnhanceOptions>(DEFAULT_ENHANCE);
-	const [envId, setEnvId] = useState<"light" | "podcast" | "noisy" | "custom">("podcast");
-	const [appliedSig, setAppliedSig] = useState<string | null>(null);
-	const [advOpen, setAdvOpen] = useState(false);
-	useStore(tasks);
-	const voices = project.tracks.filter(isVoice);
-	const optionSig = JSON.stringify(options);
-	const hasEnhanced = voices.some((track) => Boolean(track.enhancedAsset));
-	const allUsingEnhanced = hasEnhanced && voices.filter((t) => t.enhancedAsset).every((t) => t.useEnhanced);
-	const dirtyAfterApply = hasEnhanced && appliedSig !== null && appliedSig !== optionSig;
-
-	const set = (patch: Partial<EnhanceOptions>) => {
-		setEnvId("custom");
-		setOptions((prev) => ({ ...prev, ...patch }));
-	};
-	const run = (trackId: string) => {
-		setAppliedSig(optionSig);
-		return api.enhanceTrack(project.id, trackId, options).catch(onError);
-	};
-	const runAll = () => {
-		setAppliedSig(optionSig);
-		for (const track of voices) void api.enhanceTrack(project.id, track.id, options).catch(onError);
-	};
-	const setUse = (trackId: string, useEnhanced: boolean) =>
-		commit({ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, useEnhanced } : track)) });
-	const setAllUse = (useEnhanced: boolean) =>
-		commit({
-			...project,
-			tracks: project.tracks.map((track) =>
-				track.kind === "voice" && track.enhancedAsset ? { ...track, useEnhanced } : track,
-			),
-		});
 	const setGain = (trackId: string, gainDb: number) =>
 		commit(
 			{ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, gainDb } : track)) },
 			{ coalesce: `gain-${trackId}` },
 		);
-	const toggleMute = (trackId: string) =>
-		commit({
-			...project,
-			tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, muted: !track.muted } : track)),
-		});
 	const music = project.tracks.filter((track) => track.kind === "music");
-	const autoLevel = options.leveler || options.compress;
 
 	return (
 		<div className="panel sound-studio">
-			<p className="muted small-text">去杂音、稳音量、润人声，同时给节目配好背景音乐。保留原声底片，随时对比。</p>
-
-			<div className="enhance-section">
-				<div className="enhance-label">录音环境</div>
-				<div className="preset-row">
-					{ENHANCE_ENVS.map((env) => (
-						<button
-							key={env.id}
-							type="button"
-							title={env.hint}
-							className={`chip ${envId === env.id ? "active" : ""}`}
-							onClick={() => {
-								setEnvId(env.id);
-								setOptions((prev) => ({ ...prev, ...env.patch }));
-							}}
-						>
-							{env.label}
-						</button>
-					))}
-				</div>
-			</div>
-
-			<div className="enhance-section">
-				<div className="enhance-label">
-					声音质感
-					<span className="muted small-text">{TIMBRE_OPTIONS.find((t) => t.id === options.timbre)?.hint}</span>
-				</div>
-				<div className="preset-row">
-					{TIMBRE_OPTIONS.map((item) => (
-						<button
-							key={item.id}
-							type="button"
-							title={item.hint}
-							className={`chip ${options.timbre === item.id ? "active" : ""}`}
-							onClick={() => setOptions((prev) => ({ ...prev, timbre: item.id }))}
-						>
-							{item.label}
-						</button>
-					))}
-				</div>
-			</div>
-
-			<label className="inline enhance-level-toggle">
-				<input
-					type="checkbox"
-					checked={autoLevel}
-					onChange={(event) => {
-						const on = event.target.checked;
-						setOptions((prev) => ({ ...prev, leveler: on, compress: on }));
-					}}
-				/>
-				自动拉平忽大忽小的说话声
-			</label>
-
-			<button type="button" className="primary" onClick={runAll} disabled={voices.length === 0}>
-				{dirtyAfterApply
-					? "重新应用美化（参数已更改）"
-					: voices.length <= 1
-						? "一键美化人声"
-						: "一键美化全部人声"}
-			</button>
-
-			{hasEnhanced && (
-				<div className="voice-ab-bar">
-					<span className="muted small-text">全局试听对比</span>
-					<div className="segmented small">
-						<button type="button" className={!allUsingEnhanced ? "active" : ""} onClick={() => setAllUse(false)}>
-							听原声
-						</button>
-						<button type="button" className={allUsingEnhanced ? "active" : ""} onClick={() => setAllUse(true)}>
-							听美化
-						</button>
-					</div>
-				</div>
-			)}
-
-			<ul className="track-list">
-				{voices.map((track) => {
-					const task = runningTask(project.id, "enhance", track.id);
-					return (
-						<li key={track.id} className="voice-track-card">
-							<div className="voice-track-top">
-								<button
-									type="button"
-									className={`toggle ${track.muted ? "on mute" : ""}`}
-									onClick={() => toggleMute(track.id)}
-									title={track.muted ? "取消静音" : "临时静音"}
-								>
-									M
-								</button>
-								<div className="grow">
-									<strong>{track.name}</strong>
-									<div className="muted small-text">
-										{task
-											? `${task.message || "处理中"} ${Math.round(task.progress * 100)}%`
-											: track.enhancedAsset
-												? track.useEnhanced
-													? "已开启美化"
-													: "当前听原声"
-												: "未处理"}
-									</div>
-								</div>
-								{track.enhancedAsset && (
-									<div className="segmented small">
-										<button type="button" className={!track.useEnhanced ? "active" : ""} onClick={() => setUse(track.id, false)}>
-											原声
-										</button>
-										<button type="button" className={track.useEnhanced ? "active" : ""} onClick={() => setUse(track.id, true)}>
-											美化
-										</button>
-									</div>
-								)}
-								<button type="button" className="secondary small" disabled={Boolean(task)} onClick={() => void run(track.id)}>
-									{track.enhancedAsset ? "重做" : "美化"}
-								</button>
-							</div>
-							<label className="slider-row voice-track-gain" title="直接调整这条人声轨的音量，双击滑块归零">
-								<span>音量</span>
-								<input
-									type="range"
-									min={-18}
-									max={18}
-									step={1}
-									value={track.gainDb}
-									aria-label={`${track.name} 音量`}
-									onChange={(event) => setGain(track.id, Number(event.target.value))}
-									onDoubleClick={() => setGain(track.id, 0)}
-								/>
-								<span className="value">
-									{track.gainDb > 0 ? "+" : ""}
-									{track.gainDb} dB
-								</span>
-							</label>
-						</li>
-					);
-				})}
-			</ul>
-
-			<div className="enhance-adv">
-				<button type="button" className="ghost small icon-btn enhance-adv-toggle" aria-expanded={advOpen} onClick={() => setAdvOpen((v) => !v)}>
-					<span>高级微调</span>
-					<IconChevronDown size={13} className={advOpen ? "flip-up" : ""} />
-				</button>
-				{advOpen && (
-					<fieldset className="group">
-						<label className="inline">
-							<input type="checkbox" checked={options.denoise} onChange={(event) => set({ denoise: event.target.checked })} />
-							消除背景杂音
-						</label>
-						<label className="slider-row">
-							<span>降噪力度</span>
-							<input
-								type="range"
-								min={0.3}
-								max={1}
-								step={0.05}
-								disabled={!options.denoise}
-								value={options.strength}
-								onChange={(event) => set({ strength: Number(event.target.value) })}
-							/>
-							<span className="value">{Math.round(options.strength * 100)}%</span>
-						</label>
-						<label className="inline">
-							<input type="checkbox" checked={options.highpass} onChange={(event) => set({ highpass: event.target.checked })} />
-							去掉低频嗡嗡声（空调 / 喷麦）
-						</label>
-						<label className="inline">
-							<input type="checkbox" checked={options.deess} onChange={(event) => set({ deess: event.target.checked })} />
-							柔化刺耳嘶嘶声（齿音偏重时开启）
-						</label>
-						<label className="inline">
-							<input type="checkbox" checked={options.leveler} onChange={(event) => set({ leveler: event.target.checked })} />
-							平滑拉平音量差
-						</label>
-						<label className="slider-row">
-							<span>音量标准</span>
-							<select value={options.targetLufs} onChange={(event) => set({ normalize: true, targetLufs: Number(event.target.value) })}>
-								<option value={-16}>播客通用</option>
-								<option value={-19}>播客轻柔</option>
-								<option value={-14}>视频更响</option>
-							</select>
-						</label>
-					</fieldset>
-				)}
-			</div>
+			<p className="muted small-text">声音已在一键成片里处理好，这里用来对比和微调。原始录音永不改写。</p>
+			<VoicePanel project={project} commit={commit} onError={onError} />
 
 			<section className="music-studio-section" aria-label="背景配乐">
 				{music.length > 0 && (

@@ -8,7 +8,8 @@
  *        取消：有任务就置它的取消标志；两步之间没有任务，就在同一把锁下把下一步记为已取消
  *        失败：消息 = 原因 + 该步的修复方法（StepId::fix_hint），流水线停在该步
  *        无 LLM 依赖：五步都不调用 LLM，未配置模型时照常跑完（PRODUCT.md §11 通用规则）
- *        步骤实现：对齐多轨只核对（时钟漂移已在停止录音时校准）；声音修复与包装是空步骤；
+ *        步骤实现：对齐多轨只核对（时钟漂移已在停止录音时校准）；声音修复逐轨调 commands::enhance_voice，
+ *        按每轨自己的处方（Track::enhance）跑，单轨失败只记进结果、不中断流水线（VOICE.md §10）；包装是空步骤；
  *        转写只转没有文稿的人声轨，重跑时转全部；精简见 trim.rs
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -258,7 +259,8 @@ fn execute(ctx: &Arc<TaskCtx>, project_id: &str, step: StepId, rerun: bool) -> a
         StepId::Align => align(ctx, project_id),
         StepId::Transcribe => transcribe(ctx, project_id, rerun),
         StepId::Trim => trim_step(ctx, project_id),
-        StepId::Repair | StepId::Package => Ok(Outcome {
+        StepId::Repair => repair(ctx, project_id, rerun),
+        StepId::Package => Ok(Outcome {
             skipped: true,
             message: "这一步将在后续版本提供".into(),
             ..Outcome::default()
@@ -280,6 +282,76 @@ fn align(ctx: &Arc<TaskCtx>, project_id: &str) -> anyhow::Result<Outcome> {
     Ok(Outcome {
         message,
         summary: Some(json!({ "tracks": voices })),
+        ..Outcome::default()
+    })
+}
+
+/// 声音修复：逐条人声轨降噪与美化。已美化过的轨只在重跑时重做
+fn repair(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Result<Outcome> {
+    let app = ctx.app();
+    let state = app.state::<AppState>();
+    if state.ffmpeg().is_err() {
+        return Ok(Outcome {
+            skipped: true,
+            message: "没有找到 FFmpeg，声音保持原样".into(),
+            ..Outcome::default()
+        });
+    }
+    let (project, _, _) = state.snapshot(project_id)?;
+    let todo: Vec<_> = project
+        .voice_tracks()
+        .filter(|track| track.asset.is_some() && (rerun || track.enhanced_asset.is_none()))
+        .map(|track| (track.id.clone(), track.name.clone(), track.enhance))
+        .collect();
+    if todo.is_empty() {
+        return Ok(Outcome {
+            message: "每条人声都已处理过".into(),
+            ..Outcome::default()
+        });
+    }
+    let count = todo.len() as f32;
+    let mut notes = Vec::new();
+    let mut failed = Vec::new();
+    let mut reports = Vec::new();
+    for (index, (track_id, name, options)) in todo.iter().enumerate() {
+        let base = index as f32 / count;
+        let result = commands::enhance_voice(
+            app,
+            project_id,
+            track_id,
+            options,
+            &mut |value, message| ctx.progress(base + value / count, &format!("{name}：{message}")),
+            &ctx.cancel,
+        );
+        if ctx.cancelled() {
+            anyhow::bail!("已取消");
+        }
+        match result {
+            Ok(report) => {
+                if let (Some(before), Some(after)) = (report.floor_before_db, report.floor_after_db)
+                    && report.engine != "none"
+                {
+                    notes.push(format!("{name} 底噪 {before:.0} → {after:.0} dB"));
+                }
+                reports.push(json!({ "track": track_id, "report": report }));
+            }
+            Err(error) => failed.push(format!("{name}（{error:#}）")),
+        }
+    }
+    let done = reports.len();
+    let mut message = if done == 0 {
+        "人声都保持原声".to_string()
+    } else if notes.is_empty() {
+        format!("{done} 条人声已对齐响度，底噪本来就低，未降噪")
+    } else {
+        format!("{done} 条人声已处理：{}", notes.join("，"))
+    };
+    if !failed.is_empty() {
+        message.push_str(&format!("。{} 条保持原声：{}", failed.len(), failed.join("；")));
+    }
+    Ok(Outcome {
+        message,
+        summary: Some(json!({ "tracks": reports, "failed": failed })),
         ..Outcome::default()
     })
 }

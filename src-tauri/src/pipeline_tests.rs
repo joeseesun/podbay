@@ -228,6 +228,7 @@ fn conversation_from_import_to_export() {
             &ffmpeg_path,
             &assets.join(&source),
             &assets.join(&file),
+            None,
             &EnhanceOptions::default(),
             &mut |_, _| {},
             &cancel,

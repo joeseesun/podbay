@@ -2,13 +2,14 @@
 > L2 | Parent: /GEMINI.md
 
 Member list
-Cargo.toml: Crate 依赖与 `voice_bench` 听感基准示例入口配置
+Cargo.toml: Crate 依赖（含 git 固定到 v0.5.6 的 deep_filter，tract 推理，模型编进二进制）与 `voice_bench` 听感基准示例入口配置
 src/lib.rs: 核心库模块导出清单
-src/model.rs: 项目、音轨、字词、音乐片段、停顿规则与章节标记（Marker/MarkerKind）序列化数据模型
+src/model.rs: 项目、音轨、字词、音乐片段、停顿规则与章节标记（Marker/MarkerKind）序列化数据模型；人声轨带美化处方 enhance、实测结果 enhance_report 与原声/成品/降噪中间结果三份素材
 src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射
-src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避
+src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避；Monitor 试听模式（成片 / 同响度原声 / 被拿掉的声音），导出固定成片
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放
-src/enhance.rs: 广播级人声美化引擎（VAD 自适应 RNNoise / 可选 DeepFilterNet3 + 音色质感 EQ + 自动电平骑手 + 软压缩 + 纯 Rust BS.1770 响度对齐/前瞻限幅）
+src/enhance.rs: 人声美化烘焙链（底噪达标则不降噪 → DeepFilterNet3 / 回落 RNNoise → 音色 EQ → 起伏超 8 dB 才骑行 → 软压缩 → BS.1770 响度对齐 → 4 倍过采样真峰值 −1 dBTP 限幅），返回 EnhanceReport 实测结果
+src/dfn.rs: DeepFilterNet3 进程内流式降噪（逐 hop 推理、延迟补偿、逐采样等长）、底噪实测与「目标底噪 → 衰减上限」映射
 src/transcript.rs: 逐字稿分段、SRT/WebVTT 字幕及小宇宙/Apple Podcasts 章节时间轴导出
 src/voiceprint.rs: 声纹画确定性特征提取（96 分箱能量、主说话人、24 分箱音高分布与交替统计）
 src/cuts.rs: 字词与口水词边界防切字保护剪辑规划

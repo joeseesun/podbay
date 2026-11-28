@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -41,6 +41,12 @@ export interface Track {
 	asset: string | null;
 	enhancedAsset: string | null;
 	useEnhanced: boolean;
+	/** 降噪后、整形前的中间结果；原声减去它 = 被拿掉的声音 */
+	repairedAsset: string | null;
+	/** 这条人声的美化处方，随节目保存 */
+	enhance: EnhanceOptions;
+	/** 最近一次美化的实测结果 */
+	enhanceReport: EnhanceReport | null;
 	offset: number;
 	duration: number;
 	words: Word[];
@@ -397,6 +403,26 @@ export interface EnhanceOptions {
 	timbre: VoiceTimbre;
 }
 
+/** 一次美化的实测结果。数值全部来自测量 */
+export interface EnhanceReport {
+	/** "deepfilternet3" | "rnnoise" | "none"（底噪已达标，未降噪） */
+	engine: string;
+	floorBeforeDb: number | null;
+	floorAfterDb: number | null;
+	lufsOriginal: number | null;
+	lufsEnhanced: number | null;
+	/** 原声补多少分贝与成品同响度 */
+	originalTrimDb: number;
+	leveled: boolean;
+	spreadBeforeDb: number | null;
+	repaired: boolean;
+	/** 这次实际使用的处方；与 Track.enhance 不同即待重算 */
+	options: EnhanceOptions;
+}
+
+/** 试听模式：成片 / 同响度原声 / 被拿掉的声音。只影响播放，不影响导出 */
+export type MonitorMode = "product" | "original" | "removed";
+
 export interface ExportOptions {
 	path: string;
 	format: "mp3" | "m4a" | "wav" | "flac";
@@ -489,6 +515,7 @@ export const api = {
 	play: (from?: number) => invoke<void>("play", { from: from ?? null }),
 	pause: () => invoke<void>("pause_playback"),
 	seek: (time: number) => invoke<void>("seek", { time }),
+	setMonitor: (projectId: string, mode: MonitorMode) => invoke<void>("set_monitor", { projectId, mode }),
 	setPlaybackSpeed: (speed: number) => invoke<number>("set_playback_speed", { speed }),
 	playbackStatus: () => invoke<PlaybackStatus>("playback_status"),
 	cancelTask: (id: string) => invoke<void>("cancel_task", { id }),

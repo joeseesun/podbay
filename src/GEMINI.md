@@ -19,16 +19,17 @@ styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平�
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片与音效垫
 styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/VoiceTimbre、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
+lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/EnhanceReport/VoiceTimbre/MonitorMode、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
 lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes），把生成的文本时间戳转为结构化节目章节
 lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
+lib/monitor.ts: 试听模式的唯一来源（选定模式 + 按住 A 临时原声），经 set_monitor 通知后端；换节目时复位为成片
 lib/pipeline.ts: 一键成片流水线的前端读模型：把后端 PipelineRecord 折成标题栏要的「第几步 · 哪一步 · 进度」或「停在哪一步」
 lib/pipeline.test.ts: 流水线事实推导单测（运行中、两步之间、失败、取消）
 lib/notify.ts: 全局唯一的操作结果与错误吐司通道，取代底部 banner
 lib/commands.ts: 命令表与 useCommand 注册；构建 macOS 原生菜单（设置、新建、导入、双声道导入、三台、时间线、目录、检查器、外观、快捷键）
 lib/theme.ts: 外观状态（模式浅色/深色/跟随系统 × 强调色），同步 DOM、原生标题栏与 Canvas 取色 cssVar
-lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目、两档播客、录制台模拟与确定性声纹画特征；不进生产包
+lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目（含一份声音实测结果）、两档播客、录制台模拟与确定性声纹画特征；不进生产包
 lib/inkFollow.ts: 墨迹跟随高亮状态机：二分查找、区间前沿、跳过已剪字与倍速外推（与 DOM 解耦）
 lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 词 / 216,000 帧）性能压测
 lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章色块，确定性 mulberry32）、霞鹜文楷封面合成与并发缓存
@@ -46,10 +47,10 @@ lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Icons.tsx: 零依赖线性 SVG 图标集
 components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
-components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（默认收起左章节栏与底时间线，未转写也保留右侧 348px「声音工作室」，文稿带章节与 Aa 弹层）、发布台与概览条；推导标题栏状态并注册菜单命令
+components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（默认收起左章节栏与底时间线，未转写也保留右侧 348px「声音工作室」，文稿带章节与 Aa 弹层）、发布台与概览条；推导标题栏状态并注册菜单命令；把按住 A 接到 lib/monitor，换节目时试听复位为成片
 components/Icons.tsx: 零依赖线性 SVG 图标集（含目录列表 IconList）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
-components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台），监听只绑定一次
+components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
@@ -65,7 +66,8 @@ components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎，按当前令牌取色，支持标记旗帜、点击恢复与音乐片段裁剪
 components/TrackHeaders.tsx: 音轨控制头（色点、命名、M/S、音量、声像、美化对比、对齐偏移、按拍手自动对齐、加音乐轨）
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
-components/Panels.tsx: EnhancePanel（右侧 348px「声音工作室」：二维美化、参数变更提醒、总 A/B 对比、单轨静音音量与内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
+components/Panels.tsx: EnhancePanel（右侧 348px「声音工作室」：装配 VoicePanel 与背景配乐、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
+components/VoicePanel.tsx: 声音面板：三段同响度试听（成片/原声/被拿掉的）+ 每位说话人一张卡（实测结论、力度、音色、音量、详情）；处方存进 Track.enhance，改动后自动重算
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑、可点击时间戳预览与一键同步 AI 时间轴为节目章节
 components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片（响应开始审阅信号立即聚焦试听）、J/K/Enter/X/Space/O 键盘流、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起

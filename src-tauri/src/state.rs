@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 store 的 load/save/now；依赖 podcast_core 的 Project、Timeline、Mixer、AudioAsset、EnergyEnvelope；依赖本地 player/recorder/retro/settings/store/tasks 与 tauri 的 AppHandle
- * [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频资产池、回溯缓冲 Retro 与录音/播放会话
+ * [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频资产池、回溯缓冲 Retro、录音/播放会话与试听模式 Monitor
  * [POS]: 已打开节目的内存真相。update / mutate 都经 commit 落盘；commit 是回写 Project 的唯一入口，
- *        收到空 show_id 时保留原归属（keep_show_id），前端漏传字段不会把节目踢回默认节目
+ *        收到空 show_id 时保留原归属（keep_show_id），前端漏传字段不会把节目踢回默认节目。
+ *        试听模式（成片/原声/被拿掉的声音）只进播放器的混音器；导出走 build_mixer，固定听成片
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use podcast_core::energy::EnergyEnvelope;
-use podcast_core::mixer::Mixer;
+use podcast_core::mixer::{Mixer, Monitor};
 use podcast_core::model::Project;
 use podcast_core::timeline::{self, Timeline};
 use podcast_core::wav::AudioAsset;
@@ -59,6 +60,8 @@ pub struct AppState {
     pub retro: Arc<Retro>,
     pub follower: Mutex<Option<crate::follower::Follower>>,
     pub tasks: Tasks,
+    /// 播放器当前的试听模式。不落盘：重开节目回到成片
+    monitor: Mutex<Monitor>,
 }
 
 impl AppState {
@@ -77,6 +80,7 @@ impl AppState {
             retro: Arc::new(Retro::default()),
             follower: Mutex::new(None),
             tasks: Tasks::default(),
+            monitor: Mutex::new(Monitor::Product),
         })
     }
 
@@ -161,6 +165,7 @@ impl AppState {
     pub fn open(&self, id: &str) -> anyhow::Result<ProjectView> {
         let mut projects = self.projects.lock().unwrap();
         let loaded = self.load(&mut projects, id)?;
+        *self.monitor.lock().unwrap() = Monitor::Product;
         self.player.attach(id, Arc::new(self.mixer_for(loaded)));
         Ok(ProjectView::of(loaded))
     }
@@ -220,14 +225,35 @@ impl AppState {
         ))
     }
 
+    /// 导出用的混音器：永远是成片，不受试听模式影响
     pub fn build_mixer(&self, id: &str) -> anyhow::Result<Mixer> {
         let mut projects = self.projects.lock().unwrap();
         let loaded = self.load(&mut projects, id)?;
-        Ok(self.mixer_for(loaded))
+        Ok(Mixer::build(
+            &loaded.project,
+            &loaded.timeline,
+            &self.lookup(&loaded.dir),
+        ))
     }
 
-    pub fn mixer_for(&self, loaded: &Loaded) -> Mixer {
-        Mixer::build(&loaded.project, &loaded.timeline, &self.lookup(&loaded.dir))
+    /// 播放器用的混音器：按当前试听模式
+    fn mixer_for(&self, loaded: &Loaded) -> Mixer {
+        let monitor = *self.monitor.lock().unwrap();
+        Mixer::build_monitor(
+            &loaded.project,
+            &loaded.timeline,
+            &self.lookup(&loaded.dir),
+            monitor,
+        )
+    }
+
+    /// 切换试听模式并立刻换上新混音器，播放不中断
+    pub fn set_monitor(&self, id: &str, monitor: Monitor) -> anyhow::Result<()> {
+        let mut projects = self.projects.lock().unwrap();
+        let loaded = self.load(&mut projects, id)?;
+        *self.monitor.lock().unwrap() = monitor;
+        self.player.update(id, Arc::new(self.mixer_for(loaded)));
+        Ok(())
     }
 
     fn refresh(&self, loaded: &mut Loaded) {

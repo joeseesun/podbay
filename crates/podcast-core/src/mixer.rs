@@ -1,3 +1,11 @@
+/**
+ * [INPUT]: 依赖 model::{Project, Track, TrackKind, db_to_gain}、timeline::Timeline 与 wav::{AudioAsset, WavWriter}
+ * [OUTPUT]: 导出 Mixer、MixState、Monitor、frames 与 render_to_wav
+ * [POS]: podcast-core 的 48 kHz 多轨混音器。播放器与导出共用 render，所以试听即成片。
+ *        Monitor 只影响试听：Product 听成片设置，Original 听原声，Removed 听原声减降噪结果（被拿掉的声音）。
+ *        原声一律按 Track::original_trim_db 补偿到与成品同响度，对比不骗耳朵（VOICE.md §8.3）。导出固定用 Product
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,8 +34,22 @@ fn balance(pan: f32) -> (f32, f32) {
     ((1.0 - pan).min(1.0), (1.0 + pan).min(1.0))
 }
 
+/// 试听什么。只在播放器里切换，导出永远是 Product
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Monitor {
+    /// 成片：每条人声按自己的「美化/原声」设置
+    #[default]
+    Product,
+    /// 原声：全部人声听原始录音（同响度）
+    Original,
+    /// 被拿掉的声音：原声 − 降噪结果。里面出现人声说明力度过大
+    Removed,
+}
+
 struct VoiceLane {
     asset: Arc<AudioAsset>,
+    /// Removed 模式下从 asset 里减掉的降噪结果
+    minus: Option<Arc<AudioAsset>>,
     offset: i64,
     left: f32,
     right: f32,
@@ -91,6 +113,15 @@ impl Mixer {
         timeline: &Timeline,
         lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
     ) -> Self {
+        Self::build_monitor(project, timeline, lookup, Monitor::Product)
+    }
+
+    pub fn build_monitor(
+        project: &Project,
+        timeline: &Timeline,
+        lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
+        monitor: Monitor,
+    ) -> Self {
         let any_solo = project.tracks.iter().any(|track| track.solo);
         let master = db_to_gain(project.master_gain_db);
         let audible = |muted: bool, solo: bool| !muted && (!any_solo || solo);
@@ -104,14 +135,32 @@ impl Mixer {
             let (left, right) = balance(track.pan);
             match track.kind {
                 TrackKind::Voice => {
-                    let Some(asset) = track.active_asset().and_then(lookup) else {
+                    let product = track.active_asset();
+                    let original = track.asset.as_deref();
+                    let (name, minus) = match monitor {
+                        Monitor::Product => (product, None),
+                        Monitor::Original => (original, None),
+                        Monitor::Removed => match track.repaired_asset.as_deref().and_then(lookup) {
+                            Some(repaired) => (original, Some(repaired)),
+                            // 没有降噪结果：什么都没拿掉
+                            None => continue,
+                        },
+                    };
+                    let Some(asset) = name.and_then(lookup) else {
                         continue;
+                    };
+                    // 听的是原声就补到与成品同响度
+                    let trim = if name == original && product != original {
+                        db_to_gain(track.original_trim_db())
+                    } else {
+                        1.0
                     };
                     voices.push(VoiceLane {
                         asset,
+                        minus,
                         offset: frames(track.offset),
-                        left: left * gain,
-                        right: right * gain,
+                        left: left * gain * trim,
+                        right: right * gain * trim,
                     });
                 }
                 TrackKind::Music => {
@@ -217,6 +266,12 @@ impl Mixer {
                 for lane in &self.voices {
                     lane.asset
                         .read_mono(source - lane.offset, &mut state.left[..n]);
+                    if let Some(minus) = &lane.minus {
+                        minus.read_mono(source - lane.offset, &mut state.right[..n]);
+                        for index in 0..n {
+                            state.left[index] -= state.right[index];
+                        }
+                    }
                     for index in 0..n {
                         let sample = state.left[index] * state.window[index];
                         let at = offset + index;
@@ -338,6 +393,7 @@ pub fn render_to_wav(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enhance::EnhanceReport;
     use crate::model::{Clip, Span, Track};
     use crate::timeline;
     use crate::wav::write_wav;
@@ -419,5 +475,45 @@ mod tests {
         mixer.render(0, &mut out, &mut state);
         assert!((out[2 * 40_000] - 0.2).abs() < 1e-3);
         assert!(state.duck > 0.9);
+    }
+
+    #[test]
+    fn monitor_matches_loudness_and_hears_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut names = std::collections::HashMap::new();
+        for (name, value) in [("raw", 0.4f32), ("fx", 0.8), ("rep", 0.3)] {
+            let path = dir.path().join(name);
+            write_wav(&path, &vec![value; 48_000], 1, SAMPLE_RATE).unwrap();
+            names.insert(name, Arc::new(AudioAsset::open(&path).unwrap()));
+        }
+        let project = Project {
+            tracks: vec![Track {
+                id: "v".into(),
+                asset: Some("raw".into()),
+                enhanced_asset: Some("fx".into()),
+                repaired_asset: Some("rep".into()),
+                use_enhanced: true,
+                enhance_report: Some(EnhanceReport {
+                    original_trim_db: 6.0,
+                    ..EnhanceReport::default()
+                }),
+                duration: 1.0,
+                ..Track::default()
+            }],
+            ..Project::default()
+        };
+        let timeline = timeline::compute(&project, None);
+        let lookup = |name: &str| names.get(name).cloned();
+        let sample = |monitor| {
+            let mixer = Mixer::build_monitor(&project, &timeline, &lookup, monitor);
+            let mut out = vec![0.0; 2_000];
+            mixer.render(10_000, &mut out, &mut MixState::default());
+            out[0]
+        };
+        assert!((sample(Monitor::Product) - 0.8).abs() < 1e-3);
+        // 原声 0.4 补 +6 dB ≈ 0.8，与成品同响度
+        assert!((sample(Monitor::Original) - 0.4 * db_to_gain(6.0)).abs() < 1e-3);
+        // 被拿掉的声音 = (0.4 − 0.3) × 同响度补偿
+        assert!((sample(Monitor::Removed) - 0.1 * db_to_gain(6.0)).abs() < 1e-3);
     }
 }

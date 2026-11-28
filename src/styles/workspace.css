@@ -612,7 +612,7 @@
 	color: var(--muted);
 }
 
-.track-list li {
+.track-list > li {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -769,6 +769,80 @@
 	border-radius: var(--radius);
 	border: 1px solid var(--line);
 	background: var(--panel-2);
+}
+
+.voice-ab-bar {
+	flex-wrap: wrap;
+}
+
+.voice-ab-bar kbd {
+	font-size: 10.5px;
+}
+
+.voice-removed-hint {
+	margin: 0;
+	padding: 6px 10px;
+	border-radius: var(--radius);
+	background: var(--amber-soft);
+	color: var(--text);
+}
+
+/* 声音卡里的实测结论：✓ 做了，· 判断后没必要做 */
+.voice-findings {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 12px;
+}
+
+.voice-findings li {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	color: var(--text);
+}
+
+.voice-findings li.skip {
+	color: var(--muted);
+}
+
+.voice-findings .mono {
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.voice-finding-mark {
+	width: 12px;
+	flex: none;
+	text-align: center;
+	font-weight: 600;
+}
+
+.voice-findings li.done .voice-finding-mark {
+	color: var(--ok);
+}
+
+.voice-amount {
+	grid-template-columns: 74px auto 1fr auto;
+	font-size: 11.5px;
+	color: var(--muted);
+}
+
+.voice-amount-end {
+	flex: none;
+	font-size: 11px;
+}
+
+.voice-timbre {
+	display: grid;
+	grid-template-columns: 74px 1fr;
+	align-items: center;
+	gap: 8px;
+	font-size: 11.5px;
+	color: var(--muted);
 }
 
 .music-studio-section {

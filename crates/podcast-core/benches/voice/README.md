@@ -25,7 +25,7 @@ cargo run --release -p podcast-core --example voice_bench
 
 - **macOS `say`**：内置中文音色 `Tingting` 与 `Meijia`
 - **FFmpeg**：用于解码 `say` 音频与 `enhance.rs` 整形管线（自动探测或通过 `PODCAST_FFMPEG` 指定路径）
-- **DeepFilterNet3（可选）**：安装 `deep-filter` 到 `PATH` 或设置 `DEEP_FILTER_BIN=/path/to/deep-filter` 后自动参与评测；未安装时自动跳过
+- **DeepFilterNet3**：已编进 `podcast-core`（`src/dfn.rs`），无需安装外部命令；候选 `dfn3`（不设上限）与 `dfn3-40`（衰减上限 40 dB）
 
 ## 常用参数
 

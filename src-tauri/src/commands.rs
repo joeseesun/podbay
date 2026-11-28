@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 AppState、store、show、media、clap_align、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型、音频算法、口头指令与 voiceprint 特征提取
- * [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐）、ASR 转写（含串音剔除与口头指令识别）、声纹画、声音美化、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers 供流水线与测试复用
+ * [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐）、ASR 转写（含串音剔除与口头指令识别）、声纹画、声音美化、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
  * [POS]: src-tauri 核心工作台 IPC 命令层；录制台与崩溃恢复命令拆至 record_commands.rs，节目命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -372,6 +372,18 @@ pub fn pause_playback(state: State<'_, AppState>) {
 #[tauri::command]
 pub fn seek(state: State<'_, AppState>, time: f64) {
     state.player.seek(time);
+}
+
+/// 试听模式："product" 成片 / "original" 同响度原声 / "removed" 被拿掉的声音
+#[tauri::command]
+pub fn set_monitor(state: State<'_, AppState>, project_id: String, mode: String) -> CmdResult<()> {
+    use podcast_core::mixer::Monitor;
+    let monitor = match mode.as_str() {
+        "original" => Monitor::Original,
+        "removed" => Monitor::Removed,
+        _ => Monitor::Product,
+    };
+    state.set_monitor(&project_id, monitor).or_fail()
 }
 
 #[tauri::command]
@@ -775,6 +787,68 @@ pub fn ai_show_notes(
     ))
 }
 
+/// 美化一条人声轨并写回节目：成品、降噪中间结果、处方与实测结果一起落盘，旧文件随即删除。
+/// enhance_track 命令与流水线「声音修复」共用这一个入口
+pub(crate) fn enhance_voice(
+    app: &AppHandle,
+    project_id: &str,
+    track_id: &str,
+    options: &EnhanceOptions,
+    progress: &mut dyn FnMut(f32, &str),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<enhance::EnhanceReport> {
+    let state = app.state::<AppState>();
+    let ffmpeg_path = state.ffmpeg()?;
+    let (project, _, dir) = state.snapshot(project_id)?;
+    let asset = project
+        .tracks
+        .iter()
+        .find(|track| track.id == track_id && track.kind == TrackKind::Voice)
+        .context("找不到人声轨")?
+        .asset
+        .clone()
+        .context("该音轨没有音频")?;
+    let assets = store::assets_dir(&dir);
+    let stamp = store::new_id();
+    let file = format!("studio-{stamp}.wav");
+    let repaired = format!("repaired-{stamp}.wav");
+    let report = enhance::enhance(
+        &ffmpeg_path,
+        &assets.join(&asset),
+        &assets.join(&file),
+        Some(&assets.join(&repaired)),
+        options,
+        progress,
+        cancel,
+    )
+    .inspect_err(|_| {
+        let _ = std::fs::remove_file(assets.join(&file));
+        let _ = std::fs::remove_file(assets.join(&repaired));
+    })?;
+    let repaired = report.repaired.then_some(repaired);
+    let (previous, _) = state.mutate(app, project_id, |project| {
+        let track = project
+            .tracks
+            .iter_mut()
+            .find(|track| track.id == track_id)
+            .context("音轨已被删除")?;
+        let old = [
+            track.enhanced_asset.replace(file.clone()),
+            std::mem::replace(&mut track.repaired_asset, repaired.clone()),
+        ];
+        // 处方（track.enhance）归用户：处理期间用户可能又改了，这里不覆盖，只记下实际用的那份
+        track.use_enhanced = true;
+        track.enhance_report = Some(report.clone());
+        Ok(old)
+    })?;
+    for name in previous.into_iter().flatten() {
+        if name != file && Some(&name) != repaired.as_ref() {
+            let _ = std::fs::remove_file(assets.join(name));
+        }
+    }
+    Ok(report)
+}
+
 #[tauri::command]
 pub fn enhance_track(
     app: AppHandle,
@@ -783,14 +857,7 @@ pub fn enhance_track(
     options: EnhanceOptions,
 ) -> CmdResult<String> {
     let state = app.state::<AppState>();
-    let ffmpeg_path = state.ffmpeg().or_fail()?;
-    let (project, _, dir) = state.snapshot(&project_id).or_fail()?;
-    let track = project
-        .tracks
-        .iter()
-        .find(|track| track.id == track_id && track.kind == TrackKind::Voice)
-        .ok_or("找不到人声轨")?;
-    let asset = track.asset.clone().ok_or("该音轨没有音频")?;
+    state.ffmpeg().or_fail()?;
     let id = project_id.clone();
     let task_track = track_id.clone();
     Ok(tasks::spawn_blocking(
@@ -799,35 +866,16 @@ pub fn enhance_track(
         &project_id,
         Some(track_id),
         move |ctx| {
-            let assets = store::assets_dir(&dir);
-            let file = format!("studio-{}.wav", store::new_id());
-            enhance::enhance(
-                &ffmpeg_path,
-                &assets.join(&asset),
-                &assets.join(&file),
+            let app = ctx.app().clone();
+            let report = enhance_voice(
+                &app,
+                &id,
+                &task_track,
                 &options,
                 &mut |value, message| ctx.progress(value, message),
                 &ctx.cancel,
-            )
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(assets.join(&file));
-            })?;
-            let app = ctx.app().clone();
-            let state = app.state::<AppState>();
-            let (previous, _) = state.mutate(&app, &id, |project| {
-                let track = project
-                    .tracks
-                    .iter_mut()
-                    .find(|track| track.id == task_track)
-                    .context("音轨已被删除")?;
-                let previous = track.enhanced_asset.replace(file.clone());
-                track.use_enhanced = true;
-                Ok(previous)
-            })?;
-            if let Some(previous) = previous.filter(|previous| previous != &file) {
-                let _ = std::fs::remove_file(assets.join(previous));
-            }
-            Ok(json!({ "asset": file }))
+            )?;
+            Ok(json!({ "report": report }))
         },
     ))
 }

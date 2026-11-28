@@ -1,0 +1,316 @@
+/**
+ * [INPUT]: 依赖 react 的 useEffect、useState；依赖 lib/api 的 Project/Track/EnhanceOptions/EnhanceReport/MonitorMode 与 enhanceTrack；
+ *          依赖 lib/monitor 的试听模式；依赖 lib/stores 的 runningTask、tasks；依赖 lib/timeline 的 isVoice；依赖 Icons
+ * [OUTPUT]: 导出 VoicePanel（声音面板：三段试听开关 + 每位说话人一张卡）
+ * [POS]: 剪辑台右侧「声音」页的人声部分（VOICE.md §8.2–8.4 的 V0 形态），由 Panels.tsx 的 EnhancePanel 装配。
+ *        处方存在 Track.enhance，随节目保存；改动后与 enhanceReport.options 不一致即自动重算，没有「重新应用」按钮。
+ *        卡片里的每行结论都来自 EnhanceReport 的实测数值，不写测不到的东西
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+import { useEffect, useRef, useState } from "react";
+import { api, type EnhanceOptions, type EnhanceReport, type MonitorMode, type Project, type Track, type VoiceTimbre } from "../lib/api";
+import { monitor, setMonitorMode } from "../lib/monitor";
+import { runningTask, tasks, useStore } from "../lib/stores";
+import { isVoice } from "../lib/timeline";
+import type { ProjectHandle } from "../lib/useProject";
+import { IconChevronDown } from "./Icons";
+
+/** 改完设置后等这么久再重算，拖滑块时不会连发任务 */
+const RERUN_DELAY_MS = 900;
+
+const MONITOR_OPTIONS: Array<{ id: MonitorMode; label: string; title: string }> = [
+	{ id: "product", label: "成片", title: "听处理后的声音" },
+	{ id: "original", label: "原声", title: "听原始录音，已对齐到与成片同样响" },
+	{ id: "removed", label: "被拿掉的", title: "只听被去掉的部分。里面听到人声，说明力度过大" },
+];
+
+const TIMBRES: Array<{ id: VoiceTimbre; label: string; hint: string }> = [
+	{ id: "natural", label: "原味", hint: "不改音色" },
+	{ id: "warm", label: "温暖", hint: "厚一点、闷声少一点" },
+	{ id: "clear", label: "通透", hint: "咬字更靠前" },
+];
+
+const sameOptions = (a: EnhanceOptions, b: EnhanceOptions) => JSON.stringify(a) === JSON.stringify(b);
+const db = (value: number) => `${Math.round(value)}`;
+
+/** 实测结果 → 一行行人话。✓ 做了且有数值；· 判断后没必要做 */
+function findings(report: EnhanceReport): Array<{ ok: boolean; text: string; value?: string }> {
+	const rows: Array<{ ok: boolean; text: string; value?: string }> = [];
+	const { floorBeforeDb: before, floorAfterDb: after } = report;
+	if (report.engine === "none") {
+		rows.push({ ok: false, text: "底噪本来就低，没有降噪", value: before != null ? `${db(before)} dB` : undefined });
+	} else {
+		rows.push({
+			ok: true,
+			text: report.engine === "rnnoise" ? "压低背景杂音（备用引擎）" : "压低背景杂音",
+			value: before != null && after != null ? `${db(before)} → ${db(after)} dB` : undefined,
+		});
+	}
+	const spread = report.spreadBeforeDb;
+	if (report.leveled) {
+		rows.push({ ok: true, text: "拉平忽大忽小的音量", value: spread != null ? `起伏 ${db(spread)} dB` : undefined });
+	} else if (spread != null) {
+		rows.push({ ok: false, text: "音量本来就稳，没有拉平", value: `起伏 ${db(spread)} dB` });
+	}
+	if (report.lufsEnhanced != null) {
+		rows.push({
+			ok: true,
+			text: "对齐到播客标准响度",
+			value: report.lufsOriginal != null ? `${db(report.lufsOriginal)} → ${db(report.lufsEnhanced)} LUFS` : undefined,
+		});
+	}
+	return rows;
+}
+
+interface CardProps {
+	project: Project;
+	track: Track;
+	commit: ProjectHandle["commit"];
+	onError: (error: unknown) => void;
+}
+
+function VoiceCard({ project, track, commit, onError }: CardProps) {
+	const [detail, setDetail] = useState(false);
+	// 同一份处方只自动重算一次：失败后不反复重试，等用户再改
+	const attempted = useRef<string | null>(null);
+	const task = runningTask(project.id, "enhance", track.id);
+	// 流水线「声音修复」也在处理这条轨：同样算忙，避免并发重算
+	const busy = Boolean(task || runningTask(project.id, "pipeline"));
+	const report = track.enhanceReport;
+	const dirty = Boolean(report && track.enhancedAsset && !sameOptions(report.options, track.enhance));
+	const signature = JSON.stringify(track.enhance);
+
+	// 处方变了且没有任务在跑：稍等片刻自动重算
+	useEffect(() => {
+		if (!dirty || busy || attempted.current === signature) return;
+		const timer = window.setTimeout(() => {
+			attempted.current = signature;
+			void api.enhanceTrack(project.id, track.id, track.enhance).catch(onError);
+		}, RERUN_DELAY_MS);
+		return () => window.clearTimeout(timer);
+		// signature 代表 track.enhance 的内容
+	}, [dirty, busy, signature, project.id, track.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	const patchTrack = (patch: Partial<Track>, coalesce?: string) =>
+		commit(
+			{ ...project, tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, ...patch } : item)) },
+			coalesce ? { coalesce } : undefined,
+		);
+	const setOptions = (patch: Partial<EnhanceOptions>, coalesce?: string) =>
+		patchTrack({ enhance: { ...track.enhance, ...patch } }, coalesce);
+	const options = track.enhance;
+
+	const status = task
+		? `${task.message || "处理中"} ${Math.round(task.progress * 100)}%`
+		: dirty
+			? attempted.current === signature
+				? "上次重算没成功，再改一下设置会重试"
+				: "设置已改，马上重算"
+			: report
+				? track.useEnhanced
+					? "成片使用处理后的声音"
+					: "成片使用原声"
+				: track.enhancedAsset
+					? "旧版处理结果，没有实测数据"
+					: "还没处理";
+
+	return (
+		<li className="voice-track-card">
+			<div className="voice-track-top">
+				<button
+					type="button"
+					className={`toggle ${track.muted ? "on mute" : ""}`}
+					onClick={() => patchTrack({ muted: !track.muted })}
+					title={track.muted ? "取消静音" : "临时静音"}
+				>
+					M
+				</button>
+				<div className="grow">
+					<strong>{track.name}</strong>
+					<div className="muted small-text">{status}</div>
+				</div>
+				{track.enhancedAsset && (
+					<div className="segmented small" title="成片里用哪一版">
+						<button type="button" className={!track.useEnhanced ? "active" : ""} onClick={() => patchTrack({ useEnhanced: false })}>
+							原声
+						</button>
+						<button type="button" className={track.useEnhanced ? "active" : ""} onClick={() => patchTrack({ useEnhanced: true })}>
+							处理后
+						</button>
+					</div>
+				)}
+				{!report && (
+					<button
+						type="button"
+						className="secondary small"
+						disabled={busy || !track.asset}
+						onClick={() => void api.enhanceTrack(project.id, track.id, options).catch(onError)}
+					>
+						{track.enhancedAsset ? "重新处理" : "处理"}
+					</button>
+				)}
+			</div>
+
+			{report && (
+				<ul className="voice-findings">
+					{findings(report).map((row) => (
+						<li key={row.text} className={row.ok ? "done" : "skip"}>
+							<span className="voice-finding-mark" aria-hidden="true">
+								{row.ok ? "✓" : "·"}
+							</span>
+							<span className="grow">{row.text}</span>
+							{row.value && <span className="mono muted">{row.value}</span>}
+						</li>
+					))}
+				</ul>
+			)}
+
+			<label className="slider-row voice-amount" title="降噪的目标：自然留一点环境感，干净压得更彻底">
+				<span>力度</span>
+				<span className="voice-amount-end muted small-text">自然</span>
+				<input
+					type="range"
+					min={0}
+					max={1}
+					step={0.05}
+					value={options.strength}
+					aria-label={`${track.name} 力度`}
+					onChange={(event) => setOptions({ strength: Number(event.target.value) }, `strength-${track.id}`)}
+				/>
+				<span className="voice-amount-end muted small-text">干净</span>
+			</label>
+
+			<div className="voice-timbre">
+				<span className="voice-timbre-label">音色</span>
+				<div className="preset-row">
+					{TIMBRES.map((item) => (
+						<button
+							key={item.id}
+							type="button"
+							title={item.hint}
+							className={`chip ${options.timbre === item.id ? "active" : ""}`}
+							onClick={() => setOptions({ timbre: item.id })}
+						>
+							{item.label}
+						</button>
+					))}
+				</div>
+			</div>
+
+			<label className="slider-row voice-track-gain" title="直接调整这条人声轨的音量，双击滑块归零">
+				<span>音量</span>
+				<input
+					type="range"
+					min={-18}
+					max={18}
+					step={1}
+					value={track.gainDb}
+					aria-label={`${track.name} 音量`}
+					onChange={(event) => patchTrack({ gainDb: Number(event.target.value) }, `gain-${track.id}`)}
+					onDoubleClick={() => patchTrack({ gainDb: 0 })}
+				/>
+				<span className="value">
+					{track.gainDb > 0 ? "+" : ""}
+					{track.gainDb} dB
+				</span>
+			</label>
+
+			<button type="button" className="ghost small icon-btn enhance-adv-toggle" aria-expanded={detail} onClick={() => setDetail((v) => !v)}>
+				<span>详情</span>
+				<IconChevronDown size={13} className={detail ? "flip-up" : ""} />
+			</button>
+			{detail && (
+				<fieldset className="group">
+					<label className="inline">
+						<input type="checkbox" checked={options.denoise} onChange={(event) => setOptions({ denoise: event.target.checked })} />
+						降噪（底噪已经很低时自动跳过）
+					</label>
+					<label className="inline">
+						<input type="checkbox" checked={options.leveler} onChange={(event) => setOptions({ leveler: event.target.checked })} />
+						拉平音量（起伏超过 8 dB 才动手）
+					</label>
+					<label className="inline">
+						<input type="checkbox" checked={options.highpass} onChange={(event) => setOptions({ highpass: event.target.checked })} />
+						去掉低频嗡嗡声（空调 / 喷麦）
+					</label>
+					<label className="inline">
+						<input type="checkbox" checked={options.deess} onChange={(event) => setOptions({ deess: event.target.checked })} />
+						柔化刺耳的咝咝声
+					</label>
+					<label className="slider-row">
+						<span>音量标准</span>
+						<select value={options.targetLufs} onChange={(event) => setOptions({ normalize: true, targetLufs: Number(event.target.value) })}>
+							<option value={-16}>播客通用</option>
+							<option value={-19}>播客轻柔</option>
+							<option value={-14}>视频更响</option>
+						</select>
+					</label>
+				</fieldset>
+			)}
+		</li>
+	);
+}
+
+export function VoicePanel({ project, commit, onError }: Omit<CardProps, "track">) {
+	useStore(tasks);
+	const { mode, held } = useStore(monitor);
+	const voices = project.tracks.filter(isVoice);
+	const processed = voices.some((track) => Boolean(track.enhancedAsset));
+	const pipelineBusy = Boolean(runningTask(project.id, "pipeline"));
+	const pending = pipelineBusy
+		? []
+		: voices.filter((track) => track.asset && !track.enhancedAsset && !runningTask(project.id, "enhance", track.id));
+	const unrepaired = voices.some((track) => track.enhancedAsset && !track.repairedAsset);
+	const shown: MonitorMode = held ? "original" : mode;
+
+	return (
+		<>
+			{processed && (
+				<div className="voice-ab-bar">
+					<div className="segmented small" role="radiogroup" aria-label="试听">
+						{MONITOR_OPTIONS.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								role="radio"
+								aria-checked={shown === item.id}
+								title={item.title}
+								className={shown === item.id ? "active" : ""}
+								onClick={() => setMonitorMode(project.id, item.id)}
+							>
+								{item.label}
+							</button>
+						))}
+					</div>
+					<span className="muted small-text">
+						按住 <kbd>A</kbd> 临时听原声 · 对比已同响度
+					</span>
+				</div>
+			)}
+			{shown === "removed" && (
+				<p className="muted small-text voice-removed-hint">
+					正在听被拿掉的声音：应该只有噪声。听到清楚的人声，就把力度往「自然」拉。
+					{unrepaired && "没有降噪的人声在这一档是静音。"}
+				</p>
+			)}
+
+			{pending.length > 0 && (
+				<button
+					type="button"
+					className="primary"
+					onClick={() => {
+						for (const track of pending) void api.enhanceTrack(project.id, track.id, track.enhance).catch(onError);
+					}}
+				>
+					{pending.length > 1 ? `处理 ${pending.length} 条人声` : `处理「${pending[0].name}」`}
+				</button>
+			)}
+
+			<ul className="track-list">
+				{voices.map((track) => (
+					<VoiceCard key={track.id} project={project} track={track} commit={commit} onError={onError} />
+				))}
+			</ul>
+		</>
+	);
+}
