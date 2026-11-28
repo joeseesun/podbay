@@ -47,7 +47,15 @@ cd podbay && bun install && bun run tauri dev
 
 ## 快速开始
 
-### 前置条件
+### 直接下载安装包（macOS Apple Silicon）
+
+- 官网直连下载（国内推荐）：https://podbay.qiaomu.ai/download/
+- 固定最新 DMG 链接：https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
+- GitHub Releases 镜像：https://github.com/joeseesun/podbay/releases/latest
+
+> 签名说明：安装包已使用 Apple `Developer ID Application`（Hardened Runtime）签名，暂未完成 Apple 公证；首次打开如遇系统提示，右键 `泊声.app` 点「打开」或在「系统设置 → 隐私与安全性」点「仍要打开」即可。
+
+### 前置条件（从源码构建）
 
 - **操作系统**：macOS（Apple Silicon 推荐，开启 `whisper-rs` Metal 加速；亦支持 Intel Mac）
 - **工具链**：Rust（Edition 2024）、[Bun](https://bun.sh/)、Xcode Command Line Tools

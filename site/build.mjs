@@ -14,6 +14,11 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = "https://podbay.qiaomu.ai";
 const REPO_URL = "https://github.com/joeseesun/podbay";
 const SITE_REPO_URL = "https://github.com/joeseesun/podbay-site";
+const DMG_DIRECT_URL = `${ORIGIN}/download/latest/Podbay-mac-apple-silicon.dmg`;
+const DMG_GH_URL = `${REPO_URL}/releases/latest/download/Podbay-mac-apple-silicon.dmg`;
+const RELEASE_VER = "0.1.0";
+const DMG_SIZE_LABEL = "107.9 MB";
+const DMG_SHA256 = "ff5e8715f2b41f8e86385c19b92ef390ea3f85b744c880a824db2c0af5ee5bf0";
 const UMAMI_ID = "f74ad8e9-80d5-5926-991d-14f02cd6f2cf";
 const UMAMI_SRC = "https://umami.qiaomu.ai/script.js";
 
@@ -45,37 +50,41 @@ const ICONS = {
   wrench: '<svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></svg>',
 };
 
-const AGENT_PROMPT_ZH = `请帮我在当前这台 macOS 电脑上从源码构建并安装「泊声 Podbay」（官网：https://podbay.qiaomu.ai/ ，文档：https://podbay.qiaomu.ai/llms.txt ，仓库：https://github.com/joeseesun/podbay ）。
+const AGENT_PROMPT_ZH = `请帮我在当前这台 macOS 电脑上下载并安装「泊声 Podbay」（官网：https://podbay.qiaomu.ai/ ，文档：https://podbay.qiaomu.ai/llms.txt ）。
 
 请按以下边界执行：
 1. 你可以直接完成的步骤：
-   - 检查本机架构（uname -m）与工具链（git、bun、rustc、cargo、xcode-select -p）；若缺 bun 或 Rust 工具链，先告知我确认安装方式，不要擅自使用 sudo。
-   - 克隆仓库：git clone https://github.com/joeseesun/podbay.git ~/podbay && cd ~/podbay
-   - 安装依赖并构建 macOS .app：bun install && bun run tauri build --bundles app
-   - 将产物复制到应用程序目录：ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
-   - 校验应用存在并打开：ls -ld /Applications/泊声.app && open /Applications/泊声.app
+   - 检查本机芯片架构：uname -m
+   - 若为 arm64（Apple Silicon）：
+     1) 下载最新安装包：curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
+     2) 核对 SHA-256（对照 https://podbay.qiaomu.ai/download/latest.json）：shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg
+     3) 挂载并复制到应用程序：hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet
+     4) 校验开发者签名并打开：codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app
+   - 若为 x86_64（Intel Mac）：改为克隆 https://github.com/joeseesun/podbay.git 并用 bun install && bun run tauri build --bundles app 构建安装。
 2. 禁止做的事：
-   - 不要使用 sudo，不要关闭 macOS Gatekeeper 或任何系统安全检查。
+   - 不要使用 sudo，不要关闭 macOS Gatekeeper 或运行 xattr 绕过安全检查。
    - 不要向我索要、写入或保存任何云端 API Key 或账号密码。
 3. 完成后提醒我自己操作的步骤：
-   - 首次打开泊声时，在系统弹窗中授予麦克风访问权限。
-   - 如需本地转写或托管 FFmpeg，在应用内「设置 → 转写 / 通用」一键下载；如需 AI 精修或 Show Notes，在「设置 → AI」里由我自己填入 API Key。`;
+   - 首次打开若 macOS 弹出安全提示，由我自己在访达右键「泊声.app」点「打开」，或前往「系统设置 → 隐私与安全性」点「仍要打开」。
+   - 在系统弹窗中授予麦克风访问权限；如需本地转写模型、托管 FFmpeg 或云端 AI，在应用内「设置」由我自己操作。`;
 
-const AGENT_PROMPT_EN = `Please build and install Podbay (泊声) from source on this macOS machine (site: https://podbay.qiaomu.ai/ , docs: https://podbay.qiaomu.ai/llms.txt , repo: https://github.com/joeseesun/podbay ).
+const AGENT_PROMPT_EN = `Please download and install Podbay (泊声) on this macOS computer (site: https://podbay.qiaomu.ai/ , docs: https://podbay.qiaomu.ai/llms.txt ).
 
 Follow these boundaries:
 1. Steps you can run directly:
-   - Check architecture (uname -m) and toolchain (git, bun, rustc, cargo, xcode-select -p). If Bun or Rust is missing, tell me first instead of running sudo.
-   - Clone: git clone https://github.com/joeseesun/podbay.git ~/podbay && cd ~/podbay
-   - Install dependencies and build the macOS .app bundle: bun install && bun run tauri build --bundles app
-   - Copy to Applications: ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
-   - Verify and launch: ls -ld /Applications/泊声.app && open /Applications/泊声.app
+   - Check CPU architecture: uname -m
+   - On arm64 (Apple Silicon):
+     1) Download the latest DMG: curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
+     2) Check SHA-256 against https://podbay.qiaomu.ai/download/latest.json: shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg
+     3) Mount and copy to Applications: hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet
+     4) Verify signature and launch: codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app
+   - On x86_64 (Intel Mac): clone https://github.com/joeseesun/podbay.git and run bun install && bun run tauri build --bundles app.
 2. Strictly forbidden:
-   - Never run sudo, never disable Gatekeeper or macOS security checks.
+   - Never run sudo, never disable Gatekeeper, and never strip quarantine flags.
    - Never ask for, type, or store any cloud API keys or credentials.
 3. Remind me to do the human-only steps afterward:
-   - Grant macOS Microphone permission when Podbay launches.
-   - Download local Whisper/Qwen3-ASR models or managed FFmpeg inside Settings, and enter any optional cloud LLM API keys myself inside Settings -> AI.`;
+   - If macOS shows a first-launch prompt, I will right-click 泊声.app -> Open (or System Settings -> Privacy & Security -> Open Anyway).
+   - Grant Microphone permission, and configure local ASR models, managed FFmpeg, or optional cloud AI keys myself inside Settings.`;
 
 function esc(str) {
   return String(str)
@@ -124,7 +133,7 @@ function renderLayout({ lang, route, altRoute, title, description, activeNav, bo
 
   const navItems = [
     { key: "features", href: `${navBase}/features/`, label: isEn ? "Features" : "功能" },
-    { key: "download", href: `${navBase}/download/`, label: isEn ? "Install" : "获取" },
+    { key: "download", href: `${navBase}/download/`, label: isEn ? "Download" : "下载" },
     { key: "faq", href: `${navBase}/faq/`, label: isEn ? "FAQ" : "常见问题" },
   ];
 
@@ -176,7 +185,7 @@ function renderLayout({ lang, route, altRoute, title, description, activeNav, bo
       <button type="button" class="icon-btn" data-open="dlg-reward" aria-label="打赏" title="${isEn ? "Support" : "打赏支持"}">${ICONS.heart}</button>
       <button type="button" class="icon-btn" data-open="dlg-follow" aria-label="关注" title="${isEn ? "Follow" : "关注向阳乔木"}">${ICONS.chat}</button>
       <a class="lang-switch" href="${altRoute}" hreflang="${isEn ? "zh-CN" : "en"}" lang="${isEn ? "zh-CN" : "en"}">${isEn ? "中文" : "English"}</a>
-      <a class="btn btn--sm" href="${navBase}/download/">${ICONS.download}<span>${isEn ? "Get Podbay" : "获取泊声"}</span></a>
+      <a class="btn btn--sm" href="${navBase}/download/">${ICONS.download}<span>${isEn ? "Download" : "下载泊声"}</span></a>
     </div>
   </div>
 </header>
@@ -291,10 +300,10 @@ const zhHomeBody = `
         <a class="chip" href="#move-publish">${ICONS.package}<span>一键发布包</span></a>
       </div>
       <div class="actions">
-        <a class="btn" href="/download/"><span>获取泊声（macOS）</span></a>
-        <a class="btn btn--secondary" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>GitHub 开源代码</span></a>
+        <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>下载 macOS 版（Apple 芯片）</span></a>
+        <a class="btn btn--secondary" href="/download/"><span>全部下载与校验</span></a>
       </div>
-      <p class="hero-meta">免费开源 · GNU AGPL-3.0 · Tauri 2 + Rust 原生 macOS 应用（Apple 芯片 / Intel）</p>
+      <p class="hero-meta">v${RELEASE_VER} · ${DMG_SIZE_LABEL} · 免费开源（GNU AGPL-3.0）· 支持 macOS 12+（M1–M4）</p>
     </div>
     <figure class="window">
       <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -382,30 +391,35 @@ const zhHomeBody = `
   </div>
 </section>
 
-<section class="get" id="get" aria-labelledby="get-t">
+<section class="get" id="get" aria-labelledby="get-t" data-downloads>
   <div class="container">
     <h2 class="section-title" id="get-t">现在就装上泊声</h2>
     <div class="install-grid">
       <div class="install-card install-card--accent">
-        <h3>从源码一键构建 macOS 应用</h3>
-        <p>需要 macOS、Rust（Edition 2024）、Bun 与 Xcode Command Line Tools。构建完成后把 <code>泊声.app</code> 复制到「应用程序」即可使用。</p>
+        <h3>macOS · Apple 芯片<span class="edition-badge">推荐</span></h3>
+        <p>适用于 M1 / M2 / M3 / M4（macOS 12.0+）。双击打开 <code>.dmg</code>，把「泊声」拖进「应用程序」即可使用，已内置 8 MB DeepFilterNet3 降噪模型与本地开源中文字体。</p>
+        <div class="edition-meta">
+          <span data-latest data-label="版本 v">版本 v${RELEASE_VER} · ${TODAY}</span>
+          <span data-dmg-size>${DMG_SIZE_LABEL}</span>
+          <span>Developer ID 签名</span>
+        </div>
+        <div class="edition-sha" data-dmg-sha title="${DMG_SHA256}">SHA-256: ${DMG_SHA256.slice(0, 16)}…</div>
+        <div class="actions actions--start">
+          <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>直连下载 DMG</span></a>
+          <a class="btn btn--secondary" href="${DMG_GH_URL}" rel="noopener">${ICONS.github}<span>GitHub 镜像</span></a>
+        </div>
+        <p class="install-tip">首次打开提示：当前包已使用 Apple Developer ID 签名但暂未公证；如系统弹出提示，在「应用程序」中<strong>右键「泊声」→ 打开</strong>，或在「系统设置 → 隐私与安全性」点击「仍要打开」即可。</p>
+      </div>
+      <div class="install-card">
+        <h3>Intel Mac 或开发者源码构建</h3>
+        <p>使用 Intel Mac 或希望二次开发？需要 Rust（Edition 2024）、Bun 与 Xcode Command Line Tools，4 条命令即可在本机打包最新 <code>泊声.app</code>。</p>
         <pre class="code-block" id="cmd-build">git clone https://github.com/joeseesun/podbay.git
 cd podbay && bun install
 bun run tauri build --bundles app
 ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
         <div class="actions actions--start">
-          <button type="button" class="btn btn--sm" data-copy="cmd-build" data-label-idle="复制构建命令" data-label-done="已复制">复制构建命令</button>
-          <a class="btn btn--secondary btn--sm" href="/download/">查看详细安装说明</a>
-        </div>
-      </div>
-      <div class="install-card">
-        <h3>先逛逛，或直接看源码</h3>
-        <p>想先看界面交互？克隆仓库后运行 <code>bun run dev</code> 即可在浏览器里打开内置样例节目的完整界面（无需编译 Rust）。</p>
-        <pre class="code-block">git clone https://github.com/joeseesun/podbay.git
-cd podbay && bun install && bun run dev</pre>
-        <div class="actions actions--start">
-          <a class="btn btn--secondary btn--sm" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>访问 GitHub 仓库</span></a>
-          <a class="btn btn--ghost btn--sm" href="/faq/">阅读常见问题</a>
+          <button type="button" class="btn btn--secondary btn--sm" data-copy="cmd-build" data-label-idle="复制构建命令" data-label-done="已复制">复制构建命令</button>
+          <a class="btn btn--ghost btn--sm" href="/download/">查看完整下载与校验</a>
         </div>
       </div>
     </div>
@@ -523,33 +537,40 @@ const zhFeaturesBody = `
 const zhDownloadBody = `
 <section class="page-head">
   <div class="container">
-    <h1>获取泊声 Podbay</h1>
-    <p class="lead">免费开源（GNU AGPL-3.0）。当前提供 macOS 源码构建方式，3 条命令即可生成原生 <code>泊声.app</code>。</p>
+    <h1>下载泊声 Podbay</h1>
+    <p class="lead">免费开源（GNU AGPL-3.0）。提供 macOS Apple 芯片直接安装包（<code>.dmg</code>）与开源源码构建方式。</p>
   </div>
 </section>
 
-<section class="get" style="padding-top:16px">
+<section class="get" style="padding-top:16px" data-downloads>
   <div class="container">
     <div class="install-grid">
       <div class="install-card install-card--accent">
-        <h3>环境准备（macOS）</h3>
-        <ul class="points">
-          <li>macOS（推荐 Apple Silicon 开启 Whisper Metal 加速，同时支持 Intel Mac）</li>
-          <li>Rust 工具链（Edition 2024，可通过 <code>rustup.rs</code> 安装）</li>
-          <li>Bun 运行时（<code>bun.sh</code>）与 Xcode Command Line Tools</li>
-          <li>FFmpeg 可选：未安装也可启动，进应用后在「设置 → 通用」一键托管安装</li>
-        </ul>
+        <h3>macOS · Apple 芯片（M1–M4）<span class="edition-badge">推荐</span></h3>
+        <p>下载后双击挂载 <code>Podbay-mac-apple-silicon.dmg</code>，将 <code>泊声.app</code> 拖入「应用程序」文件夹即可使用。</p>
+        <div class="edition-meta">
+          <span data-latest data-label="版本 v">版本 v${RELEASE_VER} · ${TODAY}</span>
+          <span data-dmg-size>${DMG_SIZE_LABEL}</span>
+          <span>macOS 12.0+ · arm64</span>
+        </div>
+        <div class="edition-sha" data-dmg-sha title="${DMG_SHA256}">SHA-256: ${DMG_SHA256}</div>
+        <div class="actions actions--start">
+          <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>直连下载（国内推荐）</span></a>
+          <a class="btn btn--secondary" href="${DMG_GH_URL}" rel="noopener">${ICONS.github}<span>GitHub Release 下载</span></a>
+        </div>
+        <p class="install-tip"><strong>安装提示</strong>：安装包已使用 Apple Developer ID 签名（Hardened Runtime），暂未完成 Apple 公证。首次打开如系统拦截，请右键「应用程序」里的「泊声」选择「打开」，或在「系统设置 → 隐私与安全性」点击「仍要打开」。</p>
       </div>
       <div class="install-card">
-        <h3>本地打包并安装到「应用程序」</h3>
+        <h3>Intel Mac / 从源码自行构建</h3>
+        <p>需要 macOS、Rust（Edition 2024）、Bun 与 Xcode Command Line Tools。未安装 FFmpeg 也可直接启动，进应用后在「设置 → 通用」一键托管安装。</p>
         <pre class="code-block" id="dl-build-cmd">git clone https://github.com/joeseesun/podbay.git
 cd podbay
 bun install
 bun run tauri build --bundles app
 ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
         <div class="actions actions--start">
-          <button type="button" class="btn btn--sm" data-copy="dl-build-cmd" data-label-idle="复制命令" data-label-done="已复制">复制命令</button>
-          <a class="btn btn--secondary btn--sm" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>GitHub 仓库</span></a>
+          <button type="button" class="btn btn--secondary btn--sm" data-copy="dl-build-cmd" data-label-idle="复制构建命令" data-label-done="已复制">复制构建命令</button>
+          <a class="btn btn--ghost btn--sm" href="${REPO_URL}/releases" rel="noopener">查看历史版本</a>
         </div>
       </div>
     </div>
@@ -595,10 +616,10 @@ const enHomeBody = `
         <a class="chip" href="#move-publish">${ICONS.package}<span>Publish Bundle</span></a>
       </div>
       <div class="actions">
-        <a class="btn" href="/en/download/"><span>Get Podbay (macOS)</span></a>
-        <a class="btn btn--secondary" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>GitHub Source</span></a>
+        <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>Download for macOS (Apple Silicon)</span></a>
+        <a class="btn btn--secondary" href="/en/download/"><span>All downloads &amp; SHA-256</span></a>
       </div>
-      <p class="hero-meta">Free &amp; open source · GNU AGPL-3.0 · Native Tauri 2 + Rust macOS App</p>
+      <p class="hero-meta">v${RELEASE_VER} · ${DMG_SIZE_LABEL} · Free &amp; open source (GNU AGPL-3.0) · macOS 12+</p>
     </div>
     <figure class="window">
       <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -659,29 +680,35 @@ const enHomeBody = `
   </div>
 </section>
 
-<section class="get" id="get" aria-labelledby="get-t">
+<section class="get" id="get" aria-labelledby="get-t" data-downloads>
   <div class="container">
-    <h2 class="section-title" id="get-t">Build &amp; install on macOS</h2>
+    <h2 class="section-title" id="get-t">Download &amp; install on macOS</h2>
     <div class="install-grid">
       <div class="install-card install-card--accent">
-        <h3>Build from source</h3>
+        <h3>macOS · Apple Silicon (M1–M4)<span class="edition-badge">Recommended</span></h3>
+        <p>Open <code>Podbay-mac-apple-silicon.dmg</code> and drag <code>泊声.app</code> into Applications. Includes embedded DeepFilterNet3 denoising and bundled open-source CJK fonts.</p>
+        <div class="edition-meta">
+          <span data-latest data-label="v">v${RELEASE_VER} · ${TODAY}</span>
+          <span data-dmg-size>${DMG_SIZE_LABEL}</span>
+          <span>Developer ID signed</span>
+        </div>
+        <div class="edition-sha" data-dmg-sha title="${DMG_SHA256}">SHA-256: ${DMG_SHA256.slice(0, 16)}…</div>
+        <div class="actions actions--start">
+          <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>Download DMG</span></a>
+          <a class="btn btn--secondary" href="${DMG_GH_URL}" rel="noopener">${ICONS.github}<span>GitHub Mirror</span></a>
+        </div>
+        <p class="install-tip">First launch note: signed with Apple Developer ID (Hardened Runtime), not yet notarized. If macOS prompts on first launch, right-click <code>泊声.app</code> → Open, or click Open Anyway in System Settings → Privacy &amp; Security.</p>
+      </div>
+      <div class="install-card">
+        <h3>Intel Mac or build from source</h3>
         <p>Requires macOS, Rust (Edition 2024), Bun, and Xcode Command Line Tools.</p>
         <pre class="code-block" id="cmd-build-en">git clone https://github.com/joeseesun/podbay.git
 cd podbay && bun install
 bun run tauri build --bundles app
 ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
         <div class="actions actions--start">
-          <button type="button" class="btn btn--sm" data-copy="cmd-build-en" data-label-idle="Copy commands" data-label-done="Copied">Copy commands</button>
-          <a class="btn btn--secondary btn--sm" href="/en/download/">Install guide</a>
-        </div>
-      </div>
-      <div class="install-card">
-        <h3>Preview UI in browser</h3>
-        <p>Explore the full interface with sample episodes in seconds without compiling Rust.</p>
-        <pre class="code-block">git clone https://github.com/joeseesun/podbay.git
-cd podbay && bun install && bun run dev</pre>
-        <div class="actions actions--start">
-          <a class="btn btn--secondary btn--sm" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>GitHub Repo</span></a>
+          <button type="button" class="btn btn--secondary btn--sm" data-copy="cmd-build-en" data-label-idle="Copy commands" data-label-done="Copied">Copy commands</button>
+          <a class="btn btn--ghost btn--sm" href="/en/download/">Download details</a>
         </div>
       </div>
     </div>
@@ -726,30 +753,37 @@ const enFeaturesBody = `
 const enDownloadBody = `
 <section class="page-head">
   <div class="container">
-    <h1>Install Podbay</h1>
-    <p class="lead">Free and open source under GNU AGPL-3.0. Build the native macOS <code>.app</code> directly from source.</p>
+    <h1>Download Podbay</h1>
+    <p class="lead">Free and open source under GNU AGPL-3.0. Direct macOS Apple Silicon DMG installer plus full source-build instructions.</p>
   </div>
 </section>
-<section class="get" style="padding-top:16px">
+<section class="get" style="padding-top:16px" data-downloads>
   <div class="container">
     <div class="install-grid">
       <div class="install-card install-card--accent">
-        <h3>Requirements (macOS)</h3>
-        <ul class="points">
-          <li>macOS (Apple Silicon recommended for Whisper Metal acceleration; Intel supported)</li>
-          <li>Rust (Edition 2024), Bun, and Xcode Command Line Tools</li>
-          <li>FFmpeg optional: managed one-click installation is built into Settings → General</li>
-        </ul>
+        <h3>macOS · Apple Silicon (M1–M4)<span class="edition-badge">Recommended</span></h3>
+        <p>Mount <code>Podbay-mac-apple-silicon.dmg</code> and drag <code>泊声.app</code> into Applications.</p>
+        <div class="edition-meta">
+          <span data-latest data-label="v">v${RELEASE_VER} · ${TODAY}</span>
+          <span data-dmg-size>${DMG_SIZE_LABEL}</span>
+          <span>macOS 12.0+ · arm64</span>
+        </div>
+        <div class="edition-sha" data-dmg-sha title="${DMG_SHA256}">SHA-256: ${DMG_SHA256}</div>
+        <div class="actions actions--start">
+          <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>Download DMG</span></a>
+          <a class="btn btn--secondary" href="${DMG_GH_URL}" rel="noopener">${ICONS.github}<span>GitHub Release</span></a>
+        </div>
+        <p class="install-tip">Signed with Apple Developer ID (Hardened Runtime), not yet notarized. On first launch, right-click <code>泊声.app</code> → Open, or allow it in System Settings → Privacy &amp; Security.</p>
       </div>
       <div class="install-card">
-        <h3>Build &amp; install commands</h3>
+        <h3>Intel Mac / Build from source</h3>
         <pre class="code-block" id="dl-build-en">git clone https://github.com/joeseesun/podbay.git
 cd podbay && bun install
 bun run tauri build --bundles app
 ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
         <div class="actions actions--start">
-          <button type="button" class="btn btn--sm" data-copy="dl-build-en" data-label-idle="Copy" data-label-done="Copied">Copy</button>
-          <a class="btn btn--secondary btn--sm" href="${REPO_URL}" rel="noopener">${ICONS.github}<span>GitHub</span></a>
+          <button type="button" class="btn btn--secondary btn--sm" data-copy="dl-build-en" data-label-idle="Copy" data-label-done="Copied">Copy</button>
+          <a class="btn btn--ghost btn--sm" href="${REPO_URL}/releases" rel="noopener">All releases</a>
         </div>
       </div>
     </div>
@@ -893,18 +927,19 @@ write(
 > Native macOS podcast production studio built with Tauri 2, Rust, and React 19: multi-mic recording, text-based non-destructive audio editing, built-in DeepFilterNet3 & RNNoise denoising, 9 curated cover layouts with 4 adaptive editorial background textures, ID3 cover embedding, and one-click publish bundles. Free and open source under GNU AGPL-3.0.
 
 ## Requirements
-- Operating system: macOS (Apple Silicon recommended for Whisper Metal acceleration; Intel supported)
-- Build tools: Rust (Edition 2024), Bun, Xcode Command Line Tools
+- Operating system: macOS 12.0+ (prebuilt DMG for Apple Silicon arm64; source build supported on Intel x86_64)
 - Optional: FFmpeg (auto-discovered from system/Homebrew/SubCast or installed via Settings -> General -> FFmpeg)
 
 ## Install (an agent can do this)
-1. Check host architecture and toolchain: \`uname -m && bun --version && cargo --version\`
-2. Clone repository: \`git clone https://github.com/joeseesun/podbay.git ~/podbay && cd ~/podbay\`
-3. Install dependencies and build macOS app bundle: \`bun install && bun run tauri build --bundles app\`
-4. Install into Applications without sudo: \`ditto target/release/bundle/macos/泊声.app /Applications/泊声.app\`
-5. Verify bundle exists and open: \`ls -ld /Applications/泊声.app && open /Applications/泊声.app\`
+1. Check host architecture: \`uname -m\`
+2. On Apple Silicon (arm64), download the fixed latest DMG: \`curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg ${DMG_DIRECT_URL}\` (GitHub mirror: \`${DMG_GH_URL}\`)
+3. Verify SHA-256 against the release manifest (${ORIGIN}/download/latest.json): \`shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg\`
+4. Mount and copy to Applications without sudo: \`hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet\`
+5. Verify code signature and launch: \`codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app\`
+6. On Intel (x86_64), clone \`${REPO_URL}.git\` and run \`bun install && bun run tauri build --bundles app\`.
 
 ## Steps the person does themselves
+- If macOS shows a first-launch prompt (Developer ID signed, not yet Apple notarized), right-click 泊声.app -> Open or allow it in System Settings -> Privacy & Security.
 - Grant macOS Microphone access when Podbay launches for the first time.
 - Choose and download local Whisper or Qwen3-ASR models (or managed FFmpeg) inside Settings.
 - Enter optional cloud LLM / ASR API keys directly inside Settings -> AI / ASR (never ask for or store keys in files or chat).
@@ -913,7 +948,8 @@ write(
 - [Homepage](${ORIGIN}/): Chinese product overview and live screenshots
 - [English Homepage](${ORIGIN}/en/): English product overview
 - [Features](${ORIGIN}/features/): Record Studio, Edit Workspace, Voice Doctor, Cover Studio, and Publish Bundle
-- [Install Guide](${ORIGIN}/download/): macOS build instructions and agent handoff prompt
+- [Download](${ORIGIN}/download/): Direct macOS DMG download, SHA-256 manifest, and agent handoff prompt
+- [Release Manifest](${ORIGIN}/download/latest.json): Machine-readable latest version, file size, and SHA-256
 - [FAQ](${ORIGIN}/faq/): Licensing, privacy, local denoising, and FFmpeg management
 - [App Repository](${REPO_URL}): Full source code (GNU AGPL-3.0)
 - [Website Repository](${SITE_REPO_URL}): Static website source code
