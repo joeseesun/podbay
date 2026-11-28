@@ -42,10 +42,10 @@ lib/theme.ts: 外观状态（模式浅色/深色/跟随系统 × 强调色），
 lib/devMock.ts: 仅 DEV 浏览器环境的 Tauri 后端替身，提供三种阶段的样例节目（含一份声音实测结果）、两档播客、录制台模拟与确定性声纹画特征；不进生产包
 lib/inkFollow.ts: 墨迹跟随高亮状态机：二分查找、区间前沿、跳过已剪字与倍速外推（与 DOM 解耦）
 lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 词 / 216,000 帧）性能压测
-lib/voiceprint.ts: 声纹画绘制指令生成（流光声浪 / 星环声纹 / 极简音律，确定性 mulberry32 与深浅明暗判定）、霞鹜文楷封面合成与并发缓存
-lib/voiceprint.test.ts: 声纹画三套现代画风确定性单测、明暗判定与霞鹜文楷按实字加载校验
-lib/posterThemes.ts: 封面静态配置与纯排版/色彩工具（8 套色板、9 套现代版式元数据、自动反色对比度、中文避头点折行与自适应字号）
-lib/poster.ts: 播客封面与宣发海报 Canvas 渲染引擎（9 套现代版式 × 8 套高对比色板 + 自定义背景/强调/文字色 × 纯色/声纹画/本地图片上传底图与蒙层调节 × 思源黑体/思源宋体/霞鹜文楷）
+lib/voiceprint.ts: 出版级背景纹理绘制指令生成（流光丝绸 / 弥散光影 / 长虹玻璃 / 印刷纸纹，确定性 mulberry32 与封面主题配色自适应）、霞鹜文楷封面合成与并发缓存
+lib/voiceprint.test.ts: 四套背景纹理确定性单测、主题色板覆盖与霞鹜文楷按实字加载校验
+lib/posterThemes.ts: 封面静态配置与纯排版/色彩工具（8 套色板、9 套现代版式元数据、和谐纹理色板派生、自动反色对比度、中文避头点折行与自适应字号）
+lib/poster.ts: 播客封面与宣发海报 Canvas 渲染引擎（9 套现代版式 × 8 套高对比色板 + 自定义背景/强调/文字色 × 纯色/随配色背景纹理/本地图片上传底图与柔化遮罩 × 思源黑体/思源宋体/霞鹜文楷）
 lib/poster.test.ts: 封面中文避头点折行、自适应字号、9 版式/8 色板契约与自定义配色对比度单测
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割、裁到播放头（Q/W，音乐不收拢时间）与删除；导出 newId
@@ -66,7 +66,7 @@ lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNig
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示
-components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
+components/VoiceprintModal.tsx: 背景纹理缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
@@ -77,7 +77,7 @@ components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题；进来时按 autoSources 有几支麦配几条音轨（无线麦接收器按发射器拆左右，上次组合在设备都在时恢复），准备时每 3 秒查新插的麦；底部 RecordTracks 音轨区代替原来的波形细条
 components/RecordTracks.tsx: 录制台底部音轨区：左边音轨头（色点、名字、哪支麦哪个声道、电平），右边每条音轨滚动的实时波形、刻度与录音头；准备时也在走
 components/PublishStage.tsx: 发布台：左侧单集摘要、发布清单与「一键发布包」勾选导出；统一托管封面草稿与导出配置，使封面工作室、ID3 嵌入封面导出与一键发布包完全同步
-components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·声纹·上传图片底图与蒙层滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
+components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·背景纹理·上传图片底图与柔化遮罩滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
 components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、期号前缀、简介定位、主播、默认封面视觉（8 套预览卡 + 9 种版式）、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套；自持 Show，不进 Settings
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词；「修改」按选区编辑：几个字一个输入框，长段落换成多行框，新文字落在首字、其余清空；paragraphs 把夹在同一人话中间的短插话（≤3 字词、≤1.5 秒）并进段落，用对方颜色加括号内联
 components/TranscriptView.test.ts: 分段单测：短插话不另起一段、真正换人仍分段

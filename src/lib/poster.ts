@@ -10,6 +10,7 @@ import {
 	type BgMode,
 	chooseTitleSize,
 	type CoverTheme,
+	deriveTexturePalette,
 	parseHex,
 	POSTER_FONTS,
 	POSTER_RATIOS,
@@ -19,7 +20,7 @@ import {
 	toRgba,
 	wrapCjkText,
 } from "./posterThemes";
-import { drawOps, isVoiceprintDark, paintOps } from "./voiceprint";
+import { drawOps, fallbackTextureFeatures, paintOps } from "./voiceprint";
 
 export * from "./posterThemes";
 
@@ -56,8 +57,13 @@ function paintMatte(ctx: CanvasRenderingContext2D, theme: CoverTheme, w: number,
 	ctx.fillRect(0, 0, w, h);
 }
 
-/** 绘制全出血背景：支持纯色、声纹画或用户上传图片 + 护字遮罩 */
-function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: CoverTheme, w: number, h: number, defaultScrim = 0.48) {
+/** 获取当前封面用于生成纹理的特征（优先用本期音频指纹，无音频时按标题生成确定性柔和基底） */
+function textureFeaturesOf(spec: PosterSpec) {
+	return spec.vpFeatures ?? fallbackTextureFeatures(`${spec.showName}|${spec.title}|${spec.episodeTag}`);
+}
+
+/** 绘制全出血背景：支持纯色、随配色生成的背景纹理或用户上传图片 + 遮罩柔化 */
+function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: CoverTheme, w: number, h: number, defaultScrim = 0.45) {
 	const mode: BgMode = spec.bgMode ?? (spec.customImage ? "photo" : spec.layout === "voiceprint" ? "voiceprint" : "solid");
 	const scrim = spec.scrimOpacity ?? defaultScrim;
 	if (mode === "photo" && spec.customImage) {
@@ -68,10 +74,12 @@ function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: C
 		}
 		return;
 	}
-	if (mode === "voiceprint" && spec.vpFeatures) {
-		drawOps(ctx, paintOps(spec.vpFeatures, spec.vpStyle, w, h), w, h);
+	if (mode === "voiceprint") {
+		const texPal = deriveTexturePalette(theme);
+		drawOps(ctx, paintOps(textureFeaturesOf(spec), spec.vpStyle, w, h, texPal), w, h);
+		// 背景纹理已跟随封面配色，遮罩仅作柔和压低纹理强度的轻纱
 		if (scrim > 0) {
-			ctx.fillStyle = toRgba(theme.bg, scrim);
+			ctx.fillStyle = toRgba(theme.bg, scrim * 0.55);
 			ctx.fillRect(0, 0, w, h);
 		}
 		return;
@@ -494,9 +502,10 @@ export async function drawCoverPoster(canvas: HTMLCanvasElement, spec: PosterSpe
 			drawImageCoverRect(ctx, spec.customImage, 0, 0, w, topH);
 			ctx.fillStyle = toRgba(theme.accent, spec.scrimOpacity ?? 0.45);
 			ctx.fillRect(0, 0, w, topH);
-		} else if (mode === "voiceprint" && spec.vpFeatures) {
-			drawOps(ctx, paintOps(spec.vpFeatures, spec.vpStyle, w, topH), w, topH);
-			ctx.fillStyle = toRgba(theme.accent, spec.scrimOpacity ?? 0.52);
+		} else if (mode === "voiceprint") {
+			const texPal = deriveTexturePalette(theme);
+			drawOps(ctx, paintOps(textureFeaturesOf(spec), spec.vpStyle, w, topH, texPal), w, topH);
+			ctx.fillStyle = toRgba(theme.accent, (spec.scrimOpacity ?? 0.45) * 0.65);
 			ctx.fillRect(0, 0, w, topH);
 		} else {
 			ctx.fillStyle = theme.accent;
@@ -548,15 +557,17 @@ export async function drawCoverPoster(canvas: HTMLCanvasElement, spec: PosterSpe
 		const winH = Math.round(h * (spec.ratio === "16:9" ? 0.48 : spec.ratio === "3:4" ? 0.5 : 0.52));
 		const winR = Math.round(unit * 0.016);
 
-		// 内嵌画窗（优先展示上传图片，其次本期声纹画，否则柔和渐变画窗）
+		// 内嵌画窗（优先展示上传图片，其次随配色生成的背景纹理，纯色模式下展示精致渐变压花）
+		const galleryMode: BgMode = spec.bgMode ?? (spec.customImage ? "photo" : "voiceprint");
 		ctx.save();
 		drawRoundedRect(ctx, m, m, winW, winH, winR);
 		ctx.clip();
-		if (spec.customImage) {
+		if (spec.customImage && galleryMode === "photo") {
 			drawImageCoverRect(ctx, spec.customImage, m, m, winW, winH);
-		} else if (spec.vpFeatures) {
+		} else if (galleryMode === "voiceprint" || (!spec.customImage && galleryMode !== "solid")) {
+			const texPal = deriveTexturePalette(theme);
 			ctx.translate(m, m);
-			drawOps(ctx, paintOps(spec.vpFeatures, spec.vpStyle, winW, winH), winW, winH);
+			drawOps(ctx, paintOps(textureFeaturesOf(spec), spec.vpStyle, winW, winH, texPal), winW, winH);
 		} else {
 			const g = ctx.createLinearGradient(m, m, m + winW, m + winH);
 			g.addColorStop(0, theme.accent);
@@ -658,21 +669,22 @@ export async function drawCoverPoster(canvas: HTMLCanvasElement, spec: PosterSpe
 		return;
 	}
 
-	/* ---------- 9. 全幅底图（Voiceprint / 自定义摄影底图 · 全出血 + 自适应局部护字渐变） ---------- */
-	const hasPhoto = Boolean(spec.customImage);
-	if (spec.customImage) {
+	/* ---------- 9. 全幅底图（背景纹理 / 自定义摄影底图 · 全出血 + 自适应局部护字渐变） ---------- */
+	const hasPhoto = Boolean(spec.customImage) && spec.bgMode !== "voiceprint";
+	if (hasPhoto && spec.customImage) {
 		drawImageCoverRect(ctx, spec.customImage, 0, 0, w, h);
-	} else if (spec.vpFeatures) {
-		drawOps(ctx, paintOps(spec.vpFeatures, spec.vpStyle, w, h), w, h);
 	} else {
-		paintMatte(ctx, theme, w, h);
+		const texPal = deriveTexturePalette(theme);
+		drawOps(ctx, paintOps(textureFeaturesOf(spec), spec.vpStyle, w, h, texPal), w, h);
 	}
 
-	const darkScrim = hasPhoto || (spec.vpFeatures ? isVoiceprintDark(spec.vpStyle) : theme.dark);
+	const darkScrim = hasPhoto ? true : theme.dark;
 	const scrimRgb = darkScrim ? "11, 15, 23" : "246, 244, 239";
-	const textInk = spec.customInk && parseHex(spec.customInk) ? spec.customInk : darkScrim ? "#F7F8FA" : "#181A1E";
+	const textInk = spec.customInk && parseHex(spec.customInk) ? spec.customInk : darkScrim ? "#F7F8FA" : theme.ink;
 	const textMuted = toRgba(textInk, darkScrim ? 0.76 : 0.66);
-	const veilStrength = Math.max(0.2, Math.min(0.95, (spec.scrimOpacity ?? 0.45) + 0.35));
+	const veilStrength = hasPhoto
+		? Math.max(0.25, Math.min(0.95, (spec.scrimOpacity ?? 0.45) + 0.35))
+		: Math.max(0.12, Math.min(0.75, (spec.scrimOpacity ?? 0.25) + 0.18));
 
 	const topVeil = ctx.createLinearGradient(0, 0, 0, h * 0.22);
 	topVeil.addColorStop(0, `rgba(${scrimRgb}, ${veilStrength * 0.58})`);

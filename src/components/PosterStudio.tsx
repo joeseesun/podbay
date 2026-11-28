@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons
  * [OUTPUT]: 导出 PosterStudio 播客封面与社媒海报工作室组件、CoverDraft 类型；转出 THEMES 保持兼容
- * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·声纹·本地图片底图与遮罩浓度 / 文案）
+ * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·背景纹理·本地图片底图与遮罩浓度 / 文案）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -284,7 +284,7 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 	};
 
 	const ratioSpec = POSTER_RATIOS[draft.ratio];
-	const showScrimSlider = (draft.bgMode === "photo" && Boolean(draft.customImage)) || (draft.bgMode === "voiceprint" && Boolean(vpFeatures));
+	const showScrimSlider = (draft.bgMode === "photo" && Boolean(draft.customImage)) || draft.bgMode === "voiceprint" || draft.layout === "voiceprint";
 
 	return (
 		<div className="poster-studio">
@@ -434,7 +434,7 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 					</div>
 				</div>
 
-				{/* 底图：纯色 / 声纹画 / 本地图片（任意版式通用） */}
+				{/* 底图：纯色 / 背景纹理 / 本地图片（任意版式通用） */}
 				<div className="poster-sec">
 					<span className="poster-sec-label">背景底图</span>
 					<div className="segmented poster-font-seg">
@@ -444,11 +444,10 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 						<button
 							type="button"
 							className={draft.bgMode === "voiceprint" ? "active" : ""}
-							disabled={!vpFeatures}
-							title={vpFeatures ? "使用本期声音生成的声纹画" : "录完或导入音频后可用"}
+							title="随当前配色与本期节奏生成的出版级背景纹理"
 							onClick={() => onPatch({ bgMode: "voiceprint" })}
 						>
-							声纹画
+							背景纹理
 						</button>
 						<button
 							type="button"
@@ -464,14 +463,14 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 
 					<input ref={fileInputRef} type="file" accept="image/*" hidden onChange={handleUploadImage} />
 
-					{draft.bgMode === "voiceprint" && vpFeatures && (
+					{(draft.bgMode === "voiceprint" || (draft.layout === "voiceprint" && draft.bgMode !== "photo")) && (
 						<div className="preset-row">
 							{VOICEPRINT_STYLES.map((item) => (
 								<button
 									key={item.id}
 									type="button"
 									className={`chip ${draft.vpStyle === item.id ? "active" : ""}`}
-									onClick={() => onPatch({ vpStyle: item.id })}
+									onClick={() => onPatch({ vpStyle: item.id, bgMode: "voiceprint" })}
 								>
 									{item.label}
 								</button>
@@ -498,7 +497,7 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 
 					{showScrimSlider && draft.layout !== "gallery" && (
 						<label className="poster-scrim-row">
-							<span>护字遮罩</span>
+							<span>{draft.bgMode === "photo" ? "护字遮罩" : "纹理柔化"}</span>
 							<input
 								type="range"
 								min={0}

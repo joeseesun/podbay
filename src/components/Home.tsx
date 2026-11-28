@@ -141,13 +141,13 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 				}
 				const dataUrl = voiceprintPng(features, vpStyle, 1600);
 				const safe = (project.name || "podcast").replace(/[\\/:*?"<>|]/g, "_");
-				const filename = `${safe}-声纹画-${vpStyle}.png`;
+				const filename = `${safe}-背景纹理-${vpStyle}.png`;
 				if ((window as { __DEV_MOCK__?: boolean }).__DEV_MOCK__) {
 					const link = document.createElement("a");
 					link.href = dataUrl;
 					link.download = filename;
 					link.click();
-					notify(`已导出声纹画 PNG（${filename}）`);
+					notify(`已导出背景纹理 PNG（${filename}）`);
 					return;
 				}
 				const path = await save({
@@ -156,7 +156,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 				});
 				if (!path) return;
 				await api.savePosterPng(path, dataUrl);
-				notify(`声纹画已导出到 ${path}`);
+				notify(`背景纹理已导出到 ${path}`);
 			} catch (failure) {
 				fail(failure);
 			}
@@ -426,8 +426,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 			{ label: "重命名", run: () => startRename(project) },
 			...(project.duration > 0
 				? [
-						{ label: "声纹画预览与导出…", run: () => void openVoiceprint(project) },
-						{ label: "导出声纹画 PNG…", run: () => void quickExportVoiceprint(project) },
+						{ label: "背景纹理预览与导出…", run: () => void openVoiceprint(project) },
+						{ label: "导出背景纹理 PNG…", run: () => void quickExportVoiceprint(project) },
 					]
 				: []),
 			...otherShows.map((target) => ({

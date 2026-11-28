@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { describe, expect, it } from "vitest";
-import { chooseTitleSize, COVER_LAYOUTS, isDarkColor, resolveTheme, THEMES, wrapCjkText } from "./poster";
+import { chooseTitleSize, COVER_LAYOUTS, deriveTexturePalette, isDarkColor, resolveTheme, THEMES, wrapCjkText } from "./poster";
 
 describe("poster layout helpers", () => {
 	it("avoids orphan punctuation at the start of wrapped CJK lines", () => {
@@ -58,5 +58,10 @@ describe("poster layout helpers", () => {
 		expect(lightCustom.dark).toBe(false);
 		expect(isDarkColor(lightCustom.ink)).toBe(true);
 		expect(isDarkColor(lightCustom.accentInk)).toBe(false);
+
+		const texPal = deriveTexturePalette(darkCustom);
+		expect(texPal.dark).toBe(true);
+		expect(texPal.bgTop).toBe("#141824");
+		expect(texPal.accents).toHaveLength(4);
 	});
 });

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 vitest 与 lib/voiceprint
- * [OUTPUT]: 声纹画确定性单测与霞鹜文楷 WebFont 按实字加载校验
- * [POS]: 验证 PRODUCT.md §8.2 与 §11 契约：同一输入两次生成画完全一致、三套现代画风（流光声浪/星环声纹/极简音律）覆盖、无 NaN 及中文字体按实字加载
+ * [OUTPUT]: 背景纹理确定性单测、色板覆盖验证与霞鹜文楷 WebFont 按实字加载校验
+ * [POS]: 验证四套出版级背景纹理（流光丝绸/弥散光影/长虹玻璃/印刷纸纹）的确定性、有限坐标、自定义主题色板派生与中文字体按实字加载
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { describe, expect, it, vi } from "vitest";
@@ -9,12 +9,13 @@ import type { VoiceprintFeatures } from "./api";
 import {
 	DEFAULT_VOICEPRINT_STYLE,
 	drawOps,
-	isVoiceprintDark,
+	fallbackTextureFeatures,
 	mulberry32,
 	type PaintContext,
 	paintOps,
 	renderVoiceprintCover,
 	seedOf,
+	type TexturePalette,
 	VOICEPRINT_STYLES,
 } from "./voiceprint";
 
@@ -65,16 +66,13 @@ function recorderContext() {
 	return { ctx, log };
 }
 
-describe("声纹画确定性与现代画风", () => {
-	it("默认画风为流光声浪，包含 wave / halo / spectrum 三套画风及明暗判定", () => {
+describe("出版级背景纹理确定性与四套风格", () => {
+	it("默认纹理为流光丝绸，包含 wave / mesh / glass / paper 四套风格", () => {
 		expect(DEFAULT_VOICEPRINT_STYLE).toBe("wave");
-		expect(VOICEPRINT_STYLES.map((item) => item.id)).toEqual(["wave", "halo", "spectrum"]);
-		expect(isVoiceprintDark("wave")).toBe(false);
-		expect(isVoiceprintDark("halo")).toBe(true);
-		expect(isVoiceprintDark("spectrum")).toBe(false);
+		expect(VOICEPRINT_STYLES.map((item) => item.id)).toEqual(["wave", "mesh", "glass", "paper"]);
 	});
 
-	it("同输入同画风两次生成指令序列与 Canvas 绘制日志完全一致", () => {
+	it("同输入同纹理两次生成指令序列与 Canvas 绘制日志完全一致", () => {
 		for (const { id: style } of VOICEPRINT_STYLES) {
 			expect(seedOf(sampleFeatures, style)).toBe(seedOf(sampleFeatures, style));
 			const randA = mulberry32(seedOf(sampleFeatures, style));
@@ -94,29 +92,40 @@ describe("声纹画确定性与现代画风", () => {
 		}
 	});
 
-	it("不同画风与不同音频特征产出不同的声纹画，且全部坐标有限", () => {
-		const wave = paintOps(sampleFeatures, "wave", 800, 800);
-		const halo = paintOps(sampleFeatures, "halo", 800, 800);
-		const spectrum = paintOps(sampleFeatures, "spectrum", 800, 800);
-		expect(wave).not.toEqual(halo);
-		expect(halo).not.toEqual(spectrum);
-		expect(wave).not.toEqual(spectrum);
+	it("支持自定义暗色/亮色主题色板动态覆盖，且全部坐标有限", () => {
+		const darkPal: TexturePalette = {
+			dark: true,
+			bgTop: "#0F1115",
+			bgBottom: "#171B22",
+			ink: "#F7F7F5",
+			accents: ["#38BDF8", "#818CF8", "#34D399", "#94A3B8"],
+		};
+		const wave = paintOps(sampleFeatures, "wave", 800, 800, darkPal);
+		const mesh = paintOps(sampleFeatures, "mesh", 800, 800, darkPal);
+		const glass = paintOps(sampleFeatures, "glass", 800, 800, darkPal);
+		const paper = paintOps(sampleFeatures, "paper", 800, 800, darkPal);
+		expect(wave).not.toEqual(mesh);
+		expect(mesh).not.toEqual(glass);
+		expect(glass).not.toEqual(paper);
+		expect(wave[0]).toMatchObject({ kind: "fill", color: "#0F1115" });
 
-		const modified: VoiceprintFeatures = { ...sampleFeatures, switches: 99 };
-		expect(paintOps(modified, "wave", 800, 800)).not.toEqual(wave);
+		const fallback = fallbackTextureFeatures("播客标题示例");
+		expect(fallback.energy.length).toBeGreaterThan(0);
 
-		for (const op of [...wave, ...halo, ...spectrum]) {
-			if (op.kind === "curve" || op.kind === "segments") {
+		for (const op of [...wave, ...mesh, ...glass, ...paper]) {
+			if (op.kind === "curve" || op.kind === "segments" || op.kind === "dots") {
 				expect(op.points.every(Number.isFinite)).toBe(true);
 			} else if (op.kind === "wash") {
 				expect([op.x, op.y, op.r, op.alpha].every(Number.isFinite)).toBe(true);
-			} else if (op.kind === "ring") {
-				expect([op.x, op.y, op.r, op.width, op.alpha].every(Number.isFinite)).toBe(true);
+			} else if (op.kind === "flute") {
+				expect([op.x, op.y, op.w, op.h].every(Number.isFinite)).toBe(true);
+			} else if (op.kind === "beam") {
+				expect(op.points.every(Number.isFinite)).toBe(true);
 			}
 		}
 	});
 
-	it("空特征下三种画风都能安全退回底色而不产生 NaN", () => {
+	it("空特征下四种纹理都能安全退回底色而不产生 NaN", () => {
 		const blank: VoiceprintFeatures = { duration: 0, energy: [], turns: [], pitch: [], speakers: 0, switches: 0 };
 		for (const { id: style } of VOICEPRINT_STYLES) {
 			const ops = paintOps(blank, style, 200, 200);
@@ -125,7 +134,7 @@ describe("声纹画确定性与现代画风", () => {
 		}
 	});
 
-	it("绘制带中文落款的声纹封面时，必先用霞鹜文楷与实际中文文本调用 document.fonts.load", async () => {
+	it("绘制带中文落款的背景纹理封面时，必先用霞鹜文楷与实际中文文本调用 document.fonts.load", async () => {
 		const order: string[] = [];
 		const loadMock = vi.fn(async (fontSpec: string, text?: string) => {
 			order.push(`load:${fontSpec}:${text ?? ""}`);
@@ -152,7 +161,7 @@ describe("声纹画确定性与现代画风", () => {
 		const prevDoc = globalThis.document;
 		vi.stubGlobal("document", { fonts: { load: loadMock } });
 		try {
-			await renderVoiceprintCover(fakeCanvas, sampleFeatures, "halo", 1200, 1200, {
+			await renderVoiceprintCover(fakeCanvas, sampleFeatures, "glass", 1200, 1200, {
 				title: "和独立开发者聊出海",
 				meta: "46:50 · 2 位说话人",
 			});
