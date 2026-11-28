@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Podbay (泊声) — Native macOS Podcast Production Studio</title>
+<meta name="description" content="Open-source native macOS podcast studio built with Tauri 2 and Rust: multi-mic recording, text-based editing, built-in DeepFilterNet3 denoising, 9 cover styles, and one-click publish bundles.">
+<link rel="canonical" href="https://podbay.qiaomu.ai/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://podbay.qiaomu.ai/">
+<link rel="alternate" hreflang="en" href="https://podbay.qiaomu.ai/en/">
+<link rel="alternate" hreflang="x-default" href="https://podbay.qiaomu.ai/">
+<meta name="theme-color" content="#f6f4ef">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Podbay">
+<meta property="og:title" content="Podbay (泊声) — Native macOS Podcast Production Studio">
+<meta property="og:description" content="Open-source native macOS podcast studio built with Tauri 2 and Rust: multi-mic recording, text-based editing, built-in DeepFilterNet3 denoising, 9 cover styles, and one-click publish bundles.">
+<meta property="og:url" content="https://podbay.qiaomu.ai/en/">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://podbay.qiaomu.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Podbay">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@vista8">
+<meta name="twitter:title" content="Podbay (泊声) — Native macOS Podcast Production Studio">
+<meta name="twitter:description" content="Open-source native macOS podcast studio built with Tauri 2 and Rust: multi-mic recording, text-based editing, built-in DeepFilterNet3 denoising, 9 cover styles, and one-click publish bundles.">
+<meta name="twitter:image" content="https://podbay.qiaomu.ai/og.png">
+<link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/styles.css?v=85c2346a">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"泊声 Podbay","alternateName":"Podbay","description":"Open-source native macOS podcast studio built with Tauri 2 and Rust: multi-mic recording, text-based editing, built-in DeepFilterNet3 denoising, 9 cover styles, and one-click publish bundles.","applicationCategory":"MultimediaApplication","operatingSystem":"macOS","url":"https://podbay.qiaomu.ai/","downloadUrl":"https://podbay.qiaomu.ai/download/","license":"https://www.gnu.org/licenses/agpl-3.0.html","codeRepository":"https://github.com/joeseesun/podbay","inLanguage":"en","isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"author":{"@type":"Person","name":"向阳乔木","url":"https://qiaomu.ai","sameAs":["https://github.com/joeseesun/","https://x.com/vista8"]}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Podbay","item":"https://podbay.qiaomu.ai/en/"}]}</script>
+<script defer src="https://umami.qiaomu.ai/script.js" data-website-id="f74ad8e9-80d5-5926-991d-14f02cd6f2cf" data-domains="podbay.qiaomu.ai"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-nav">
+  <div class="container nav-inner">
+    <a class="brand" href="/en"><img src="/brand/mark.png" width="32" height="32" alt=""><span>Podbay</span></a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/en/features/">Features</a><a href="/en/download/">Install</a><a href="/en/faq/">FAQ</a>
+      <a href="https://github.com/joeseesun/podbay" rel="noopener">GitHub</a>
+    </nav>
+    <div class="nav-tools">
+      <button type="button" class="icon-btn" data-open="dlg-reward" aria-label="打赏" title="Support"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+      <button type="button" class="icon-btn" data-open="dlg-follow" aria-label="关注" title="Follow"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></button>
+      <a class="lang-switch" href="/" hreflang="zh-CN" lang="zh-CN">中文</a>
+      <a class="btn btn--sm" href="/en/download/"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg><span>Get Podbay</span></a>
+    </div>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="container">
+    <div class="hero-text">
+      <h1>Record, edit by text, and ship.</h1>
+      <p class="lead">A native macOS podcast production studio: multi-mic recording, <mark>text-based non-destructive editing</mark>, built-in neural denoising, 9 editorial cover styles, and one-click release bundles.</p>
+      <div class="chips">
+        <a class="chip" href="#move-record"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg><span>Record</span></a>
+        <a class="chip" href="#move-edit"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg><span>Text Edit</span></a>
+        <a class="chip" href="#move-voice"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg><span>Voice Doctor</span></a>
+        <a class="chip" href="#move-cover"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span>Covers</span></a>
+        <a class="chip" href="#move-publish"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span>Publish Bundle</span></a>
+      </div>
+      <div class="actions">
+        <a class="btn" href="/en/download/"><span>Get Podbay (macOS)</span></a>
+        <a class="btn btn--secondary" href="https://github.com/joeseesun/podbay" rel="noopener"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>GitHub Source</span></a>
+      </div>
+      <p class="hero-meta">Free &amp; open source · GNU AGPL-3.0 · Native Tauri 2 + Rust macOS App</p>
+    </div>
+    <figure class="window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <img src="/img/hero-edit.jpg" alt="Podbay edit workspace with transcript ink-follow, multi-track timeline, and voice inspector" width="1600" height="1006" fetchpriority="high">
+      <figcaption>One window, three stages (Record → Edit → Publish): edit podcast audio like editing a document.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="blocks" id="moves" aria-labelledby="moves-t">
+  <div class="container">
+    <h2 class="section-title" id="moves-t">Everything from mic check to publish</h2>
+    <article class="block" id="move-record">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></span>
+        <h3>Plug in mics and hit record</h3>
+        <p>Automatically pairs tracks to connected microphones, splits dual-channel wireless receivers, runs a 4-second mic check, and brings a live teleprompter, interview outline chapters, and a 10-pad soundboard.</p>
+      </div>
+      <div class="visual"><img src="/img/stage-record.jpg" alt="Podbay Record Studio" width="1400" height="880" loading="lazy"></div>
+    </article>
+    <article class="block" id="move-edit">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg></span>
+        <h3>Delete words to cut audio</h3>
+        <p>Transcribe locally with Whisper (Metal) or Qwen3-ASR. Deleting text trims the audio with smooth crossfades, while a review queue flags filler words, retakes, and long pauses for rapid keyboard triage.</p>
+      </div>
+      <div class="visual"><img src="/img/hero-edit.jpg" alt="Podbay text-based editing workspace" width="1600" height="1006" loading="lazy"></div>
+    </article>
+    <article class="block" id="move-cover">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>
+        <h3>9 editorial cover layouts &amp; 4 adaptive textures</h3>
+        <p>Skip generic equalizer clichés. Pick from 9 clean magazine-grade layouts, 8 palettes plus custom color pickers, custom photo uploads, and 4 palette-adaptive textures (Silk Wave, Mesh Aura, Reeded Glass, Fine Paper) with a live 55px mobile thumbnail check.</p>
+      </div>
+      <div class="visual"><img src="/img/stage-publish-cover.jpg" alt="Podbay Cover Studio" width="1400" height="880" loading="lazy"></div>
+    </article>
+    <article class="block" id="move-publish">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+        <h3>Embedded ID3 artwork &amp; one-click release bundle</h3>
+        <p>Generate structured Show Notes, sync timestamps to chapters, automatically embed 1:1 cover artwork and ID3 metadata into MP3/M4A/FLAC via FFmpeg, and export a complete release folder in one click.</p>
+      </div>
+      <div class="visual"><img src="/img/stage-publish-export.jpg" alt="Podbay Publish Bundle export panel" width="1400" height="880" loading="lazy"></div>
+    </article>
+  </div>
+</section>
+
+<section class="more more--tinted" id="move-voice" aria-labelledby="voice-t">
+  <div class="container">
+    <h2 class="section-title section-title--lead" id="voice-t">Built-in Voice Doctor</h2>
+    <p class="section-lead">Pure-Rust DSP and embedded neural denoising with zero external plugins required.</p>
+    <ul class="cards cards--four">
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><h3>DeepFilterNet3</h3><p>8 MB neural model compiled right into the binary to remove room hum and fan noise offline.</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg></span><h3>Loudness-matched A/B</h3><p>Compare Processed, Original, and Removed Noise at matched loudness before committing.</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><h3>20 Tracks &amp; Auto-Duck</h3><p>Bundled intro/bed/outro tracks that duck smoothly whenever a speaker talks.</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></svg></span><h3>Managed FFmpeg</h3><p>Detects system or SubCast FFmpeg automatically, or installs a managed build in one click.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="get" id="get" aria-labelledby="get-t">
+  <div class="container">
+    <h2 class="section-title" id="get-t">Build &amp; install on macOS</h2>
+    <div class="install-grid">
+      <div class="install-card install-card--accent">
+        <h3>Build from source</h3>
+        <p>Requires macOS, Rust (Edition 2024), Bun, and Xcode Command Line Tools.</p>
+        <pre class="code-block" id="cmd-build-en">git clone https://github.com/joeseesun/podbay.git
+cd podbay && bun install
+bun run tauri build --bundles app
+ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
+        <div class="actions actions--start">
+          <button type="button" class="btn btn--sm" data-copy="cmd-build-en" data-label-idle="Copy commands" data-label-done="Copied">Copy commands</button>
+          <a class="btn btn--secondary btn--sm" href="/en/download/">Install guide</a>
+        </div>
+      </div>
+      <div class="install-card">
+        <h3>Preview UI in browser</h3>
+        <p>Explore the full interface with sample episodes in seconds without compiling Rust.</p>
+        <pre class="code-block">git clone https://github.com/joeseesun/podbay.git
+cd podbay && bun install && bun run dev</pre>
+        <div class="actions actions--start">
+          <a class="btn btn--secondary btn--sm" href="https://github.com/joeseesun/podbay" rel="noopener"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>GitHub Repo</span></a>
+        </div>
+      </div>
+    </div>
+    <div class="agent-card" id="agent">
+  <div class="agent-head">
+    <div class="agent-copy">
+      <h3>Hand off to your Agent</h3>
+      <p>Copy this prompt into Claude Code, Codex, or Antigravity to clone and build Podbay locally. Microphone permissions and optional API keys stay strictly in your hands.</p>
+    </div>
+    <div class="agent-actions">
+      <a class="agent-llms" href="/llms.txt">/llms.txt</a>
+      <button type="button" class="btn btn--ghost btn--sm" data-copy="agent-prompt" data-label-idle="Copy" data-label-done="Copied">Copy</button>
+    </div>
+  </div>
+  <pre class="agent-pre" id="agent-prompt">Please build and install Podbay (泊声) from source on this macOS machine (site: https://podbay.qiaomu.ai/ , docs: https://podbay.qiaomu.ai/llms.txt , repo: https://github.com/joeseesun/podbay ).
+
+Follow these boundaries:
+1. Steps you can run directly:
+   - Check architecture (uname -m) and toolchain (git, bun, rustc, cargo, xcode-select -p). If Bun or Rust is missing, tell me first instead of running sudo.
+   - Clone: git clone https://github.com/joeseesun/podbay.git ~/podbay &amp;&amp; cd ~/podbay
+   - Install dependencies and build the macOS .app bundle: bun install &amp;&amp; bun run tauri build --bundles app
+   - Copy to Applications: ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
+   - Verify and launch: ls -ld /Applications/泊声.app &amp;&amp; open /Applications/泊声.app
+2. Strictly forbidden:
+   - Never run sudo, never disable Gatekeeper or macOS security checks.
+   - Never ask for, type, or store any cloud API keys or credentials.
+3. Remind me to do the human-only steps afterward:
+   - Grant macOS Microphone permission when Podbay launches.
+   - Download local Whisper/Qwen3-ASR models or managed FFmpeg inside Settings, and enter any optional cloud LLM API keys myself inside Settings -&gt; AI.</pre>
+</div>
+  </div>
+</section>
+
+</main>
+<footer class="site-foot">
+  <div class="container">
+    <div class="foot-top">
+      <div class="foot-mast">
+        <img src="/brand/mark.png" width="48" height="48" alt="">
+        <div>
+          <p class="foot-name">Podbay</p>
+          <p class="foot-tag">Record, edit by text, denoise, design covers, and ship.</p>
+        </div>
+      </div>
+      <div class="foot-cols">
+        <div class="foot-col">
+          <h2 class="foot-title">Product</h2>
+          <ul>
+            <li><a href="/en/features/">Features</a></li>
+            <li><a href="/en/download/">Install & Build</a></li>
+            <li><a href="/en/faq/">FAQ</a></li>
+            <li><a href="/llms.txt">llms.txt</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h2 class="foot-title">Open Source</h2>
+          <ul>
+            <li><a href="https://github.com/joeseesun/podbay" rel="noopener">App Source (GitHub)</a></li>
+            <li><a href="https://github.com/joeseesun/podbay-site" rel="noopener">Website Source</a></li>
+            <li><a href="https://github.com/joeseesun/podbay/issues" rel="noopener">Report Issues</a></li>
+            <li><a href="https://subcast.qiaomu.ai/" rel="noopener">SubCast (Sister App)</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h2 class="foot-title">By Qiaomu</h2>
+          <ul>
+            <li><a href="https://tuijian.qiaomu.ai/" rel="noopener">乔木推荐</a></li>
+            <li><a href="https://blog.qiaomu.ai" rel="noopener">Blog</a></li>
+            <li><a href="https://qiaomu.ai" rel="noopener">Website</a></li>
+            <li><a href="https://x.com/vista8" rel="noopener">X @vista8</a></li>
+            <li><a href="https://github.com/joeseesun/" rel="noopener">GitHub @joeseesun</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="foot-base">
+      <p>Podbay is open source under AGPL-3.0, crafted and maintained by Qiaomu (向阳乔木).</p>
+      <div class="foot-icons">
+        <button type="button" class="icon-btn" data-open="dlg-reward" aria-label="打赏" title="Support"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+        <button type="button" class="icon-btn" data-open="dlg-follow" aria-label="关注" title="Follow"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></button>
+        <a class="icon-btn" href="https://github.com/joeseesun/" rel="noopener" aria-label="GitHub" title="GitHub @joeseesun"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg></a>
+      </div>
+    </div>
+  </div>
+</footer>
+<dialog class="modal" id="dlg-reward" aria-labelledby="dlg-reward-t">
+  <form method="dialog" class="modal-bar"><h2 id="dlg-reward-t">Support Podbay</h2><button class="icon-btn" aria-label="Close" title="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></form>
+  <div class="modal-body">
+    <img src="/img/reward-qr.png" alt="Support QR code" width="240" height="240" loading="lazy">
+    <p>Podbay is free and open source. If it saves you editing hours, buy Qiaomu a coffee.</p>
+  </div>
+</dialog>
+<dialog class="modal" id="dlg-follow" aria-labelledby="dlg-follow-t">
+  <form method="dialog" class="modal-bar"><h2 id="dlg-follow-t">Follow Qiaomu</h2><button class="icon-btn" aria-label="Close" title="Close"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></form>
+  <div class="modal-body">
+    <img src="/img/wechat-qr.jpg" alt="WeChat Public Account QR" width="240" height="240" loading="lazy">
+    <p>WeChat Official Account: 向阳乔木推荐看 — AI workflows, desktop tools, and open-source updates.</p>
+    <div class="modal-links">
+      <a href="https://x.com/vista8" rel="noopener">X @vista8</a>
+      <a href="https://github.com/joeseesun/" rel="noopener">GitHub @joeseesun</a>
+      <a href="https://tuijian.qiaomu.ai/" rel="noopener">乔木推荐</a>
+    </div>
+  </div>
+</dialog>
+<script src="/site.js?v=5dcdae63" defer></script>
+</body>
+</html>

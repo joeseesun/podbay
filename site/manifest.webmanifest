@@ -1,0 +1,23 @@
+{
+  "name": "泊声 Podbay",
+  "short_name": "泊声",
+  "description": "全流程原生 macOS 播客制作工作台：录音、删字剪声、降噪与封面一窗收尾。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#f6f4ef",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

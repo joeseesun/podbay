@@ -7,6 +7,7 @@ src-tauri/ - Tauri 桌面宿主、IPC 命令、实时录音/播放引擎、ASR �
 crates/podcast-core/ - 纯 Rust 音频核心库：Take/Track/VoiceClip 片段式节目模型、非破坏性时间线、混音与试听模式、闪避、变速不变调、去口水词、内置 DeepFilterNet3 降噪、真峰值限幅与字幕导出
 design/icon/ - 应用图标的源图与再生成脚本（AI 原图 → 数学 squircle 切边 → macOS 1024 规格）
 crates/rnnoise/ - 嵌入式 RNNoise C/Rust 绑定，为人声降噪提供零外部依赖能力
+site/ - 泊声官网（podbay.qiaomu.ai）零依赖静态站点生成器、双语页面与资源包（同步开源至 joeseesun/podbay-site）
 </directory>
 
 <config>

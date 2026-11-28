@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>泊声 Podbay：全流程原生 macOS 播客制作工作台</title>
+<meta name="description" content="泊声 Podbay 是开源的原生 macOS 播客制作工作台：多麦录制、删字即剪声、内置 DeepFilterNet3 神经降噪、9 套现代封面与 4 套出版级背景纹理、ID3 封面内嵌与一键发布包，GNU AGPL-3.0 免费开源。">
+<link rel="canonical" href="https://podbay.qiaomu.ai/">
+<link rel="alternate" hreflang="zh-CN" href="https://podbay.qiaomu.ai/">
+<link rel="alternate" hreflang="en" href="https://podbay.qiaomu.ai/en/">
+<link rel="alternate" hreflang="x-default" href="https://podbay.qiaomu.ai/">
+<meta name="theme-color" content="#f6f4ef">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="泊声 Podbay">
+<meta property="og:title" content="泊声 Podbay：全流程原生 macOS 播客制作工作台">
+<meta property="og:description" content="泊声 Podbay 是开源的原生 macOS 播客制作工作台：多麦录制、删字即剪声、内置 DeepFilterNet3 神经降噪、9 套现代封面与 4 套出版级背景纹理、ID3 封面内嵌与一键发布包，GNU AGPL-3.0 免费开源。">
+<meta property="og:url" content="https://podbay.qiaomu.ai/">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://podbay.qiaomu.ai/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="泊声 Podbay">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@vista8">
+<meta name="twitter:title" content="泊声 Podbay：全流程原生 macOS 播客制作工作台">
+<meta name="twitter:description" content="泊声 Podbay 是开源的原生 macOS 播客制作工作台：多麦录制、删字即剪声、内置 DeepFilterNet3 神经降噪、9 套现代封面与 4 套出版级背景纹理、ID3 封面内嵌与一键发布包，GNU AGPL-3.0 免费开源。">
+<meta name="twitter:image" content="https://podbay.qiaomu.ai/og.png">
+<link rel="icon" href="/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/styles.css?v=85c2346a">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"泊声 Podbay","alternateName":"Podbay","description":"泊声 Podbay 是开源的原生 macOS 播客制作工作台：多麦录制、删字即剪声、内置 DeepFilterNet3 神经降噪、9 套现代封面与 4 套出版级背景纹理、ID3 封面内嵌与一键发布包，GNU AGPL-3.0 免费开源。","applicationCategory":"MultimediaApplication","operatingSystem":"macOS","url":"https://podbay.qiaomu.ai/","downloadUrl":"https://podbay.qiaomu.ai/download/","license":"https://www.gnu.org/licenses/agpl-3.0.html","codeRepository":"https://github.com/joeseesun/podbay","inLanguage":"zh-CN","isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"author":{"@type":"Person","name":"向阳乔木","url":"https://qiaomu.ai","sameAs":["https://github.com/joeseesun/","https://x.com/vista8"]}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"泊声 Podbay","item":"https://podbay.qiaomu.ai/"}]}</script>
+<script defer src="https://umami.qiaomu.ai/script.js" data-website-id="f74ad8e9-80d5-5926-991d-14f02cd6f2cf" data-domains="podbay.qiaomu.ai"></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="site-nav">
+  <div class="container nav-inner">
+    <a class="brand" href="/"><img src="/brand/mark.png" width="32" height="32" alt=""><span>泊声 Podbay</span></a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="/features/">功能</a><a href="/download/">获取</a><a href="/faq/">常见问题</a>
+      <a href="https://github.com/joeseesun/podbay" rel="noopener">GitHub</a>
+    </nav>
+    <div class="nav-tools">
+      <button type="button" class="icon-btn" data-open="dlg-reward" aria-label="打赏" title="打赏支持"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+      <button type="button" class="icon-btn" data-open="dlg-follow" aria-label="关注" title="关注向阳乔木"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></button>
+      <a class="lang-switch" href="/en/" hreflang="en" lang="en">English</a>
+      <a class="btn btn--sm" href="/download/"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg><span>获取泊声</span></a>
+    </div>
+  </div>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="container">
+    <div class="hero-text">
+      <h1>录完，就能发</h1>
+      <p class="lead">面向中文创作者的原生 macOS 播客制作工作台：多麦录制、<mark>删字即剪声</mark>、内置 AI 神经降噪、9 套现代封面与一键发布包。</p>
+      <div class="chips">
+        <a class="chip" href="#move-record"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg><span>录制台</span></a>
+        <a class="chip" href="#move-edit"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg><span>删字剪声</span></a>
+        <a class="chip" href="#move-voice"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg><span>声音医生</span></a>
+        <a class="chip" href="#move-cover"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span>封面与纹理</span></a>
+        <a class="chip" href="#move-publish"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg><span>一键发布包</span></a>
+      </div>
+      <div class="actions">
+        <a class="btn" href="/download/"><span>获取泊声（macOS）</span></a>
+        <a class="btn btn--secondary" href="https://github.com/joeseesun/podbay" rel="noopener"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>GitHub 开源代码</span></a>
+      </div>
+      <p class="hero-meta">免费开源 · GNU AGPL-3.0 · Tauri 2 + Rust 原生 macOS 应用（Apple 芯片 / Intel）</p>
+    </div>
+    <figure class="window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <img src="/img/hero-edit.jpg" alt="泊声 Podbay 剪辑台：左侧文稿跟随墨迹高亮，底部多轨波形与右侧声音检查器" width="1600" height="1006" fetchpriority="high">
+      <figcaption>一个窗口、三个台（录制 → 剪辑 → 发布）：像改文章一样精剪播客音频</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="blocks" id="moves" aria-labelledby="moves-t">
+  <div class="container">
+    <h2 class="section-title" id="moves-t">一个窗口，走完播客全流程</h2>
+
+    <article class="block" id="move-record">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg></span>
+        <h3>开麦就录，不用折腾音轨</h3>
+        <p>插上几支麦就自动配几条人声轨，无线麦接收器一键拆左右声道；内置 4 秒试音体检、提词器跟读墨迹高亮、访谈提纲切题自动打章节，以及 10 格数字键音效板。</p>
+      </div>
+      <div class="visual"><img src="/img/stage-record.jpg" alt="泊声录制台：麦克风直控、实时滚动波形、提纲卡片与音效板" width="1400" height="880" loading="lazy"></div>
+    </article>
+
+    <article class="block" id="move-edit">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg></span>
+        <h3>像改文档一样，把口水词与重录剪干净</h3>
+        <p>内置本机 Whisper（Metal 加速）与 Qwen3-ASR，也可接云端转写。选中文字直接删除，对应波形自动交叉淡化收拢；审阅队列自动标出语气词、长停顿与口误重录，键盘流几分钟过完全片。</p>
+      </div>
+      <div class="visual"><img src="/img/hero-edit.jpg" alt="泊声文稿驱动剪辑台与底部多轨时间线" width="1600" height="1006" loading="lazy"></div>
+    </article>
+
+    <article class="block" id="move-cover">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>
+        <h3>9 套杂志级封面 + 4 套随配色背景纹理</h3>
+        <p>彻底告别廉价声波条模板：内置报刊网格、留白中轴、瑞士网格、杂志特刊、画廊画框等 9 套克制版式，支持 8 套预设与自由取色、上传摄影底图，以及流光丝绸 / 弥散光影 / 长虹玻璃 / 印刷纸纹 4 套出版级背景纹理，并实时提供 55px 手机小图实测。</p>
+      </div>
+      <div class="visual"><img src="/img/stage-publish-cover.jpg" alt="泊声封面工作室：9 套现代版式、自定义取色、背景纹理与 55px 小图实测" width="1400" height="880" loading="lazy"></div>
+    </article>
+
+    <article class="block" id="move-publish">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+        <h3>ID3 封面自动内嵌，一键打包发平台</h3>
+        <p>AI 按小宇宙 / 深度长文 / 社媒风格生成 Show Notes 并把时间轴一键同步为章节；导出 MP3 / M4A / FLAC 时自动用 FFmpeg 写入 1:1 封面与元信息，勾选一键发布包，音频、封面、文稿、字幕一次齐备。</p>
+      </div>
+      <div class="visual"><img src="/img/stage-publish-export.jpg" alt="泊声发布台：一键发布包清单与成片字幕导出面板" width="1400" height="880" loading="lazy"></div>
+    </article>
+
+    <article class="block" id="move-shows">
+      <div class="block-text">
+        <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></span>
+        <h3>多档播客独立管理，每档自带品牌资产</h3>
+        <p>侧栏右键直接管理多档节目：重命名、复制播客设置、跨播客移动单集、30 天最近删除找回；每档播客独立记住默认封面视觉、期号前缀、术语表与固定 Show Notes 尾注。</p>
+      </div>
+      <div class="visual"><img src="/img/stage-home.jpg" alt="泊声节目库首页：多档播客侧栏管理、新建卡片与背景纹理缩略图" width="1400" height="880" loading="lazy"></div>
+    </article>
+  </div>
+</section>
+
+<section class="more more--tinted" id="move-voice" aria-labelledby="voice-t">
+  <div class="container">
+    <h2 class="section-title section-title--lead" id="voice-t">开箱即用的声音医生</h2>
+    <p class="section-lead">不用买几千元的插件包，也不用背参数名：纯 Rust 音频引擎把神经降噪、响度与限幅都编进了应用里。</p>
+    <ul class="cards cards--four">
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg></span><h3>DeepFilterNet3 神经降噪</h3><p>8 MB 神经网络模型内置进二进制，离线抹平空调声、风扇声与房间回响。</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg></span><h3>同响度三模式对比</h3><p>一键在「处理后 / 原声 / 去掉的杂音」间同响度切换，降噪有没有伤人声一听便知。</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><h3>20 首配乐与说话闪避</h3><p>内置商用曲库一键加片头、铺底与收尾，人声一开口配乐自动平滑压低。</p></li>
+      <li class="card"><span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></svg></span><h3>FFmpeg 托管体检</h3><p>自动复用本机或 SubCast 已装的 FFmpeg，缺失或过旧可在设置里一键下载安装。</p></li>
+    </ul>
+    <p class="more-link"><a class="btn btn--secondary" href="/features/">查看全部功能细节</a></p>
+  </div>
+</section>
+
+<section class="principles" aria-label="设计原则">
+  <div class="container">
+    <div class="principles-panel">
+      <ul>
+        <li><h3>本机优先，录音不出电脑</h3><p>多轨录音、DeepFilterNet3 降噪、本地 Whisper / Qwen3-ASR 转写与封面渲染全在本机完成，无遥测追踪。</p></li>
+        <li><h3>自选 AI，按需付费</h3><p>不配任何 API Key 也能完整录音、剪辑、降噪、做封面和导出；配置自己的模型 Key 才启用 AI 精修与 Show Notes。</p></li>
+        <li><h3>开源，GNU AGPL-3.0</h3><p>客户端与官网代码全部公开在 GitHub，内置开源中文字体（霞鹜文楷 / 思源黑体 / 思源宋体），欢迎提 Issue 与 PR。</p></li>
+      </ul>
+      <p class="principles-note">当前泊声聚焦 macOS 原生体验（CoreAudio + Metal 加速）；应用内「设置 → 关于」提供无密钥环境诊断表单，遇到问题可一键预填 GitHub Issue。</p>
+    </div>
+  </div>
+</section>
+
+<section class="get" id="get" aria-labelledby="get-t">
+  <div class="container">
+    <h2 class="section-title" id="get-t">现在就装上泊声</h2>
+    <div class="install-grid">
+      <div class="install-card install-card--accent">
+        <h3>从源码一键构建 macOS 应用</h3>
+        <p>需要 macOS、Rust（Edition 2024）、Bun 与 Xcode Command Line Tools。构建完成后把 <code>泊声.app</code> 复制到「应用程序」即可使用。</p>
+        <pre class="code-block" id="cmd-build">git clone https://github.com/joeseesun/podbay.git
+cd podbay && bun install
+bun run tauri build --bundles app
+ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
+        <div class="actions actions--start">
+          <button type="button" class="btn btn--sm" data-copy="cmd-build" data-label-idle="复制构建命令" data-label-done="已复制">复制构建命令</button>
+          <a class="btn btn--secondary btn--sm" href="/download/">查看详细安装说明</a>
+        </div>
+      </div>
+      <div class="install-card">
+        <h3>先逛逛，或直接看源码</h3>
+        <p>想先看界面交互？克隆仓库后运行 <code>bun run dev</code> 即可在浏览器里打开内置样例节目的完整界面（无需编译 Rust）。</p>
+        <pre class="code-block">git clone https://github.com/joeseesun/podbay.git
+cd podbay && bun install && bun run dev</pre>
+        <div class="actions actions--start">
+          <a class="btn btn--secondary btn--sm" href="https://github.com/joeseesun/podbay" rel="noopener"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>访问 GitHub 仓库</span></a>
+          <a class="btn btn--ghost btn--sm" href="/faq/">阅读常见问题</a>
+        </div>
+      </div>
+    </div>
+    <div class="agent-card" id="agent">
+  <div class="agent-head">
+    <div class="agent-copy">
+      <h3>交给 Agent</h3>
+      <p>把下面这段提示词直接粘贴给 Claude Code、Codex 或 Antigravity，让它自动拉取源码、编译并安装泊声；麦克风授权与可选 API Key 仍完全由你本人操作。</p>
+    </div>
+    <div class="agent-actions">
+      <a class="agent-llms" href="/llms.txt">/llms.txt</a>
+      <button type="button" class="btn btn--ghost btn--sm" data-copy="agent-prompt" data-label-idle="复制" data-label-done="已复制">复制</button>
+    </div>
+  </div>
+  <pre class="agent-pre" id="agent-prompt">请帮我在当前这台 macOS 电脑上从源码构建并安装「泊声 Podbay」（官网：https://podbay.qiaomu.ai/ ，文档：https://podbay.qiaomu.ai/llms.txt ，仓库：https://github.com/joeseesun/podbay ）。
+
+请按以下边界执行：
+1. 你可以直接完成的步骤：
+   - 检查本机架构（uname -m）与工具链（git、bun、rustc、cargo、xcode-select -p）；若缺 bun 或 Rust 工具链，先告知我确认安装方式，不要擅自使用 sudo。
+   - 克隆仓库：git clone https://github.com/joeseesun/podbay.git ~/podbay &amp;&amp; cd ~/podbay
+   - 安装依赖并构建 macOS .app：bun install &amp;&amp; bun run tauri build --bundles app
+   - 将产物复制到应用程序目录：ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
+   - 校验应用存在并打开：ls -ld /Applications/泊声.app &amp;&amp; open /Applications/泊声.app
+2. 禁止做的事：
+   - 不要使用 sudo，不要关闭 macOS Gatekeeper 或任何系统安全检查。
+   - 不要向我索要、写入或保存任何云端 API Key 或账号密码。
+3. 完成后提醒我自己操作的步骤：
+   - 首次打开泊声时，在系统弹窗中授予麦克风访问权限。
+   - 如需本地转写或托管 FFmpeg，在应用内「设置 → 转写 / 通用」一键下载；如需 AI 精修或 Show Notes，在「设置 → AI」里由我自己填入 API Key。</pre>
+</div>
+  </div>
+</section>
+
+<section class="faq-home" aria-labelledby="faq-t">
+  <div class="container faq-narrow">
+    <h2 class="section-title" id="faq-t">常见问题</h2>
+    <div class="qa-list">
+      <details class="qa"><summary><h3>泊声 Podbay 收费吗？</h3></summary><p>完全免费、以 GNU AGPL-3.0 开源。录音、本地降噪、本地转写、文稿剪辑、封面制作与音频导出零额外费用；只有你主动填写自己的云端大模型 API Key 并使用 AI 写稿 / Show Notes 时，才由你所选的模型服务商计费。</p></details>
+      <details class="qa"><summary><h3>没有装 FFmpeg 也能用吗？</h3></summary><p>可以正常启动与录音剪辑。需要导出 MP3/M4A 嵌入封面时，泊声会自动探测系统 PATH、Homebrew 或 SubCast 已安装的 FFmpeg；如果本机缺失或版本偏旧，在「设置 → 通用 → FFmpeg」点一下即可一键托管安装。</p></details>
+      <details class="qa"><summary><h3>录音和文稿会上传到服务器吗？</h3></summary><p>不会。所有录音文件、项目工程与本地模型都保存在你的 Mac 本地数据目录，泊声不设账号体系也不上传原始音频。仅当你主动开启云端转写或 AI 功能时，对应片段才会直接发往你配置的接口。</p></details>
+      <details class="qa"><summary><h3>为什么目前先支持 macOS？</h3></summary><p>泊声深度依赖 macOS 原生标题栏、CoreAudio 多设备录音以及 Whisper Metal GPU 加速，以保证极低的录音延迟和原生手感。Windows / Linux 适配欢迎社区共建。</p></details>
+    </div>
+    <p class="more-link"><a class="btn btn--secondary" href="/faq/">查看全部问题</a></p>
+  </div>
+</section>
+
+</main>
+<footer class="site-foot">
+  <div class="container">
+    <div class="foot-top">
+      <div class="foot-mast">
+        <img src="/brand/mark.png" width="48" height="48" alt="">
+        <div>
+          <p class="foot-name">泊声 Podbay</p>
+          <p class="foot-tag">录音、删字剪声、降噪与封面，一窗收尾。</p>
+        </div>
+      </div>
+      <div class="foot-cols">
+        <div class="foot-col">
+          <h2 class="foot-title">产品</h2>
+          <ul>
+            <li><a href="/features/">功能详解</a></li>
+            <li><a href="/download/">获取与构建</a></li>
+            <li><a href="/faq/">常见问题</a></li>
+            <li><a href="/llms.txt">llms.txt</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h2 class="foot-title">开源</h2>
+          <ul>
+            <li><a href="https://github.com/joeseesun/podbay" rel="noopener">客户端源码（GitHub）</a></li>
+            <li><a href="https://github.com/joeseesun/podbay-site" rel="noopener">官网源码（GitHub）</a></li>
+            <li><a href="https://github.com/joeseesun/podbay/issues" rel="noopener">反馈问题</a></li>
+            <li><a href="https://subcast.qiaomu.ai/" rel="noopener">声渡 SubCast（听播客）</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h2 class="foot-title">向阳乔木</h2>
+          <ul>
+            <li><a href="https://tuijian.qiaomu.ai/" rel="noopener">乔木推荐</a></li>
+            <li><a href="https://blog.qiaomu.ai" rel="noopener">博客</a></li>
+            <li><a href="https://qiaomu.ai" rel="noopener">个人主页</a></li>
+            <li><a href="https://x.com/vista8" rel="noopener">X @vista8</a></li>
+            <li><a href="https://github.com/joeseesun/" rel="noopener">GitHub @joeseesun</a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="foot-base">
+      <p>泊声 Podbay 以 GNU AGPL-3.0 协议开源，由向阳乔木维护。</p>
+      <div class="foot-icons">
+        <button type="button" class="icon-btn" data-open="dlg-reward" aria-label="打赏" title="打赏支持"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+        <button type="button" class="icon-btn" data-open="dlg-follow" aria-label="关注" title="关注向阳乔木"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></button>
+        <a class="icon-btn" href="https://github.com/joeseesun/" rel="noopener" aria-label="GitHub" title="GitHub @joeseesun"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg></a>
+      </div>
+    </div>
+  </div>
+</footer>
+<dialog class="modal" id="dlg-reward" aria-labelledby="dlg-reward-t">
+  <form method="dialog" class="modal-bar"><h2 id="dlg-reward-t">打赏支持</h2><button class="icon-btn" aria-label="关闭" title="关闭"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></form>
+  <div class="modal-body">
+    <img src="/img/reward-qr.png" alt="向阳乔木赞赏码" width="240" height="240" loading="lazy">
+    <p>泊声免费开源。如果它帮你省下了剪辑与做封面的时间，欢迎请作者喝杯咖啡。</p>
+  </div>
+</dialog>
+<dialog class="modal" id="dlg-follow" aria-labelledby="dlg-follow-t">
+  <form method="dialog" class="modal-bar"><h2 id="dlg-follow-t">关注向阳乔木</h2><button class="icon-btn" aria-label="关闭" title="关闭"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></form>
+  <div class="modal-body">
+    <img src="/img/wechat-qr.jpg" alt="向阳乔木推荐看公众号二维码" width="240" height="240" loading="lazy">
+    <p>公众号「向阳乔木推荐看」：分享 AI 工作流、桌面创作工具与开源项目更新。</p>
+    <div class="modal-links">
+      <a href="https://x.com/vista8" rel="noopener">X @vista8</a>
+      <a href="https://github.com/joeseesun/" rel="noopener">GitHub @joeseesun</a>
+      <a href="https://tuijian.qiaomu.ai/" rel="noopener">乔木推荐</a>
+    </div>
+  </div>
+</dialog>
+<script src="/site.js?v=5dcdae63" defer></script>
+</body>
+</html>
