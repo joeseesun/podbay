@@ -24,12 +24,11 @@ fn placed<'a>(project: &'a Project, timeline: &Timeline) -> Vec<Placed<'a>> {
         .into_iter()
         .filter(|word| !word.deleted && !timeline.is_removed((word.start + word.end) / 2.0))
         .map(|word| {
-            let track = &project.tracks[word.track];
             Placed {
                 start: timeline.session_to_output(word.start),
                 end: timeline.session_to_output(word.end),
-                speaker: &track.name,
-                text: track.words[word.index].text.trim(),
+                speaker: &project.tracks[word.track].name,
+                text: project.takes[word.take].words[word.index].text.trim(),
             }
         })
         .filter(|word| !word.text.is_empty())
@@ -190,7 +189,7 @@ pub fn to_text(lines: &[Line], with_speakers: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Track, Word};
+    use crate::model::{Take, Track, VoiceClip, Word};
     use crate::timeline::compute;
 
     #[test]
@@ -207,11 +206,20 @@ mod tests {
             })
             .collect();
         let project = Project {
-            tracks: vec![Track {
-                name: "主持人".into(),
-                asset: Some("a".into()),
+            takes: vec![Take {
+                id: "k".into(),
+                asset: "a".into(),
                 duration: 3.0,
                 words,
+                ..Take::default()
+            }],
+            tracks: vec![Track {
+                name: "主持人".into(),
+                voice_clips: vec![VoiceClip {
+                    take: "k".into(),
+                    source_out: 3.0,
+                    ..VoiceClip::default()
+                }],
                 ..Track::default()
             }],
             ..Project::default()

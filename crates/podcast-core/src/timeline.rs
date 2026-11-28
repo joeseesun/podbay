@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 依赖 model 的 Project/Placement/Span/PauseRule、cuts 的防切字边界、energy 的静音区间
+ * [OUTPUT]: 导出 Timeline、Segment、MergedWord、merged_words 与 compute
+ * [POS]: 剪辑表（EDL）：删字、手动剪掉、长停顿规则在录音时间轴（session）上统一计算，所有人声行一起涟漪。
+ *        文稿字来自 Take，经 VoiceClip 放到录音时间轴上；片段只截取 [source_in, source_out) 内的字
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::ops::Range;
 
 use serde::Serialize;
@@ -81,7 +88,10 @@ impl Timeline {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MergedWord {
+    /// 所在行（说话人）
     pub track: usize,
+    /// 字所属的录音文件；(take, index) 是字的身份
+    pub take: usize,
     pub index: usize,
     pub start: f64,
     pub end: f64,
@@ -89,24 +99,24 @@ pub struct MergedWord {
     pub filler: bool,
 }
 
-/// Every voice track's words on the session timeline, in spoken order, so a
-/// cut can see the neighbours from all speakers.
+/// 所有人声片段里的字放到录音时间轴上，按说出的先后排序，剪辑时能看到所有说话人的前后字
 pub fn merged_words(project: &Project) -> Vec<MergedWord> {
     let mut words: Vec<MergedWord> = project
-        .tracks
-        .iter()
-        .enumerate()
-        .filter(|(_, track)| track.kind == TrackKind::Voice && track.asset.is_some())
-        .flat_map(|(track_index, track)| {
-            track
+        .placements()
+        .flat_map(|placed| {
+            let clip = placed.clip;
+            placed
+                .take
                 .words
                 .iter()
                 .enumerate()
+                .filter(move |(_, word)| word.start >= clip.source_in && word.start < clip.source_out)
                 .map(move |(index, word)| MergedWord {
-                    track: track_index,
+                    track: placed.track_index,
+                    take: placed.take_index,
                     index,
-                    start: track.offset + word.start,
-                    end: track.offset + word.end.max(word.start),
+                    start: clip.shift() + word.start,
+                    end: clip.shift() + word.end.max(word.start).min(clip.source_out),
                     deleted: word.deleted,
                     filler: word.filler.is_some(),
                 })
@@ -336,7 +346,7 @@ fn build(project: &Project, duration: f64, removed: Vec<Range<f64>>) -> Timeline
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Track, Word};
+    use crate::model::{Take, Track, VoiceClip, Word};
 
     fn word(text: &str, start: f64, end: f64, deleted: bool) -> Word {
         Word {
@@ -350,15 +360,49 @@ mod tests {
 
     fn project(words: Vec<Word>) -> Project {
         Project {
-            tracks: vec![Track {
-                id: "a".into(),
-                asset: Some("a.wav".into()),
+            takes: vec![Take {
+                id: "k".into(),
+                asset: "a.wav".into(),
                 duration: 10.0,
                 words,
+                ..Take::default()
+            }],
+            tracks: vec![Track {
+                id: "a".into(),
+                voice_clips: vec![VoiceClip {
+                    id: "c".into(),
+                    take: "k".into(),
+                    source_out: 10.0,
+                    ..VoiceClip::default()
+                }],
                 ..Track::default()
             }],
             ..Project::default()
         }
+    }
+
+    #[test]
+    fn appended_take_follows_on_the_same_row() {
+        let mut project = project(vec![word("a", 1.0, 1.5, false)]);
+        project.takes.push(Take {
+            id: "k2".into(),
+            asset: "b.wav".into(),
+            duration: 5.0,
+            words: vec![word("b", 0.5, 1.0, false)],
+            ..Take::default()
+        });
+        project.tracks[0].voice_clips.push(VoiceClip {
+            id: "c2".into(),
+            take: "k2".into(),
+            start: 10.0,
+            source_out: 5.0,
+            ..VoiceClip::default()
+        });
+        assert!((project.session_duration() - 15.0).abs() < 1e-9);
+        let words = merged_words(&project);
+        assert_eq!(words.len(), 2);
+        assert_eq!((words[1].take, words[1].index), (1, 0));
+        assert!((words[1].start - 10.5).abs() < 1e-9);
     }
 
     #[test]
