@@ -1,5 +1,5 @@
 //! [INPUT]: 依赖 state::AppState、recorder（多轨会话与崩溃恢复）、soundcheck（试音分析与自动设增益）、clap_align（拍手对齐）、media 与 store
-//! [OUTPUT]: 导出录制台与双系统对齐相关全部 Tauri IPC 命令（list_input_devices、start_recording、stop_recording、run_soundcheck、align_by_clap、音效垫等）
+//! [OUTPUT]: 导出录制台与双系统对齐相关全部 Tauri IPC 命令（list_input_devices、start_recording、stop_recording、run_soundcheck、align_by_clap、音效（10 格，可改名、换成自己的音频）等）
 //! [POS]: src-tauri 的录制台命令边界，从 commands.rs 拆出以控制单文件体积，并在 main.rs 注册。
 //!        录完每路音源成为一段录音（Take），经 Project::place_take 放到指定行或同名行，同一位说话人反复录时排在同一行
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -274,14 +274,32 @@ pub fn pause_recording(state: State<'_, AppState>, paused: bool) -> CmdResult<()
 #[serde(rename_all = "camelCase")]
 pub struct SoundboardPadInfo {
     id: String,
+    /// 显示名：用户改过就用用户的，否则用内置名
     name: String,
+    /// 内置名，恢复默认时用
+    builtin_name: String,
     custom: bool,
+}
+
+/// 用户给每格起的名字，存在 data_dir/soundboard/names.json（所有节目通用）
+fn pad_names(data_dir: &std::path::Path) -> std::collections::HashMap<String, String> {
+    std::fs::read(data_dir.join("soundboard").join("names.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn pad_label(data_dir: &std::path::Path, pad: &podcast_core::sfx::SfxPad) -> String {
+    pad_names(data_dir)
+        .get(pad.id)
+        .cloned()
+        .unwrap_or_else(|| pad.name.to_string())
 }
 
 fn custom_pad_path(data_dir: &std::path::Path, pad_id: &str) -> anyhow::Result<PathBuf> {
     anyhow::ensure!(
         podcast_core::sfx::find_pad(pad_id).is_some(),
-        "未知音效垫 {pad_id}"
+        "未知音效 {pad_id}"
     );
     Ok(data_dir.join("soundboard").join(format!("custom-{pad_id}.wav")))
 }
@@ -296,7 +314,8 @@ pub fn list_soundboard_pads(state: State<'_, AppState>) -> Vec<SoundboardPadInfo
                 .unwrap_or(false);
             SoundboardPadInfo {
                 id: pad.id.to_string(),
-                name: pad.name.to_string(),
+                name: pad_label(&state.data_dir, pad),
+                builtin_name: pad.name.to_string(),
                 custom,
             }
         })
@@ -331,6 +350,47 @@ pub fn set_soundboard_pad(
     .or_fail()
 }
 
+/// 试听某一格（设置页用，不需要打开节目）：有自己的音频就放它，否则放内置合成音
+#[tauri::command(async)]
+pub fn preview_soundboard(state: State<'_, AppState>, pad_id: String) -> CmdResult<()> {
+    (|| {
+        let custom = custom_pad_path(&state.data_dir, &pad_id)?;
+        let path = if custom.is_file() {
+            custom
+        } else {
+            let builtin = state.data_dir.join("soundboard").join(format!("builtin-{pad_id}.wav"));
+            if let Some(parent) = builtin.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            podcast_core::sfx::ensure_pad_wav(&pad_id, &builtin)?;
+            builtin
+        };
+        std::thread::spawn(move || {
+            let _ = soundcheck::play_wav_once(&path);
+        });
+        Ok(())
+    })()
+    .or_fail()
+}
+
+/// 改某一格的名字；None 或空串恢复内置名
+#[tauri::command(async)]
+pub fn set_soundboard_name(state: State<'_, AppState>, pad_id: String, name: Option<String>) -> CmdResult<()> {
+    (|| {
+        anyhow::ensure!(podcast_core::sfx::find_pad(&pad_id).is_some(), "未知音效 {pad_id}");
+        let dir = state.data_dir.join("soundboard");
+        std::fs::create_dir_all(&dir)?;
+        let mut names = pad_names(&state.data_dir);
+        match name.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()) {
+            Some(text) => names.insert(pad_id, text),
+            None => names.remove(&pad_id),
+        };
+        std::fs::write(dir.join("names.json"), serde_json::to_vec_pretty(&names)?)?;
+        Ok(())
+    })()
+    .or_fail()
+}
+
 #[tauri::command(async)]
 pub fn trigger_soundboard(
     state: State<'_, AppState>,
@@ -341,7 +401,7 @@ pub fn trigger_soundboard(
     let dir = state.project_dir(&project_id).or_fail()?;
     let assets = store::assets_dir(&dir);
     std::fs::create_dir_all(&assets).map_err(|e| e.to_string())?;
-    let pad = podcast_core::sfx::find_pad(&pad_id).ok_or_else(|| format!("未知音效垫 {pad_id}"))?;
+    let pad = podcast_core::sfx::find_pad(&pad_id).ok_or_else(|| format!("未知音效 {pad_id}"))?;
     let custom_path = custom_pad_path(&state.data_dir, &pad_id).or_fail()?;
     let (asset_name, wav_path, duration) = if custom_path.is_file() {
         let asset_name = format!("sfx-custom-{pad_id}.wav");
@@ -367,7 +427,7 @@ pub fn trigger_soundboard(
         && let Some(session) = state.recorder.lock().unwrap().as_ref()
     {
         session.record_cue(recorder::SoundboardCue {
-            name: pad.name.to_string(),
+            name: pad_label(&state.data_dir, &pad),
             asset: asset_name,
             start: (session.offset + elapsed.max(0.0)).max(0.0),
             duration,
@@ -457,13 +517,13 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
                 if let Some(track) = project
                     .tracks
                     .iter_mut()
-                    .find(|t| t.kind == TrackKind::Music && t.name == "音效垫")
+                    .find(|t| t.kind == TrackKind::Music && (t.name == "音效" || t.name == "音效垫"))
                 {
                     track.clips.extend(clips);
                 } else {
                     project.tracks.push(Track {
                         id: store::new_id(),
-                        name: "音效垫".into(),
+                        name: "音效".into(),
                         kind: TrackKind::Music,
                         gain_db: -3.0,
                         duck: false,

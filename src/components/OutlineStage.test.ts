@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTopics, stepTopicState } from "./OutlineStage";
+import { parseTopics, serializeTopics, stepTopicState } from "./OutlineStage";
 
 describe("parseTopics", () => {
 	it("parses markdown headings and bullet points into topic cards", () => {
@@ -27,5 +27,19 @@ describe("stepTopicState", () => {
 		expect(next.activeIndex).toBe(1);
 		expect(next.done).toEqual([0]);
 		expect(next.topicStartedAt).toBe(42);
+	});
+});
+
+describe("serializeTopics", () => {
+	it("round-trips through parseTopics and drops empty points", () => {
+		const text = serializeTopics([
+			{ title: "开场", points: ["问好", "  ", "介绍嘉宾"] },
+			{ title: " ", points: [] },
+		]);
+		expect(text).toBe("# 开场\n- 问好\n- 介绍嘉宾\n\n# 新话题");
+		expect(parseTopics(text)).toEqual([
+			{ title: "开场", points: ["问好", "介绍嘉宾"] },
+			{ title: "新话题", points: [] },
+		]);
 	});
 });

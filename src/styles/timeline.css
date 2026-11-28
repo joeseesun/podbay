@@ -734,6 +734,15 @@
 	transition: opacity 0.25s, color 0.25s;
 }
 
+.pp.heading {
+	font-weight: 700;
+}
+
+.pp .md-mark {
+	opacity: 0.3;
+	font-weight: 400;
+}
+
 .pp.gap {
 	min-height: 0.5em;
 }
@@ -785,10 +794,39 @@
 	transition: width 0.3s;
 }
 
-.script-editor {
+/* 编辑稿子：左写右看，窄窗只留编辑框 */
+.script-edit {
 	position: absolute;
 	inset: 20px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 16px;
+}
+
+.script-edit:has(> :only-child) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.script-preview {
+	overflow-y: auto;
+	padding: 24px 32px;
+	border-radius: 10px;
+	background: var(--panel-2);
+}
+
+@media (max-width: 900px) {
+	.script-edit {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.script-preview {
+		display: none;
+	}
+}
+
+.script-editor {
 	width: auto;
+	height: 100%;
 	resize: none;
 	padding: 24px 32px;
 	line-height: 1.9;

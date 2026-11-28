@@ -174,12 +174,15 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		}
 	};
 
-	/** 新建后直接进「播客」设置页取名 */
+	/* ---------- 新播客：侧栏里只问一个名字，其余信息以后在「播客」设置里补 ---------- */
+	const [naming, setNaming] = useState<string | null>(null);
 	const createShow = async () => {
+		const name = naming?.trim() ?? "";
+		setNaming(null);
+		if (!name) return;
 		try {
-			await api.createShow("");
+			await api.createShow(name);
 			await refresh();
-			onSettings("show");
 		} catch (failure) {
 			fail(failure);
 		}
@@ -358,10 +361,27 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							<span className="sidebar-count">{episodeCount.get(show.id) ?? 0}</span>
 						</button>
 					))}
-					<button type="button" className="sidebar-nav-item subtle" onClick={() => void createShow()}>
-						<IconPlus size={13} />
-						<span>新播客</span>
-					</button>
+					{naming === null ? (
+						<button type="button" className="sidebar-nav-item subtle" onClick={() => setNaming("")}>
+							<IconPlus size={13} />
+							<span>新播客</span>
+						</button>
+					) : (
+						<input
+							// biome-ignore lint/a11y/noAutofocus: 点「新播客」后直接打字取名
+							autoFocus
+							className="sidebar-new-show"
+							value={naming}
+							placeholder="给播客起个名字，回车"
+							aria-label="新播客的名字"
+							onChange={(event) => setNaming(event.target.value)}
+							onBlur={() => void createShow()}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") event.currentTarget.blur();
+								if (event.key === "Escape") setNaming(null);
+							}}
+						/>
+					)}
 				</nav>
 				<nav className="sidebar-section" aria-label="节目筛选">
 					<h2 className="sidebar-caption">节目</h2>

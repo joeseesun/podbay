@@ -221,3 +221,29 @@
 	font-size: 11px;
 	color: var(--muted);
 }
+
+/* ============================== AI 写稿弹窗 ============================== */
+.compose-modal {
+	width: min(680px, 92vw);
+}
+
+.compose-quick {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.compose-input {
+	width: 100%;
+	resize: vertical;
+	min-height: 72px;
+	line-height: 1.6;
+}
+
+.compose-result {
+	max-height: 42vh;
+	overflow-y: auto;
+	padding: 14px 18px;
+	border-radius: var(--radius);
+	background: var(--panel-2);
+}

@@ -787,3 +787,57 @@ label.inline {
 	background: var(--raise);
 	color: var(--text-strong);
 }
+
+/* ============================== Markdown 渲染（lib/markdown） ============================== */
+.md {
+	line-height: 1.8;
+	color: var(--text);
+}
+
+.md > :first-child {
+	margin-top: 0;
+}
+
+.md h2,
+.md h3,
+.md h4,
+.md h5 {
+	margin: 1.1em 0 0.4em;
+	color: var(--text-strong);
+	line-height: 1.4;
+}
+
+.md h2 {
+	font-size: 1.25em;
+}
+
+.md h3 {
+	font-size: 1.1em;
+}
+
+.md p,
+.md ul,
+.md ol {
+	margin: 0.5em 0;
+}
+
+.md ul,
+.md ol {
+	padding-left: 1.3em;
+}
+
+.md blockquote {
+	margin: 0.6em 0;
+	padding: 6px 12px;
+	border-radius: var(--radius-sm);
+	background: var(--accent-soft);
+	color: var(--text);
+}
+
+.md code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--panel-2);
+	font-family: var(--font-mono);
+	font-size: 0.9em;
+}

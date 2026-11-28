@@ -1,12 +1,14 @@
 /**
- * [INPUT]: 依赖 lib/format（clock）与 Icons
- * [OUTPUT]: 导出 OutlineStage 访谈提纲卡片舞台及 parseTopics / stepTopicState 纯函数
- * [POS]: 录音室主舞台的「提纲」视图：准备态只预览与编辑；录音态开启进度计数、话题计时与切话题自动打章节标记
+ * [INPUT]: 依赖 lib/format（clock）、lib/markdown 的 inline 与 Icons
+ * [OUTPUT]: 导出 OutlineStage 访谈提纲卡片舞台及 parseTopics / serializeTopics / stepTopicState 纯函数
+ * [POS]: 录音室主舞台的「提纲」视图。准备态：左侧话题栏可「添加话题」，右侧卡片原地改标题与要点、删除话题，失焦写回 Markdown；
+ *        录音态：卡片只读，开启进度计数、话题计时与切话题自动打章节标记。提纲文本仍是 project.script，卡片只是它的另一种编辑面
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useMemo, useState } from "react";
 import { clock } from "../lib/format";
-import { IconBookmark, IconCheck, IconPlus } from "./Icons";
+import { inline } from "../lib/markdown";
+import { IconBookmark, IconCheck, IconPlus, IconSparkles, IconTrash } from "./Icons";
 
 export interface TopicCard {
 	title: string;
@@ -35,6 +37,13 @@ export function parseTopics(script: string): TopicCard[] {
 	return topics;
 }
 
+/** 话题卡写回 Markdown：# 标题 + - 要点，话题之间空一行。parseTopics 的逆运算 */
+export function serializeTopics(topics: TopicCard[]): string {
+	return topics
+		.map((topic) => [`# ${topic.title.trim() || "新话题"}`, ...topic.points.filter((point) => point.trim()).map((point) => `- ${point.trim()}`)].join("\n"))
+		.join("\n\n");
+}
+
 const OUTLINE_TEMPLATE = `# 开场与嘉宾介绍
 - 欢迎收听本期节目，一句话说明今天聊的核心问题
 - 请嘉宾用 30 秒介绍自己最近的动态
@@ -57,7 +66,10 @@ interface Props {
 	paused: boolean;
 	elapsed: number;
 	onInsertTemplate: (template: string) => void;
+	/** 卡片改动写回整份提纲 */
+	onChange: (script: string) => void;
 	onEditScript: () => void;
+	onCompose: () => void;
 	onTopicActivate: (title: string) => void;
 }
 
@@ -83,7 +95,9 @@ export function OutlineStage({
 	paused,
 	elapsed,
 	onInsertTemplate,
+	onChange,
 	onEditScript,
+	onCompose,
 	onTopicActivate,
 }: Props) {
 	const topics = useMemo(() => parseTopics(script), [script]);
@@ -102,6 +116,28 @@ export function OutlineStage({
 	useEffect(() => {
 		if (activeIndex >= topics.length && topics.length > 0) setActiveIndex(0);
 	}, [activeIndex, topics.length]);
+
+	/* ---------- 卡片编辑：草稿留在本地，失焦才写回，打字中的空行不会被解析吞掉 ---------- */
+	const [draft, setDraft] = useState<{ index: number; title: string; points: string } | null>(null);
+	const saveDraft = () => {
+		if (!draft) return;
+		const next = topics.map((topic, index) =>
+			index === draft.index ? { title: draft.title, points: draft.points.split("\n") } : topic,
+		);
+		setDraft(null);
+		const text = serializeTopics(next);
+		if (text !== serializeTopics(topics)) onChange(text);
+	};
+	const addTopic = () => {
+		onChange(serializeTopics([...topics, { title: "新话题", points: [] }]));
+		setActiveIndex(topics.length);
+		setDraft({ index: topics.length, title: "", points: "" });
+	};
+	const removeTopic = (index: number) => {
+		setDraft(null);
+		onChange(serializeTopics(topics.filter((_, at) => at !== index)));
+		setActiveIndex(Math.max(0, Math.min(index, topics.length - 2)));
+	};
 
 	const selectTopic = (index: number, markPrevDone = false) => {
 		if (index < 0 || index >= topics.length) return;
@@ -143,8 +179,11 @@ export function OutlineStage({
 					用 Markdown <code># 话题标题</code> 写好本期提纲。录音时点击「下一话题」会自动在时间线上打下同名章节标记，并统计每个话题的聊天时长。
 				</p>
 				<div className="row">
-					<button type="button" className="primary icon-btn" onClick={() => onInsertTemplate(OUTLINE_TEMPLATE)}>
-						<IconPlus size={14} /> 套用访谈提纲模板
+					<button type="button" className="primary icon-btn" onClick={onCompose}>
+						<IconSparkles size={14} /> AI 生成提纲
+					</button>
+					<button type="button" className="secondary icon-btn" onClick={() => onInsertTemplate(OUTLINE_TEMPLATE)}>
+						<IconPlus size={14} /> 套用访谈模板
 					</button>
 					<button type="button" className="secondary" onClick={onEditScript}>
 						自己编写提纲
@@ -153,6 +192,7 @@ export function OutlineStage({
 			</div>
 		);
 	}
+	const editing = !recording && draft?.index === activeIndex ? draft : null;
 
 	const active = topics[activeIndex] ?? topics[0];
 	const next = topics[activeIndex + 1];
@@ -183,6 +223,16 @@ export function OutlineStage({
 						);
 					})}
 				</ul>
+				{!recording && (
+					<div className="outline-rail-foot">
+						<button type="button" className="ghost small icon-btn" onClick={addTopic}>
+							<IconPlus size={13} /> 添加话题
+						</button>
+						<button type="button" className="ghost small icon-btn" onClick={onCompose}>
+							<IconSparkles size={13} /> AI 补充
+						</button>
+					</div>
+				)}
 			</aside>
 
 			<div className="outline-main">
@@ -198,15 +248,49 @@ export function OutlineStage({
 							</span>
 						)}
 					</div>
-					<h1 className="outline-card-title">{active.title}</h1>
-					{active.points.length > 0 ? (
-						<ul className="outline-points">
-							{active.points.map((point, idx) => (
-								<li key={idx}>{point}</li>
-							))}
-						</ul>
+					{editing ? (
+						<div
+							className="outline-card-edit"
+							onBlur={(event) => {
+								if (!event.currentTarget.contains(event.relatedTarget as Node | null)) saveDraft();
+							}}
+						>
+							<input
+								// biome-ignore lint/a11y/noAutofocus: 点卡片即编辑
+								autoFocus
+								className="outline-card-title"
+								value={editing.title}
+								placeholder="话题标题"
+								aria-label="话题标题"
+								onChange={(event) => setDraft({ ...editing, title: event.target.value })}
+							/>
+							<textarea
+								className="outline-points-edit"
+								rows={Math.max(3, editing.points.split("\n").length + 1)}
+								value={editing.points}
+								placeholder="一行一个要点或问题"
+								aria-label="要点，一行一个"
+								onChange={(event) => setDraft({ ...editing, points: event.target.value })}
+							/>
+						</div>
 					) : (
-						<p className="muted">围绕本话题自由展开讨论。</p>
+						// biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: 准备态点卡片原地编辑；键盘走「编辑提纲」
+						<div
+							className={`outline-card-view ${recording ? "" : "editable"}`}
+							title={recording ? undefined : "点一下直接修改"}
+							onClick={() => !recording && setDraft({ index: activeIndex, title: active.title, points: active.points.join("\n") })}
+						>
+							<h1 className="outline-card-title">{inline(active.title)}</h1>
+							{active.points.length > 0 ? (
+								<ul className="outline-points">
+									{active.points.map((point, idx) => (
+										<li key={idx}>{inline(point)}</li>
+									))}
+								</ul>
+							) : (
+								<p className="muted">{recording ? "围绕本话题自由展开讨论。" : "点这里写要点，一行一个。"}</p>
+							)}
+						</div>
 					)}
 					<div className="outline-card-actions">
 						{recording ? (
@@ -256,8 +340,11 @@ export function OutlineStage({
 									下一话题 →
 								</button>
 								<div className="spacer" />
+								<button type="button" className="ghost small icon-btn danger" onClick={() => removeTopic(activeIndex)}>
+									<IconTrash size={13} /> 删除话题
+								</button>
 								<button type="button" className="ghost small" onClick={onEditScript}>
-									编辑提纲
+									编辑全文
 								</button>
 							</>
 						)}

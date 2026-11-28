@@ -246,6 +246,10 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	},
 	list_projects: () => projects,
 	list_shows: () => showLibrary,
+	ai_compose: (args) =>
+		args.kind === "outline"
+			? "# 开场：为什么聊这个\n- 一句话抛出问题\n- 嘉宾自我介绍\n\n# 核心：**三个关键判断**\n- 判断一\n- 判断二"
+			: "# 开场\n\n大家好，欢迎收听本期节目。今天想和你聊一个**很小但很重要**的问题。\n\n- 第一点\n- 第二点",
 	save_show: (args) => {
 		const show = { ...(args.show as Show), updatedAt: new Date().toISOString() };
 		showLibrary.shows = showLibrary.shows.map((item) => (item.id === show.id ? show : item));
@@ -279,7 +283,21 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		if (item) item.name = String(args.name);
 	},
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
-	list_soundboard_pads: () => [],
+	list_soundboard_pads: () =>
+		[
+			["intro", "开场和弦"],
+			["transition", "转场拨弦"],
+			["chime", "重点叮咚"],
+			["applause", "掌声鼓励"],
+			["sting", "轻快提示"],
+			["woodblock", "木鱼敲点"],
+			["rimshot", "包袱鼓点"],
+			["whoosh", "嗖一下"],
+			["bell", "叮铃铃"],
+			["drumroll", "小鼓滚奏"],
+		].map(([id, name]) => ({ id, name, builtinName: name, custom: false })),
+	set_soundboard_name: () => undefined,
+	preview_soundboard: () => undefined,
 	start_recording: () => 0,
 	stop_recording: (args) => (args.discard ? null : project("p0")),
 	set_record_source: () => null,

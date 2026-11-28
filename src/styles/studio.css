@@ -1,4 +1,4 @@
-/* [POS]: 专业播客录音室精密硬件风样式：广电级黄金区电平表、试音体检卡、实时多轨波形舞台、访谈提纲卡片与硬件风音效垫 */
+/* [POS]: 专业播客录音室精密硬件风样式：广电级黄金区电平表、试音体检卡、实时多轨波形舞台、访谈提纲卡片与硬件风音效栏 */
 
 /* Precision Hardware Level Meter */
 .meter {
@@ -569,4 +569,55 @@
 	height: auto;
 	border-radius: 6px;
 	box-shadow: var(--shadow-md);
+}
+
+/* ============================== 提纲卡片：添加与原地编辑 ============================== */
+.outline-rail-foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 8px 10px 12px;
+	border-top: 1px solid var(--line);
+}
+
+.outline-card-view.editable {
+	margin: -8px -10px;
+	padding: 8px 10px;
+	border-radius: var(--radius);
+	cursor: text;
+	transition: background 0.15s var(--ease);
+}
+
+.outline-card-view.editable:hover {
+	background: var(--panel-2);
+}
+
+.outline-card-edit {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.outline-card-edit input.outline-card-title,
+.outline-points-edit {
+	width: 100%;
+	padding: 6px 10px;
+	border: 1px solid var(--accent-border);
+	border-radius: var(--radius-sm);
+	background: var(--field-bg);
+	color: var(--text-strong);
+	font: inherit;
+	outline: none;
+}
+
+.outline-card-edit input.outline-card-title {
+	font-size: 26px;
+	font-weight: 700;
+}
+
+.outline-points-edit {
+	resize: vertical;
+	font-size: 17px;
+	line-height: 1.75;
+	color: var(--text);
 }

@@ -615,3 +615,13 @@
 .sound-slot-picker select {
 	max-width: 240px;
 }
+
+/* ============================== 音效分区 ============================== */
+.sound-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.sound-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 72px auto auto auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; }
+.sound-row:hover { background: var(--panel-2); }
+.sound-row kbd { text-align: center; }
+.sound-name { min-width: 0; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 4px 6px; font: inherit; color: inherit; }
+.sound-name:hover { border-color: var(--line-2); }
+.sound-name:focus { border-color: var(--accent); outline: none; background: var(--field-bg); }
+.sound-source { white-space: nowrap; }

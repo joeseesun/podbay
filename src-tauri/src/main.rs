@@ -8,6 +8,7 @@ mod ai;
 mod asr;
 mod clap_align;
 mod commands;
+mod compose;
 mod follower;
 mod llm;
 mod media;
@@ -77,6 +78,8 @@ fn main() {
             record_commands::pause_recording,
             record_commands::list_soundboard_pads,
             record_commands::set_soundboard_pad,
+            record_commands::set_soundboard_name,
+            record_commands::preview_soundboard,
             record_commands::trigger_soundboard,
             record_commands::align_by_clap,
             commands::save_poster_png,
@@ -92,6 +95,7 @@ fn main() {
             commands::transcribe,
             commands::ai_review,
             commands::ai_show_notes,
+            compose::ai_compose,
             commands::enhance_track,
             commands::export_audio,
             commands::export_transcript,

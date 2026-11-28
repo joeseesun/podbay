@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsShow / SettingsAppearance / SettingsAsr / SettingsAi / SettingsGeneral；依赖 SettingsControls 的 Saved
+ * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsShow / SettingsAppearance / SettingsAsr / SettingsAi / SettingsGeneral / SettingsSounds；依赖 SettingsControls 的 Saved
  * [OUTPUT]: 导出 SettingsView 组件、SettingsSection 与 SettingsLink 类型
  * [POS]: 全屏设置页（参照 SubCast：左侧图标导航 + 右侧 720px 内容列）。作为覆盖层叠在首页或剪辑台之上，不卸载下层，播放与撤销历史得以保留。
  *        持有后端 Settings 的唯一副本，所有分区通过 save(patch) 即改即存；「播客」分区自持节目（Show），保存后经 onShowSaved 通知节目库
@@ -8,15 +8,16 @@
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
-import { IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
+import { IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
 import { llmReady, SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { asrReady, SettingsAsr } from "./SettingsAsr";
 import { Saved, type SectionProps } from "./SettingsControls";
 import { SettingsAbout, SettingsEdit, SettingsStorage } from "./SettingsGeneral";
 import { SettingsShow } from "./SettingsShow";
+import { SettingsSounds } from "./SettingsSounds";
 
-export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "edit" | "storage" | "about";
+export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "edit" | "sounds" | "storage" | "about";
 /** 旧版分区名仍可深链，落到新家 */
 export type SettingsLink = SettingsSection | "models" | "llm";
 
@@ -28,6 +29,7 @@ const LEGACY: Record<SettingsLink, SettingsSection> = {
 	ai: "ai",
 	llm: "ai",
 	edit: "edit",
+	sounds: "sounds",
 	storage: "storage",
 	about: "about",
 };
@@ -38,6 +40,7 @@ const NAV: Array<{ id: SettingsSection; label: string; icon: ComponentType<{ siz
 	{ id: "asr", label: "转写", icon: IconWaveform },
 	{ id: "ai", label: "AI", icon: IconSparkles },
 	{ id: "edit", label: "剪辑", icon: IconScissors },
+	{ id: "sounds", label: "音效", icon: IconMusic },
 	{ id: "storage", label: "存储", icon: IconHardDrive },
 	{ id: "about", label: "关于", icon: IconInfo },
 ];
@@ -176,6 +179,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 						{section === "show" && <SettingsShow onSaved={showSaved} onError={setError} />}
 						{section === "appearance" && <SettingsAppearance />}
 						{section === "about" && <SettingsAbout info={info} />}
+						{section === "sounds" && <SettingsSounds />}
 						{props ? (
 							<>
 								{section === "asr" && <SettingsAsr {...props} />}
@@ -184,7 +188,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 								{section === "storage" && <SettingsStorage {...props} />}
 							</>
 						) : (
-							section !== "show" && section !== "appearance" && section !== "about" && !error && <p className="muted">加载中…</p>
+							section !== "show" && section !== "appearance" && section !== "about" && section !== "sounds" && !error && <p className="muted">加载中…</p>
 						)}
 					</main>
 				</div>

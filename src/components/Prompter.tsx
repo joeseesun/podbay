@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 react；消费 lib/inkFollow 的 InkMode 状态语义与外部注入的 target/position
- * [OUTPUT]: 导出 Prompter 组件、PrompterMode/PrompterTarget 类型与 sentenceStarts 分句函数
+ * [OUTPUT]: 导出 Prompter 组件、PrompterMode/PrompterTarget 类型与 sentenceStarts 分句函数；# 标题行加粗、# 记号淡化
  * [POS]: 录制台跟读/匀速/手动提词器渲染核心，沿用 §8.1 墨迹跟随高亮语言（墨色/淡墨 + 渐进填充 + 滑动底色块）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -49,6 +49,20 @@ function split(text: string): Paragraph[] {
 		start += line.length + 1;
 	}
 	return out;
+}
+
+/* Markdown 标题行：# 记号淡化但留在 DOM 里，点字跳转按文本长度累加，偏移不变 */
+const HEADING = /^(#{1,4}\s+)/;
+
+function lineBody(text: string) {
+	const marker = text.match(HEADING)?.[1];
+	if (!marker) return text;
+	return (
+		<>
+			<span className="md-mark">{marker}</span>
+			{text.slice(marker.length)}
+		</>
+	);
 }
 
 /** Offsets where sentences begin, for stepping with the arrow keys. */
@@ -293,18 +307,18 @@ export function Prompter({
 			</div>
 			<div className="prompter-pad" style={{ height: `${READING_LINE * 100}%` }} />
 			{paragraphs.map((paragraph) => {
-				const gap = paragraph.text.trim() === "" ? " gap" : "";
+				const gap = paragraph.text.trim() === "" ? " gap" : HEADING.test(paragraph.text) ? " heading" : "";
 				if (paragraph.end < shown) {
 					return (
 						<p key={paragraph.start} data-start={paragraph.start} className={`pp read${gap}`}>
-							{paragraph.text}
+							{lineBody(paragraph.text)}
 						</p>
 					);
 				}
 				if (paragraph.start > shown) {
 					return (
 						<p key={paragraph.start} data-start={paragraph.start} className={`pp next${gap}`}>
-							{paragraph.text}
+							{lineBody(paragraph.text)}
 						</p>
 					);
 				}

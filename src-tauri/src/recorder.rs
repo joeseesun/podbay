@@ -865,7 +865,7 @@ fn record(
             let _ = std::fs::write(manifest_path, serde_json::to_vec_pretty(&manifest)?);
         }
 
-        // 计时从回溯时长起算，标记与音效垫的时间因此与录音文件对齐
+        // 计时从回溯时长起算，标记与音效的时间因此与录音文件对齐
         elapsed.store(retro_us, Ordering::Relaxed);
         for stream in &streams {
             stream.play()?;

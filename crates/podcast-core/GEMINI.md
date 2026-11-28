@@ -22,7 +22,7 @@ src/energy.rs: 多轨人声能量包络与真实静音区间分析
 src/snap.rs: 剪辑边界静音吸附器
 src/peaks.rs: 200 点/秒有符号波形峰值概览生成器
 src/prompter.rs: 提词器语音流模糊对齐定位器
-src/sfx.rs: 6 款内置 48 kHz 立体声播客音效垫合成器（开场和弦/转场/叮咚/掌声/轻快提示/木鱼）
+src/sfx.rs: 10 款内置 48 kHz 立体声播客音效合成器（开场和弦/转场/叮咚/掌声/轻快提示/木鱼/包袱鼓点/嗖一下/叮铃铃/小鼓滚奏），对应快捷键 1–9、0
 src/ffmpeg.rs: FFmpeg 路径探测、解码与两遍 EBU R128 响度测量封装
 src/wav.rs: 内存映射 48 kHz 浮点 WAV 读写器，支持录音中定时 sync_header 与 sync_to_disk（fsync）防崩溃损坏
 benches/voice/GEMINI.md: 听感基准集模块地图（10 段劣化语料、可插拔候选、客观指标、实测基线与 DFN3 调研）

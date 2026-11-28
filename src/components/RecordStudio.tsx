@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores,markdown} 与 AiComposeDialog、LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase、RecordPosition 类型
  * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供麦克风胶囊与直出主麦音量滑块、
- *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」。
+ *        按需展开「音效」（10 格，1–9、0）；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」。
  *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -30,8 +30,10 @@ import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
 import { rememberSource } from "../lib/useQuickRecord";
-import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop, IconVolume, IconX } from "./Icons";
+import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconSparkles, IconStop, IconVolume, IconX } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
+import { Markdown } from "../lib/markdown";
+import { AiComposeDialog } from "./AiComposeDialog";
 import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
 import { SoundboardBar } from "./SoundboardBar";
@@ -49,6 +51,8 @@ interface Props {
 	onClose: () => void;
 	onRecorded: (view: ProjectView, options: RecordedOptions) => void;
 	onSettings: () => void;
+	/** 打开设置 › 音效 */
+	onManageSounds?: () => void;
 	onPhase?: (phase: RecordPhase) => void;
 	/** 录进哪一行（音轨头「在播放头录到这一行」）；null = 按音源名放到同名行 */
 	targetTrackId?: string | null;
@@ -103,7 +107,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 	return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
 }
 
-export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onPhase, targetTrackId = null, onClearTarget }: Props) {
+export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onManageSounds, onPhase, targetTrackId = null, onClearTarget }: Props) {
 	const script = project.script ?? "";
 	const hasScript = script.trim().length > 0;
 	const [stageTab, setStageTab] = useState<StageTab>(() => initialStageFor(script));
@@ -139,6 +143,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [mirrored, setMirroredState] = useState<boolean>(() => stored("prompter.mirrored", false));
 	const [cpm, setCpmState] = useState<number>(() => stored("prompter.cpm", 220));
 	const [editing, setEditing] = useState(false);
+	const [composing, setComposing] = useState(false);
 	const [rehearsing, setRehearsing] = useState(false);
 	const [follow, setFollow] = useState<FollowState>({ state: "off" });
 	const [heard, setHeard] = useState("");
@@ -822,6 +827,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						)}
 						{stageTab !== "wave" && (
 							<>
+								<button type="button" className="ghost small icon-btn" onClick={() => setComposing(true)}>
+									<IconSparkles size={13} /> {stageTab === "outline" ? "AI 写提纲" : "AI 写稿"}
+								</button>
 								<button type="button" className="secondary small" onClick={() => (editing ? finishEditing() : setEditing(true))}>
 									{editing ? "完成编辑" : "编辑稿/提纲"}
 								</button>
@@ -848,6 +856,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			<div className="studio-body">
 				<section className="stage">
 					{editing && stageTab !== "wave" ? (
+						<div className="script-edit">
 						<textarea
 							className="script-editor"
 							value={script}
@@ -860,6 +869,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							onChange={(event) => commit({ ...project, script: event.target.value }, { coalesce: "script" })}
 							style={{ fontSize: Math.max(16, Math.round(fontSize * 0.55)) }}
 						/>
+						{script.trim() && <Markdown className="script-preview" text={script} />}
+						</div>
 					) : stageTab === "wave" ? (
 						<LiveWaveformStage
 							sources={sources}
@@ -876,7 +887,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							paused={paused}
 							elapsed={elapsed}
 							onInsertTemplate={(tpl) => commit({ ...project, script: tpl })}
+							onChange={(text) => commit({ ...project, script: text })}
 							onEditScript={() => setEditing(true)}
+							onCompose={() => setComposing(true)}
 							onTopicActivate={(title) => dropMarker("chapter", title)}
 						/>
 					) : hasScript ? (
@@ -907,8 +920,11 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							<h3>还没有稿子</h3>
 							<p className="muted">有稿子可以开 AI 跟读提词；只想自由聊，直接点「开始录音」，录音时下方会显示实时波形。</p>
 							<div className="row">
-								<button type="button" className="primary" onClick={() => setEditing(true)}>
-									写稿子
+								<button type="button" className="primary icon-btn" onClick={() => setComposing(true)}>
+									<IconSparkles size={14} /> AI 写稿
+								</button>
+								<button type="button" className="secondary" onClick={() => setEditing(true)}>
+									自己写
 								</button>
 								<button type="button" className="secondary" onClick={() => setStageTab("outline")}>
 									写提纲
@@ -944,7 +960,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				recording={phase === "recording"}
 				cueCount={cueCount}
 				onTrigger={triggerSoundboard}
-				onNotice={(msg) => notify(msg)}
+				onManage={onManageSounds}
 			/>
 
 			<footer className="studio-controls">
@@ -1052,10 +1068,10 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						className={`ghost small icon-btn soundboard-toggle ${soundboardOpen ? "active" : ""}`}
 						aria-expanded={soundboardOpen}
 						onClick={toggleSoundboard}
-						title="展开或收起快捷音效垫（快捷键 1–6 随时可用）"
+						title="展开或收起音效（快捷键 1–9、0 随时可用）"
 					>
 						<IconMusic size={13} />
-						音效垫
+						音效
 						{phase === "recording" && cueCount > 0 && <span className="sb-count">{cueCount}</span>}
 					</button>
 					<div className="heard" aria-live="off">
@@ -1140,6 +1156,14 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					}
 				</div>
 			</footer>
+			{composing && (
+				<AiComposeDialog
+					kind={stageTab === "outline" ? "outline" : "script"}
+					current={script}
+					onApply={(text) => commit({ ...project, script: text })}
+					onClose={() => setComposing(false)}
+				/>
+			)}
 		</div>
 	);
 }

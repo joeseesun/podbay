@@ -385,7 +385,10 @@ export interface PrompterStatus {
 
 export interface SoundboardPadInfo {
 	id: string;
+	/** 显示名：用户改过用用户的 */
 	name: string;
+	builtinName: string;
+	/** 换成了自己的音频 */
 	custom: boolean;
 }
 
@@ -540,6 +543,8 @@ export const api = {
 	listSoundboardPads: () => invoke<SoundboardPadInfo[]>("list_soundboard_pads"),
 	setSoundboardPad: (padId: string, sourcePath: string | null) =>
 		invoke<boolean>("set_soundboard_pad", { padId, sourcePath }),
+	setSoundboardName: (padId: string, name: string | null) => invoke<void>("set_soundboard_name", { padId, name }),
+	previewSoundboard: (padId: string) => invoke<void>("preview_soundboard", { padId }),
 	triggerSoundboard: (projectId: string, padId: string, elapsed?: number | null) =>
 		invoke<number>("trigger_soundboard", { projectId, padId, elapsed: elapsed ?? null }),
 	savePosterPng: (path: string, pngBase64: string) => invoke<string>("save_poster_png", { path, pngBase64 }),
@@ -555,6 +560,9 @@ export const api = {
 	transcribe: (projectId: string, trackIds: string[], engine?: string) =>
 		invoke<string>("transcribe", { projectId, trackIds, engine: engine ?? null }),
 	aiReview: (projectId: string, trackIds: string[]) => invoke<string>("ai_review", { projectId, trackIds }),
+	/** 录音室「AI 写」：kind 为 outline 写提纲（# 话题 + - 要点），否则写口播稿；返回 Markdown */
+	aiCompose: (kind: "script" | "outline", instruction: string, current: string) =>
+		invoke<string>("ai_compose", { kind, instruction, current }),
 	aiShowNotes: (projectId: string, style?: ShowNotesStyle) =>
 		invoke<string>("ai_show_notes", { projectId, style: style ?? null }),
 	enhanceTrack: (projectId: string, trackId: string, options: EnhanceOptions) =>
