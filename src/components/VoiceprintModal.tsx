@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,notify,voiceprint} 与 Icons
- * [OUTPUT]: 导出 VoiceprintThumb 缩略图组件与 VoiceprintModal 声纹画预览及 PNG 导出弹窗
- * [POS]: 节目库「作品墙」（PRODUCT.md §8.2）的视觉组件：异步缓存加载特征并在 Canvas 绘制确定性声纹画，提供三种画风切换与 1600px PNG 导出
+ * [OUTPUT]: 导出 VoiceprintThumb 缩略图组件与 VoiceprintModal 背景纹理预览及 PNG 导出弹窗
+ * [POS]: 节目库「作品墙」视觉组件：异步缓存加载特征并在 Canvas 绘制确定性出版级背景纹理，提供四种纹理切换与 1600px PNG 导出
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -122,13 +122,13 @@ export function VoiceprintModal({ project, features, style, onStyleChange, onClo
 				? await voiceprintCoverPng(features, style, { size: 1600, title: project.name, meta })
 				: voiceprintPng(features, style, 1600);
 			const safe = (project.name || "podcast").replace(/[\\/:*?"<>|]/g, "_");
-			const filename = `${safe}-声纹画-${style}.png`;
+			const filename = `${safe}-背景纹理-${style}.png`;
 			if ((window as { __DEV_MOCK__?: boolean }).__DEV_MOCK__) {
 				const link = document.createElement("a");
 				link.href = dataUrl;
 				link.download = filename;
 				link.click();
-				notify(`已生成声纹画 PNG（${filename}）`);
+				notify(`已生成背景纹理 PNG（${filename}）`);
 				return;
 			}
 			const path = await save({
@@ -138,7 +138,7 @@ export function VoiceprintModal({ project, features, style, onStyleChange, onClo
 			if (!path) return;
 			await api.savePosterPng(path, dataUrl);
 			setLastPath(path);
-			notify(`声纹画已导出到 ${path}`);
+			notify(`背景纹理已导出到 ${path}`);
 		} catch (failure) {
 			notify(errorText(failure), { kind: "error" });
 		} finally {
@@ -148,9 +148,9 @@ export function VoiceprintModal({ project, features, style, onStyleChange, onClo
 
 	return (
 		<div className="modal-backdrop" onClick={onClose}>
-			<div className="modal vp-modal" role="dialog" aria-modal="true" aria-label="声纹画预览与导出" onClick={(e) => e.stopPropagation()}>
+			<div className="modal vp-modal" role="dialog" aria-modal="true" aria-label="背景纹理预览与导出" onClick={(e) => e.stopPropagation()}>
 				<div className="modal-head">
-					<h2 className="grow">{project.name} · 声纹画</h2>
+					<h2 className="grow">{project.name} · 背景纹理</h2>
 					<button type="button" className="ghost icon" onClick={onClose} aria-label="关闭">
 						<IconX size={15} />
 					</button>
@@ -161,7 +161,7 @@ export function VoiceprintModal({ project, features, style, onStyleChange, onClo
 				</div>
 
 				<div className="vp-controls">
-					<div className="segmented" role="group" aria-label="声纹画风">
+					<div className="segmented" role="group" aria-label="背景纹理风格">
 						{VOICEPRINT_STYLES.map((item) => (
 							<button key={item.id} type="button" className={style === item.id ? "active" : ""} onClick={() => onStyleChange(item.id)}>
 								{item.label}

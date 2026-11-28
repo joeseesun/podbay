@@ -27,7 +27,7 @@ cd podbay && bun install && bun run tauri dev
 - **删字即剪声**：基于词级时间轴的非破坏性剪辑引擎，选中口水词、口误重录或冗余段落直接删除，音频自动交叉淡化收拢。
 - **开箱即用的声音医生**：内置纯 Rust 推理的 **DeepFilterNet3** 神经降噪（8 MB 模型编译进二进制）与 **RNNoise**，支持同响度「处理后 / 原声 / 去掉的杂音」三模式对比试听与真实响度限幅。
 - **一档多期播客管理**：支持多档播客独立管理，每档节目拥有专属封面视觉、期号前缀、术语表、Show Notes 固定尾注与片头/片尾声音标识；侧栏支持右键原生菜单、原地重命名、复制设置与跨播客移动单集。
-- **9 种现代播客封面 + 3 套声纹艺术画 + 一键发布包**：内置 9 套克制高辨识度封面版式 × 8 套配色 × 自定义背景/强调/文字取色 × 纯色 / 声纹画（流光声浪、星环声纹、极简音律） / 上传本地图片底图，并支持 55px 手机小图实测；导出 MP3/M4A/FLAC 时自动通过 FFmpeg 写入 ID3 元数据与 1:1 封面，还可一键打包音频 + 封面 + Show Notes + 字幕。
+- **9 种现代播客封面 + 4 套出版级背景纹理 + 一键发布包**：内置 9 套克制高辨识度封面版式 × 8 套配色 × 自定义背景/强调/文字取色 × 纯色 / 背景纹理（流光丝绸、弥散光影、长虹玻璃、印刷纸纹，自动跟随当前配色生成） / 上传本地图片底图，并支持 55px 手机小图实测；导出 MP3/M4A/FLAC 时自动通过 FFmpeg 写入 ID3 元数据与 1:1 封面，还可一键打包音频 + 封面 + Show Notes + 字幕。
 - **零门槛 FFmpeg 托管**：自动探测本机 FFmpeg（并可复用已安装的 SubCast 托管目录），缺失或版本过旧时可在设置中一键下载安装与校验。
 
 ---
@@ -90,13 +90,13 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
 
 ---
 
-## 9 种现代封面版式与声纹艺术画
+## 9 种现代封面版式与 4 套背景纹理
 
 发布台内置「封面工作室」，覆盖主流播客频道的现代极简视觉体系，并实时提供 **55px 手机客户端列表小图实测**：
 
 - **9 种版式**：`报刊网格`、`留白中轴`、`现代色带`、`瑞士网格`、`杂志特刊`、`上下分栏`、`画廊画框`、`柔和光晕`、`全幅底图`
 - **8 套预设配色 + 自由取色**：温润宣纸 / 极简纯白 / 深空黑曜 / 青瓷留白 / 焦糖暗房 / 杂志丹红 / 克莱因蓝 / 复古墨绿，支持独立自定义背景色、强调色与文字色，自动适配高对比辅助色
-- **全版式通用底图与 3 套声纹艺术画**：支持 `纯色`、`声纹画`（按本期音频能量、说话人轮次与音高确定性生成 `流光声浪` / `星环声纹` / `极简音律`）、`上传本地图片`（含 `0%–85%` 护字遮罩滑块）
+- **全版式通用底图与 4 套出版级背景纹理**：支持 `纯色`、`背景纹理`（`流光丝绸` / `弥散光影` / `长虹玻璃` / `印刷纸纹`，自动跟随当前封面配色并结合本期节奏生成独一无二的层次）、`上传本地图片`（含 `0%–85%` 遮罩/纹理柔化滑块）
 - **本地打包开源中文字体**：内置 **霞鹜文楷（LXGW WenKai）**、**思源宋体（Noto Serif SC）**、**思源黑体（Noto Sans SC）** 与 **JetBrains Mono**，离线渲染不回退系统默认字体
 
 ---
@@ -201,7 +201,7 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
 - **Text-based Non-Destructive Editing**: Edit audio like editing a document. Delete filler words, stutters, or retakes directly from the word-aligned transcript with automatic crossfades and multi-track timeline control.
 - **Built-in Voice Doctor**: Pure-Rust **DeepFilterNet3** neural denoising (`tract`, model embedded) + **RNNoise**, loudness normalization (-16 LUFS), true-peak limiter, and loudness-matched `Processed / Original / Removed Noise` comparison playback.
 - **Multi-Show Management**: Organize multiple shows with per-show branding, episode prefixes, glossaries, recurring Show Notes footers, native sidebar right-click menus, inline rename, and cross-show episode moves.
-- **Curated Cover Studio & One-Click Publish Bundle**: 9 modern podcast cover layouts × 8 palettes + custom background/accent/text color pickers + Solid / Generative Voiceprint (`Wave`, `Halo`, `Spectrum`) / Local Photo backgrounds with adjustable scrim, plus real-time 55px mobile thumbnail preview. Automatically embeds 1:1 artwork and ID3 metadata into MP3/M4A/FLAC via FFmpeg and exports a complete release bundle.
+- **Curated Cover Studio & One-Click Publish Bundle**: 9 modern podcast cover layouts × 8 palettes + custom background/accent/text color pickers + Solid / Editorial Background Textures (`Silk Wave`, `Mesh Aura`, `Reeded Glass`, `Fine Paper` adapting dynamically to the selected palette) / Local Photo backgrounds with adjustable scrim, plus real-time 55px mobile thumbnail preview. Automatically embeds 1:1 artwork and ID3 metadata into MP3/M4A/FLAC via FFmpeg and exports a complete release bundle.
 - **Managed FFmpeg Diagnostics**: Automatically discovers system or reusable FFmpeg installations and provides one-click managed download/update in Settings.
 
 ## Quick Start (macOS)

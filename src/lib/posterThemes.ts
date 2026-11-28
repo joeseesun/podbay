@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { CoverLayout, CoverStyle, VoiceprintFeatures } from "./api";
-import type { VoiceprintStyle } from "./voiceprint";
+import type { TexturePalette, VoiceprintStyle } from "./voiceprint";
 
 export type RatioId = "1:1" | "3:4" | "16:9";
 export type FontId = "sans" | "serif" | "wenkai";
@@ -159,7 +159,7 @@ export const COVER_LAYOUTS: LayoutMeta[] = [
 	{ id: "split", label: "上下分栏", desc: "顶栏视窗，层次分明" },
 	{ id: "gallery", label: "画廊画框", desc: "精致画窗，静谧克制" },
 	{ id: "aurora", label: "柔和光晕", desc: "弥散柔光，现代精选" },
-	{ id: "voiceprint", label: "全幅底图", desc: "全出血声纹或照片" },
+	{ id: "voiceprint", label: "全幅底图", desc: "全出血纹理或照片" },
 ];
 
 export interface PosterSpec {
@@ -225,6 +225,65 @@ export function isDarkColor(hex: string): boolean {
 		return n <= 0.03928 ? n / 12.92 : Math.pow((n + 0.055) / 1.055, 2.4);
 	});
 	return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.36;
+}
+
+function mixHex(a: string, b: string, ratio: number): string {
+	const ra = parseHex(a);
+	const rb = parseHex(b);
+	if (!ra || !rb) return a;
+	const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+	const out = [0, 1, 2].map((i) => clamp(ra[i] * (1 - ratio) + rb[i] * ratio));
+	return `#${out.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function rotateHueRgb(hex: string, deg: number): string {
+	const rgb = parseHex(hex);
+	if (!rgb) return hex;
+	const r = rgb[0] / 255;
+	const g = rgb[1] / 255;
+	const b = rgb[2] / 255;
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	const l = (max + min) / 2;
+	let h = 0;
+	let s = 0;
+	if (max !== min) {
+		const d = max - min;
+		s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+		if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+		else if (max === g) h = (b - r) / d + 2;
+		else h = (r - g) / d + 4;
+		h /= 6;
+	}
+	// 无彩色（如黑白灰）时给一点柔和冷暖偏移，让纹理依然有层次
+	const effS = s < 0.08 ? 0.24 : Math.min(0.75, s);
+	const effH = (((s < 0.08 ? 0.58 : h) + deg / 360) % 1 + 1) % 1;
+	const hue2rgb = (p: number, q: number, t: number) => {
+		const tt = ((t % 1) + 1) % 1;
+		if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+		if (tt < 1 / 2) return q;
+		if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+		return p;
+	};
+	const q = l < 0.5 ? l * (1 + effS) : l + effS - l * effS;
+	const p = 2 * l - q;
+	const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, "0");
+	return `#${toHex(hue2rgb(p, q, effH + 1 / 3))}${toHex(hue2rgb(p, q, effH))}${toHex(hue2rgb(p, q, effH - 1 / 3))}`;
+}
+
+/** 从当前封面主题派生和谐的背景纹理色板，使纹理始终与用户所选色板/自定义色自然融合 */
+export function deriveTexturePalette(theme: CoverTheme): TexturePalette {
+	const primary = theme.accent;
+	const warmBuddy = rotateHueRgb(primary, 36);
+	const coolBuddy = rotateHueRgb(primary, -42);
+	const softNeutral = mixHex(primary, theme.ink, 0.35);
+	return {
+		dark: theme.dark,
+		bgTop: theme.bg,
+		bgBottom: theme.bg2,
+		ink: theme.ink,
+		accents: [primary, coolBuddy, warmBuddy, softNeutral],
+	};
 }
 
 /** 合并预设主题与用户自定义背景/强调/文字色，保持 muted / line / accentInk 视觉和谐 */
