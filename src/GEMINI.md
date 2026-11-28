@@ -27,6 +27,8 @@ lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/as
 lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）
 lib/sources.ts: 录制台音源纯函数：autoSources（有几支麦配几条，按 probe 跳过静音设备、合并相同声道）、withNewDevices（新插的麦）、addSourceTo / splitStereo（双声道拆左右）、channelLabel、MirrorWatch（两条声音一样的检测）
 lib/sources.test.ts: 音源纯函数单测
+lib/inputs.ts: 每位说话人用哪支麦的唯一记录处：按音轨名存本机 localStorage（设备名只在这台电脑有意义），跨节目沿用；录制台开录时每路写回，剪辑台补录前按行名取；pickInput 在设备拔掉时退回主麦、再退回系统默认麦并说出来
+lib/inputs.test.ts: 按名字记麦、只改一行、旧版主麦兼容与 pickInput 退回规则单测
 lib/defaults.test.ts: 新音轨取默认处理、旧设置回落默认值的单测
 lib/sounds.ts: 音效格子的唯一来源：padKey（第 1–9 格配数字键 1–9，第 10 格配 0）与 useSoundPads（从后端读 10 格名字与来源）；录制台音效栏与设置「音效」分区共用
 lib/markdown.tsx: 极简 Markdown 渲染（标题、列表、引用、粗斜体、行内代码），直接产出 React 元素不拼 HTML；用在稿子预览、提纲卡片与 AI 生成结果
@@ -47,7 +49,7 @@ lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改�
 lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
 lib/voiceRows.ts: 一行人声的处理状态纯函数（用到哪些录音、最近的实测结果、是否待补处理），声音卡片与自动补处理共用
 lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么；默认处理开着自动降噪时，从没处理过、用处理后声音的行也自动处理
-lib/useQuickRecord.ts: 剪辑台里随时录音：用上次的主麦从播放头录进一行，录完换上节目、选中新段、按需转写；录完是否转写由默认处理的自动整理开关决定
+lib/useQuickRecord.ts: 剪辑台里随时录音：用这一行记下的麦（lib/inputs）从播放头录进一行，录音中 setGain 实时调录音音量，录完换上节目、选中新段、按需转写；录完是否转写由默认处理的自动整理开关决定
 lib/nativeMenu.ts: 弹系统原生菜单的唯一入口（不被容器裁切），传入按钮矩形时按条目数估高、放得下就向上弹；浏览器开发环境返回 false 由调用方退回 DOM 菜单
 lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建「音轨 N」，不分人声音乐），新建音轨的唯一出处；新行的处方、原声/处理后与闪避取默认处理（DEFAULT_ENHANCE 实际定义在 defaults.ts）
 lib/fixtures.ts: 测试与 devMock 共用的节目样板（一行一段录音），与后端 src-tauri/src/fixtures.rs 同形
@@ -77,10 +79,11 @@ components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、�
 components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch 与搜索条
 components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录制、导入或双声道导入，未转写时给出音轨数、时长、引擎与「转写文稿」
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
-components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分、删除、● 录音、＋ 插入音频）、视图切换、选区动作与画布联动；片段属性在右侧检查器
+components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分 (S)、删除 (⌫)、＋ 插入音频；录音从音轨头 ● 开始，录音中这里只显示计时与停止）、「原始录音 / 加工后」视图切换（默认原始录音）、选区动作与画布联动；片段属性在右侧检查器
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
-components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行、静音、音量、录音与音乐段数）；⋯ 向上弹、右键原地弹系统原生菜单（插入录音文件、插入音乐或音效、转成文字、降噪与音色、拍手对齐、闪避、上移下移、删除这条音轨），只列看得懂的动作；点行空白处选中这一行
+components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边
+components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行（右键 ● 打开 InputPopover 选补录用的麦）、静音、音量、录音与音乐段数）；⋯ 向上弹、右键原地弹系统原生菜单（补录用的麦、插入录音文件、插入音乐或音效、转成文字、降噪与音色、拍手对齐、闪避、上移下移、删除这条音轨），只列看得懂的动作；点行空白处选中这一行
 components/ClipInspector.tsx: 音乐片段检查器（标题带拆分、删除；基础：音量、淡入、淡出滑块 + 数值框；所在音轨：说话时压低）
 components/VoiceClipInspector.tsx: 人声片段检查器（标题带拆分、删除；基础：音量、淡入、淡出；声音：跟随整行/处理后/原声），与 ClipInspector 同一套字段
 components/Panels.tsx: MusicSection（检查器「本期」页的背景配乐：音乐轨音量与闪避、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel

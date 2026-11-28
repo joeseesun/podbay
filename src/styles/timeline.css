@@ -1205,3 +1205,24 @@
 		background-clip: border-box;
 	}
 }
+
+/* 工具按钮后的快捷键：跟在文字后，淡一档，不抢主文字 */
+.tl-key {
+	font: inherit;
+	font-size: 11px;
+	color: var(--muted);
+	background: none;
+	border: 0;
+	padding: 0;
+}
+
+/* 音轨头的「补录用的麦」弹层：固定定位贴在那一行右边 */
+.tl-input-pop {
+	width: 280px;
+	padding: 12px;
+	gap: 10px;
+}
+
+.tl-input-pop select {
+	width: 100%;
+}

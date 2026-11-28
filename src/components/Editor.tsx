@@ -74,7 +74,8 @@ interface Props {
 export function Editor({ initial, initialStage, settingsVersion, onBack, onSettings }: Props) {
 	const handle = useProject(initial);
 	const { project, timeline, commit } = handle;
-	const [mode, setMode] = useState<ViewMode>("edited");
+	/** 时间线默认看原始录音：刚录完先看清每一段，加工后的样子点一下切 */
+	const [mode, setMode] = useState<ViewMode>("original");
 	const [pps, setPps] = useState(24);
 	const [fitSignal, setFitSignal] = useState(0);
 	const [selection, setSelection] = useState<Span | null>(null);
@@ -844,6 +845,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onSplitVoiceClip={splitSelectedVoiceClip}
 					onDeleteVoiceClip={deleteSelectedVoiceClip}
 					onRecordInto={(trackId) => quick.toggle(trackId)}
+					onRecordGain={quick.setGain}
 					onInsertAudio={(trackId) => void importFiles("voice", false, trackId)}
 					recordRowId={recordRowId}
 					recording={Boolean(quick.recording)}

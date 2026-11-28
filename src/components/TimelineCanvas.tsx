@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceClips；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
  * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
- * [POS]: 多轨波形画布，支持剪辑后/原始双视图、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪；
+ * [POS]: 多轨波形画布，支持原始录音/加工后双视图（默认原始录音）、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪；
  *        人声行按 VoiceClip 一块块画：底色、窗口内波形、分界、选中描边、淡入淡出斜线；点人声波形选中所在片段（同时照常定位播放头）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */

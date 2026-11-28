@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/useProject、Icons 与 TimelineCanvas 布局常量
- * [OUTPUT]: 导出 TrackHeaders 组件：新建音轨（不分人声音乐）、每行的命名、● 录到这一行、静音、音量、⋯ 菜单（插入人声音频、插入音乐、转写、声音处理、闪避、对齐微调、排序、删除）
+ * [INPUT]: 依赖 lib/api、lib/useProject、InputPopover、Icons 与 TimelineCanvas 布局常量
+ * [OUTPUT]: 导出 TrackHeaders 组件：新建音轨（不分人声音乐）、每行的命名、● 录到这一行（右键 ● 选补录用的麦）、静音、音量、⋯ 菜单（补录用的麦、插入人声音频、插入音乐、转写、声音处理、闪避、对齐微调、排序、删除）
  * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口。
  *        点人声轨的空白处 = 选中这条轨，右侧「声音」页定位到这位说话人的卡片（先选中、再处理）。不提供独奏与声像
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -11,6 +11,7 @@ import { type MenuAction, popupNativeMenu } from "../lib/nativeMenu";
 import { blankTrack } from "../lib/tracks";
 import type { QuickRecording } from "../lib/useQuickRecord";
 import type { ProjectHandle } from "../lib/useProject";
+import { InputPopover } from "./InputPopover";
 import { IconMore, IconPlus, IconVolume, IconVolumeOff } from "./Icons";
 import { laneHeight, RULER, trackColor } from "./TimelineCanvas";
 
@@ -31,6 +32,8 @@ interface Props {
 	recordRowId: string | null;
 	onImportMusic: (trackId?: string) => void;
 	onAlignClap?: () => void;
+	/** 录音中改录音音量 */
+	onRecordGain: (gainDb: number) => void;
 }
 
 /** DOM 菜单（只在没有原生菜单的浏览器开发环境出现）：固定定位在按钮旁，放不下就往上翻 */
@@ -108,8 +111,16 @@ export function TrackHeaders({
 	onInsertAudio,
 	liveRecording,
 	recordRowId,
+	onRecordGain,
 }: Props) {
 	const [menu, setMenu] = useState<{ trackId: string; anchor: DOMRect } | null>(null);
+	/** 哪一行在看「补录用的麦」弹层，贴在那一行音轨头右边 */
+	const [inputFor, setInputFor] = useState<{ trackId: string; anchor: DOMRect } | null>(null);
+	const rows = useRef(new Map<string, HTMLDivElement>());
+	const openInput = (trackId: string) => {
+		const anchor = rows.current.get(trackId)?.getBoundingClientRect();
+		if (anchor) setInputFor({ trackId, anchor });
+	};
 	/** 先弹原生菜单（不会被裁切）；浏览器开发环境退回 DOM 菜单 */
 	const openMenu = async (trackId: string, anchor: DOMRect, actions: MenuAction[], above = false) => {
 		if (!(await popupNativeMenu(actions, above ? anchor : undefined))) setMenu({ trackId, anchor });
@@ -152,6 +163,7 @@ export function TrackHeaders({
 				const voice = track.voiceClips.length > 0;
 				// 只放常用、一看就懂的：放东西进来、转文字、调声音、排序、删除。录音在 ● 上
 				const actions: MenuAction[] = [
+					{ label: "补录用的麦…", run: () => openInput(track.id) },
 					{ label: "插入录音文件…", run: () => onInsertAudio(track.id) },
 					{ label: "插入音乐或音效…", run: () => onImportMusic(track.id) },
 					...(voice
@@ -172,6 +184,10 @@ export function TrackHeaders({
 				return (
 					<div
 						key={track.id}
+						ref={(node) => {
+							if (node) rows.current.set(track.id, node);
+							else rows.current.delete(track.id);
+						}}
 						className={`track-header ${selectedTrackId === track.id ? "selected" : ""} ${live ? "recording" : ""}`}
 						style={{ height: laneHeight(track) }}
 						onContextMenu={(event) => {
@@ -197,9 +213,14 @@ export function TrackHeaders({
 								className={`toggle icon th-record ${live ? "on" : ""}`}
 								aria-pressed={Boolean(live)}
 								aria-label={live ? "停止录音" : "从播放头录进这条音轨"}
-								title={live ? "停止录音（再点一次、空格或 Esc）" : "从播放头录进这条音轨"}
+								title={live ? "停止录音（再点一次、空格或 Esc）；右键调录音音量" : "从播放头录进这条音轨；右键选补录用的麦"}
 								disabled={Boolean(liveRecording) && !live}
 								onClick={() => onRecordInto(track.id)}
+								onContextMenu={(event) => {
+									event.preventDefault();
+									event.stopPropagation();
+									openInput(track.id);
+								}}
 							>
 								<span className="th-record-dot" aria-hidden />
 							</button>
@@ -224,6 +245,15 @@ export function TrackHeaders({
 							</button>
 							{menu?.trackId === track.id && (
 								<Menu label={`${track.name} 操作`} anchor={menu.anchor} onClose={() => setMenu(null)} actions={actions} />
+							)}
+							{inputFor?.trackId === track.id && (
+								<InputPopover
+									rowName={track.name}
+									live={live ? (liveRecording?.source ?? null) : null}
+									anchor={inputFor.anchor}
+									onClose={() => setInputFor(null)}
+									onLiveGain={onRecordGain}
+								/>
 							)}
 						</div>
 						<label className="th-row th-slider">

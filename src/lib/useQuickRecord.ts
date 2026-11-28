@@ -1,8 +1,9 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/api/event 的 listen；依赖 react；依赖 lib/api 的录音、设备与转写调用；依赖 lib/stores 的 playback；依赖 lib/timeline 的 outputToSession
- * [OUTPUT]: 导出 useQuickRecord 钩子、QuickRecording 类型与 rememberSource（录制台开录时记下主麦）
+ * [INPUT]: 依赖 @tauri-apps/api/event 的 listen；依赖 react；依赖 lib/api 的录音、设备与转写调用；依赖 lib/inputs 的 savedInput/pickInput；依赖 lib/stores 的 playback；依赖 lib/timeline 的 outputToSession
+ * [OUTPUT]: 导出 useQuickRecord 钩子（recording、toggle、stop、setGain）与 QuickRecording 类型
  * [POS]: 剪辑台里的「随时录音」（DESIGN.md §4.6）：不离开剪辑台，从播放头录进一行。
- *        用录制台上次的主麦，没有就用系统默认麦；不边录边放（不保证戴了耳机）。
+ *        用这一行记下的麦（lib/inputs，按行名），没记过用主麦，再没有用系统默认麦；设备拔了会说一声。
+ *        录音中可经 setGain 实时改录音音量。不边录边放（不保证戴了耳机）。
  *        录完：换上后端返回的节目，「默认处理」开着自动转写时转写新的一段，并把新片段交给调用方选中；补处理由 useAutoEnhance 负责
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -10,29 +11,9 @@ import { processingDefaults } from "./defaults";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type LevelEvent, type Project, type ProjectView, type SourceSpec, type Timeline } from "./api";
+import { pickInput, savedInput } from "./inputs";
 import { playback } from "./stores";
 import { outputToSession } from "./timeline";
-
-const LAST_SOURCE = "studio.lastSource";
-
-/** 录制台开录时调用：记下第一路音源，供剪辑台随时录音沿用 */
-export function rememberSource(source: SourceSpec | undefined) {
-	if (!source) return;
-	try {
-		localStorage.setItem(LAST_SOURCE, JSON.stringify(source));
-	} catch {
-		// 存不下就算了：下次用系统默认麦
-	}
-}
-
-function lastSource(): SourceSpec | null {
-	try {
-		const raw = localStorage.getItem(LAST_SOURCE);
-		return raw ? (JSON.parse(raw) as SourceSpec) : null;
-	} catch {
-		return null;
-	}
-}
 
 export interface QuickRecording {
 	/** 录进哪一行；null = 按音源名放到同名行或新行 */
@@ -43,6 +24,8 @@ export interface QuickRecording {
 	stopping: boolean;
 	/** 每 50 毫秒一个电平（0–1），画录音中的实时波形 */
 	levels: number[];
+	/** 正在用的麦；录音按钮旁的菜单显示它，改音量时实时生效 */
+	source: SourceSpec;
 }
 
 interface Options {
@@ -75,17 +58,11 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 		const { project, timeline, say, fail } = latest.current;
 		try {
 			const row = project.tracks.find((track) => track.id === trackId);
-			const devices = await api.listInputDevices();
-			const remembered = lastSource();
-			const device = devices.find((item) => item.name === remembered?.device) ?? devices.find((item) => item.isDefault) ?? devices[0];
-			if (!device) return say("没有找到麦克风。", "error");
-			const source: SourceSpec = {
-				device: device.name,
-				channel: remembered?.device === device.name ? remembered.channel : null,
-				name: row?.name ?? remembered?.name ?? "主持人",
-				gainDb: remembered?.device === device.name ? remembered.gainDb : 0,
-				muted: false,
-			};
+			const name = row?.name ?? "主持人";
+			const picked = pickInput(await api.listInputDevices(), savedInput(name), name);
+			if (!picked) return say("没有找到麦克风。", "error");
+			const { source, missing } = picked;
+			if (missing) say(`没找到「${missing}」，这次用「${source.device}」录`);
 			await api.pause();
 			const at = playback.get().time;
 			await api.startRecording({
@@ -98,7 +75,7 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 				includeRetro: false,
 				trackId,
 			});
-			setRecording({ trackId, start: outputToSession(timeline, at), elapsed: 0, stopping: false, levels: [] });
+			setRecording({ trackId, start: outputToSession(timeline, at), elapsed: 0, stopping: false, levels: [], source });
 		} catch (error) {
 			fail(error);
 		}
@@ -134,5 +111,11 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 		[recording, start, stop],
 	);
 
-	return { recording, toggle, stop };
+	/** 录音中改录音音量：只有一路，就是第 0 路 */
+	const setGain = useCallback((gainDb: number) => {
+		setRecording((current) => (current ? { ...current, source: { ...current.source, gainDb } } : current));
+		void api.setRecordSource(0, false, gainDb).catch(latest.current.fail);
+	}, []);
+
+	return { recording, toggle, stop, setGain };
 }

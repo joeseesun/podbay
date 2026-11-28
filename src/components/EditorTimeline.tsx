@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、TrackHeaders、TimelineCanvas 与 Icons
+ * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、QuickInputMenu、TrackHeaders、TimelineCanvas 与 Icons
  * [OUTPUT]: 导出 EditorTimeline 可拖拽高度的多轨时间线面板组件
- * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分、删除、● 录音、＋ 插入音频）、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
+ * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分 (S)、删除 (⌫)、＋ 插入音频；录音中显示计时与停止）、「原始录音 / 加工后」视图切换、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Clip, Project, Span, Take, Timeline, Track, VoiceClip } from "../lib/api";
@@ -32,6 +32,8 @@ interface Props {
 	onDeleteVoiceClip: () => void;
 	/** 录进哪一行；null = 没有人声行，按音源名新建 */
 	onRecordInto: (trackId: string | null) => void;
+	/** 录音中改录音音量 */
+	onRecordGain: (gainDb: number) => void;
 	onInsertAudio: (trackId: string | null) => void;
 	/** 工具条 ● 与 ＋ 作用的行：选中的行，没选就是第一位说话人 */
 	recordRowId: string | null;
@@ -79,6 +81,7 @@ export function EditorTimeline({
 	onSplitVoiceClip,
 	onDeleteVoiceClip,
 	onRecordInto,
+	onRecordGain,
 	onInsertAudio,
 	recordRowId,
 	recording,
@@ -106,7 +109,6 @@ export function EditorTimeline({
 	onImportMusic,
 	onAlignClap,
 }: Props) {
-	const recordRowName = project.tracks.find((track) => track.id === recordRowId)?.name ?? null;
 	return (
 		<>
 			<div
@@ -123,39 +125,46 @@ export function EditorTimeline({
 							className="ghost small icon-btn"
 							disabled={!clipInfo && !voiceClipInfo}
 							onClick={voiceClipInfo ? onSplitVoiceClip : onSplitClip}
-							title="在播放头处把选中的片段拆成两段 (S)"
+							title="在播放头处把选中的片段拆成两段"
 						>
-							<IconScissors size={14} /> 拆分
+							<IconScissors size={14} /> 拆分 <kbd className="tl-key">(S)</kbd>
 						</button>
 						<button
 							type="button"
 							className="ghost small icon-btn"
 							disabled={!clipInfo && !voiceClipInfo}
 							onClick={voiceClipInfo ? onDeleteVoiceClip : onDeleteClip}
-							title="删除选中的片段 (⌫)"
+							title="删除选中的片段"
 						>
-							<IconTrash size={14} /> 删除
+							<IconTrash size={14} /> 删除 <kbd className="tl-key">(⌫)</kbd>
 						</button>
 						<span className="tl-tools-sep" aria-hidden />
-						<button
-							type="button"
-							className={`ghost small icon-btn tl-record ${recording ? "on" : ""}`}
-							onClick={() => onRecordInto(recordRowId)}
-							title={recording ? "停止录音（空格或 Esc）" : "从播放头录进选中的音轨；点音轨左边或空白处可换一条"}
-						>
-							<span className="tl-record-dot" aria-hidden />{" "}
-							{recording ? `停止 ${clock(liveRecording?.elapsed ?? 0)}` : recordRowName ? `录到「${recordRowName}」` : "录音"}
-						</button>
 						<button type="button" className="ghost small icon-btn" onClick={() => onInsertAudio(recordRowId)} title="把音频文件插入到播放头处">
 							<IconPlus size={14} /> 插入音频
 						</button>
+						{/* 录音从每条音轨的 ● 开始；这里只在录的时候显示计时和停止 */}
+						{recording && (
+							<button type="button" className="ghost small icon-btn tl-record on" onClick={() => onRecordInto(recordRowId)} title="停止录音">
+								<span className="tl-record-dot" aria-hidden /> 停止 {clock(liveRecording?.elapsed ?? 0)} <kbd className="tl-key">(空格)</kbd>
+							</button>
+						)}
 					</div>
 					<div className="segmented" role="group" aria-label="时间线视图">
-						<button type="button" className={mode === "edited" ? "active" : ""} onClick={() => onMode("edited")}>
-							剪辑后
-						</button>
-						<button type="button" className={mode === "original" ? "active" : ""} onClick={() => onMode("original")}>
+						<button
+							type="button"
+							className={mode === "original" ? "active" : ""}
+							onClick={() => onMode("original")}
+							title="按录音时间排开，看得到每一段原始录音"
+						>
 							原始录音
+						</button>
+						<button
+							type="button"
+							className={mode === "edited" ? "active" : ""}
+							onClick={() => onMode("edited")}
+							title="剪掉口误和停顿、做过声音处理之后的样子"
+						>
+							加工后
 						</button>
 					</div>
 					<label className="inline small-text">
@@ -206,6 +215,7 @@ export function EditorTimeline({
 						onInsertAudio={onInsertAudio}
 						liveRecording={liveRecording}
 						recordRowId={recordRowId}
+						onRecordGain={onRecordGain}
 					/>
 					{project.tracks.length > 0 ? (
 						<TimelineCanvas
