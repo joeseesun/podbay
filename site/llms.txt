@@ -3,18 +3,19 @@
 > Native macOS podcast production studio built with Tauri 2, Rust, and React 19: multi-mic recording, text-based non-destructive audio editing, built-in DeepFilterNet3 & RNNoise denoising, 9 curated cover layouts with 4 adaptive editorial background textures, ID3 cover embedding, and one-click publish bundles. Free and open source under GNU AGPL-3.0.
 
 ## Requirements
-- Operating system: macOS (Apple Silicon recommended for Whisper Metal acceleration; Intel supported)
-- Build tools: Rust (Edition 2024), Bun, Xcode Command Line Tools
+- Operating system: macOS 12.0+ (prebuilt DMG for Apple Silicon arm64; source build supported on Intel x86_64)
 - Optional: FFmpeg (auto-discovered from system/Homebrew/SubCast or installed via Settings -> General -> FFmpeg)
 
 ## Install (an agent can do this)
-1. Check host architecture and toolchain: `uname -m && bun --version && cargo --version`
-2. Clone repository: `git clone https://github.com/joeseesun/podbay.git ~/podbay && cd ~/podbay`
-3. Install dependencies and build macOS app bundle: `bun install && bun run tauri build --bundles app`
-4. Install into Applications without sudo: `ditto target/release/bundle/macos/泊声.app /Applications/泊声.app`
-5. Verify bundle exists and open: `ls -ld /Applications/泊声.app && open /Applications/泊声.app`
+1. Check host architecture: `uname -m`
+2. On Apple Silicon (arm64), download the fixed latest DMG: `curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg` (GitHub mirror: `https://github.com/joeseesun/podbay/releases/latest/download/Podbay-mac-apple-silicon.dmg`)
+3. Verify SHA-256 against the release manifest (https://podbay.qiaomu.ai/download/latest.json): `shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg`
+4. Mount and copy to Applications without sudo: `hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly && ditto "/Volumes/泊声 Podbay/泊声.app" /Applications/泊声.app && hdiutil detach "/Volumes/泊声 Podbay" -quiet`
+5. Verify code signature and launch: `codesign --verify --deep --strict /Applications/泊声.app && open /Applications/泊声.app`
+6. On Intel (x86_64), clone `https://github.com/joeseesun/podbay.git` and run `bun install && bun run tauri build --bundles app`.
 
 ## Steps the person does themselves
+- If macOS shows a first-launch prompt (Developer ID signed, not yet Apple notarized), right-click 泊声.app -> Open or allow it in System Settings -> Privacy & Security.
 - Grant macOS Microphone access when Podbay launches for the first time.
 - Choose and download local Whisper or Qwen3-ASR models (or managed FFmpeg) inside Settings.
 - Enter optional cloud LLM / ASR API keys directly inside Settings -> AI / ASR (never ask for or store keys in files or chat).
@@ -23,7 +24,8 @@
 - [Homepage](https://podbay.qiaomu.ai/): Chinese product overview and live screenshots
 - [English Homepage](https://podbay.qiaomu.ai/en/): English product overview
 - [Features](https://podbay.qiaomu.ai/features/): Record Studio, Edit Workspace, Voice Doctor, Cover Studio, and Publish Bundle
-- [Install Guide](https://podbay.qiaomu.ai/download/): macOS build instructions and agent handoff prompt
+- [Download](https://podbay.qiaomu.ai/download/): Direct macOS DMG download, SHA-256 manifest, and agent handoff prompt
+- [Release Manifest](https://podbay.qiaomu.ai/download/latest.json): Machine-readable latest version, file size, and SHA-256
 - [FAQ](https://podbay.qiaomu.ai/faq/): Licensing, privacy, local denoising, and FFmpeg management
 - [App Repository](https://github.com/joeseesun/podbay): Full source code (GNU AGPL-3.0)
 - [Website Repository](https://github.com/joeseesun/podbay-site): Static website source code

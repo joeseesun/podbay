@@ -1,5 +1,5 @@
-const CACHE = 'podbay-site-85c2346a-5dcdae63';
-const PRECACHE = ['/', '/features/', '/download/', '/faq/', '/styles.css?v=85c2346a', '/site.js?v=5dcdae63', '/brand/mark.png'];
+const CACHE = 'podbay-site-bb920c09-8d9659af';
+const PRECACHE = ['/', '/features/', '/download/', '/faq/', '/styles.css?v=bb920c09', '/site.js?v=8d9659af', '/brand/mark.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));

@@ -57,6 +57,39 @@
     });
   });
 
+  // Hydrate latest macOS release metadata from /download/latest.json (progressive enhancement).
+  var dlRoot = document.querySelector('[data-downloads]');
+  if (dlRoot && window.fetch) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctrl) setTimeout(function () { ctrl.abort(); }, 6000);
+    fetch('/download/latest.json', ctrl ? { signal: ctrl.signal } : undefined)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        var arm = data.downloads && data.downloads['mac-arm'];
+        var latestEl = document.querySelector('[data-latest]');
+        if (latestEl && data.version) {
+          var prefix = latestEl.getAttribute('data-label') || 'v';
+          latestEl.textContent = prefix + data.version + (data.pub_date ? ' · ' + String(data.pub_date).slice(0, 10) : '');
+        }
+        if (arm) {
+          document.querySelectorAll('[data-dmg-link]').forEach(function (a) {
+            if (arm.url) a.setAttribute('href', arm.url);
+          });
+          document.querySelectorAll('[data-dmg-size]').forEach(function (el) {
+            if (arm.size) el.textContent = (arm.size / 1048576).toFixed(1) + ' MB';
+          });
+          document.querySelectorAll('[data-dmg-sha]').forEach(function (el) {
+            if (arm.sha256) {
+              el.textContent = 'SHA-256: ' + String(arm.sha256).slice(0, 16) + '…';
+              el.setAttribute('title', String(arm.sha256));
+            }
+          });
+        }
+      })
+      .catch(function () {});
+  }
+
   // Lightweight PWA service worker registration.
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', function () {
