@@ -253,7 +253,7 @@ pub async fn show_notes(
     }
     user.push_str("\n逐字稿：\n");
     user.push_str(&transcript);
-    let reply = llm::chat(&settings, prompt, &user, false).await?;
+    let reply = llm::chat(settings, prompt, &user, false).await?;
     Ok(reply
         .trim()
         .trim_start_matches("```markdown")

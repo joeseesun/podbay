@@ -9,20 +9,21 @@ App.tsx: 顶层状态容器，切换节目库与工作台；设置页作为覆�
 main.tsx: 启动入口，依次加载 DEV mock（仅浏览器）、外观、事件桥、原生菜单，再渲染
 fonts.ts: 本地打包字体的唯一来源（文楷、思源宋体/黑体、JetBrains Mono），断网不跳字
 styles.css: 样式入口，按 tokens / modals / home / workbench / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
-styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" 切碳黑（也可加在任意容器上局部强制深色）；data-accent 切强调色（墨色默认）；--rec 朱红只给录音与爆音
+styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" 切碳黑（也可加在任意容器上局部强制深色）；data-accent 切强调色（墨色默认）；--rec 朱红只给录音与爆音；末尾「细节打磨」段：焦点环、选中色、等宽数字、卡片抬起、界面文字不可误选、减少动态（出处见 DESIGN.md 8.x）
 styles/modals.css: 弹窗骨架、预设行、右下角吐司（任务进度与 notify 结果）、快捷键速查与声纹画预览弹窗
-styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行
+styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行；最近删除列表
 styles/workbench.css: 工作台标题栏（返回与节目名间轻分隔、居中三台切换、状态文字、唯一主动作）与发布台三栏版式
 styles/workspace.css: 剪辑台：文稿 680px 版心、墨迹跟随高亮与滑动底色块（.ink-pill）、唯一空状态卡片、选区浮条与顶部切换检查器（308px，无竖轨）
 styles/edit-panels.css: 审阅队列卡片（琥珀虚下划线标出待剪字）、左侧目录与全片概览条
 styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平表，以及录制台骨架、录音态大号计时器与提词器墨迹样式
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片（含添加话题与原地编辑）与音效栏
-styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块）
+styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块、音效列表、AI 服务列表与 ServiceEditor）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
 lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/EnhanceReport/VoiceTimbre/MonitorMode、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
 lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes），把生成的文本时间戳转为结构化节目章节
 lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
+lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/asrReady、默认模型候选 llmChoices（服务商 + 每个本机助手）
 lib/sounds.ts: 音效格子的唯一来源：padKey（第 1–9 格配数字键 1–9，第 10 格配 0）与 useSoundPads（从后端读 10 格名字与来源）；录制台音效栏与设置「音效」分区共用
 lib/markdown.tsx: 极简 Markdown 渲染（标题、列表、引用、粗斜体、行内代码），直接产出 React 元素不拼 HTML；用在稿子预览、提纲卡片与 AI 生成结果
 lib/monitor.ts: 试听模式的唯一来源（选定模式 + 按住 A 临时原声），经 set_monitor 通知后端；换节目时复位为成片
@@ -54,7 +55,7 @@ lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
 lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
-components/Home.tsx: 节目库：侧栏切换当前播客（「新播客」只在侧栏问名字，回车即建并切过去）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、节目列表（阶段：未录音 / 已录音·未转写 / 已转写，时长，修改时间；整行点进剪辑，悬停出重命名/删除/更多）与原生右键菜单；深夜问候放在标题下；环境问题只在异常时提示
+components/Home.tsx: 节目库：侧栏切换当前播客（「新播客」只在侧栏问名字，回车即建并切过去）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（阶段：未录音 / 已录音·未转写 / 已转写，时长，修改时间；整行点进剪辑，悬停出重命名/删除/更多）与原生右键菜单；深夜问候放在标题下；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含目录列表 IconList、静音 IconVolume/IconVolumeOff）
@@ -96,12 +97,14 @@ components/StudioSourcesPane.tsx: 录制台准备态音源面板：设备、单�
 components/SoundboardBar.tsx: 录制台「音效」栏：10 格，快捷键 1–9、0（收起时仍可用），「管理」跳设置「音效」分区
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
-components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow、Disclosure、Saved）
+components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow（radio=false 时只是一行状态 + 动作）、Disclosure、Saved）
 components/SettingsSounds.tsx: 设置「音效」分区：10 格逐个改名、试听、换成自己的音频、恢复内置；数据存在数据目录 soundboard/，所有播客通用
 components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、主播、封面风格、口播模板、术语表，并从内置 20 首曲库直选与试听「声音标识」四件套；自持 Show，不进 Settings
-components/SettingsAppearance.tsx: 外观分区：浅色/深色/跟随系统主题卡与强调色
-components/SettingsAsr.tsx: 转写分区：引擎卡、本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用自哪个软件，可重新查找）、下载、豆包密钥、识别偏好；导出 asrReady
-components/SettingsAi.tsx: AI 分区：服务商预设、OpenAI 兼容连接参数与连通性测试；导出 llmReady
+components/SettingsAppearance.tsx: 外观分区：主题卡（SVG 迷你工作台，固定色值表达那个主题，跟随系统沿对角线分浅深）与强调色
+components/SettingsAsr.tsx: 转写分区：本机 / 云端引擎卡；本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用来源，可下载）；云端服务单选，选中项展开 ServiceEditor；识别偏好
+components/SettingsAi.tsx: AI 分区（照 Capwise）：默认模型、云端服务商（已添加逐个展开编辑，按分组添加）、本机 AI 助手（自动连接、选模型、设为默认、断开、获取并连接）
+components/ServiceEditor.tsx: 一个云端服务的编辑面板（AI 与转写共用）：API Key 与获取链接、地址、模型（常用 + 获取模型列表可搜索）、测试、移除
+components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天
 components/SettingsGeneral.tsx: 剪辑（口水词）、存储（保存位置、运行环境）与关于三个低频分区
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
 components/TaskToasts.tsx: 右下角统一反馈层：进行中的任务合成一张活动卡，完成与取消自动收起，失败单独成卡；notify 只留最新一条（可带撤销），错误全部保留；流水线步骤只在失败时出吐司

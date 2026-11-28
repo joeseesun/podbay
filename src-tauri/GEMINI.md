@@ -3,11 +3,15 @@
 
 Member list
 src/fixtures.rs: 单元测试共用夹具 one_take（一行一段录音），仅 cfg(test) 编译
-src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands、compose 与 pipeline）；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线
-src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写（一个录音文件一个任务）与 enhance_voice（美化一段录音并写回 Take）以 pub(crate) 开放给流水线；import_audio 可把人声插入指定行的播放头处；set_monitor 切换试听模式。录制命令已拆出
+src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands、ai_commands、trash、compose 与 pipeline）；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线、自动连接本机 AI 助手
+src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、多风格文案）；list_projects / open_project 触发旧节目迁移，转写（一个录音文件一个任务；本机或 transcribe_cloud）与 enhance_voice（美化一段录音并写回 Take）以 pub(crate) 开放给流水线；import_audio 可把人声插入指定行的播放头处；set_monitor 切换试听模式。录制命令已拆出
 src/record_commands.rs: 录制台 IPC 命令（设备探测、起停录音与回溯开关、自动设增益试音、崩溃恢复、音效 10 格的换音频/改名/试听、拍手手动对齐）；每路音源录完成为一段 Take，经 place_take 放到指定行或同名行
 src/clap_align.rs: 双系统多轨拍手互相关自动对齐桥接层（按行对齐：用行内第一段录音互相关，整行片段一起挪；读前 3 分钟、处理早开机副轨的全局时间轴右移）
 src/show.rs: 节目（Show，一档节目）的唯一读写层：<根目录>/shows/<id>/show.json 存节目名、主播、封面风格、声音标识、口播模板、术语表；shows/current.txt 记当前节目；migrate/adopt 按 JSON 值只改 showId，把无主或指向已删节目的期归入默认节目，幂等且保留未知字段
+src/ai_commands.rs: 设置 › AI / 转写的后端：服务目录、获取模型列表、测试连接、本机助手检测/自动连接/选模型/断开；助手连接只由这里写，save_settings 保留它们
+src/trash.rs: 「最近删除」：删除把节目目录挪进根目录 .trash/ 并记删除时间，可恢复或彻底删除，30 天后列出时自动清理
+src/agents/mod.rs: 本机 AI 助手（ACP 协议）客户端，照 Capwise 移植：预设、PATH/nvm 等位置检测、子进程 initialize→session/new→选模型→prompt，拒绝文件/终端/权限请求
+src/agents/managed.rs: Apple 芯片上为 Claude Code / Codex 装自带 Node 的 ACP 适配器（固定版本、校验 SHA-256、隔离 npm 环境）
 src/compose.rs: ai_compose 命令：按稿子或提纲两套系统提示，带上当前播客名、主播与术语表，一问一答不进任务队列
 src/show_commands.rs: 节目 IPC 命令（list_shows、save_show、create_show、set_current_show），独立于 commands.rs
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
@@ -17,10 +21,12 @@ src/soundcheck.rs: 4 秒试音质量分析、自动设增益建议（suggest_gai
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程
 src/ai.rs: LLM 逐字稿精修并发批次处理与四套播客风格 Show Notes 生成器
-src/llm.rs: OpenAI 兼容 Chat Completions 客户端与 JSON 容错解析器
+src/llm/mod.rs: 所有大模型调用的唯一入口 chat：按默认模型走云端服务商（四种协议，退避重试）或本机助手；chat_provider 供测试
+src/llm/catalog.rs: 大模型服务商目录（中转 / 服务商 / 本机，28 家，照 Capwise）、地址补全与 https/本机 http 校验
+src/llm/discover.rs: 「获取模型列表」：请求地址推出 /models、/api/tags 或 Gemini 分页地址，读取去重
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（每个软件独立预算、验文件头、结果缓存一分钟），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/music_library.rs: 内置 Capwise 20 首商用配乐曲库（resources/music/*.mp3）：分类清单、字节流试听与一键解码加入节目时间线（自动开启人声压低音乐）
-src/settings.rs: 本地加密权限 settings.json 持久化；PipelinePolicy 存分级自动策略（较确定级是否自动、长静音阈值与保留时长）
+src/settings.rs: settings.json（0600）持久化；大模型与云端转写按服务 id 存地址/模型/Key，默认模型与本机助手连接也在这里；旧版单一配置与豆包 App ID 读入时迁移；PipelinePolicy 存分级自动策略
 src/state.rs: 全局共享项目缓存、音频内存映射资产池、回溯缓冲 Retro 与能量包络懒刷新协调器；commit 是回写 Project 的唯一入口，空 show_id 沿用原归属；持有播放器的试听模式（不落盘），导出混音器固定成片
 src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
 src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
@@ -30,10 +36,11 @@ src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任�
 src/pipeline/edits.rs: 每处修改的形状（三级置信度、一句话理由、字词或区间落点）与非破坏执行/收回；字词落点核对原文，重新转写后不误删
 src/pipeline/trim.rs: 规则精简分级：独立「呃」「嗯」、≥2 秒静音、对上前缀的重录 = 确定；口吃与说一半重说 = 较确定；口头禅与 AI 标记 = 需判断。重跑先收回上次修改，用户恢复过的不再自动剪
 src/pipeline/retake.rs: 口误重录识别，前端 lib/retakes.ts 的 Rust 移植（两边算法必须一致）
-src/asr/mod.rs: ASR 引擎模块入口（align、doubao、qwen、whisper）
+src/asr/mod.rs: ASR 引擎模块入口（align、cloud、doubao、qwen、whisper）
+src/asr/cloud.rs: 云端转写服务目录（豆包、硅基流动、智谱、阶跃、MiMo、Groq、OpenAI、本机服务、自定义）与切段上传；非豆包服务只回文字段，逐字时间由 commands 用本机 Whisper 对齐
 src/asr/whisper.rs: 本地 whisper-rs 逐字时间戳转写器；Builder 负责把识别片段拆成可剪的词（两种本机引擎共用）
 src/asr/qwen.rs: 本机 Qwen3-ASR 转写：查找或安装 CrispASR 识别程序（复用 SubCast 等已装的），Qwen 出文字、最快的 Whisper 出逐字时间
-src/asr/align.rs: 纯函数逐字对齐：段内最长公共子序列匹配借用参考时间，未匹配的字在锚点间按字数插值
-src/asr/doubao.rs: 火山引擎豆包大模型录音文件极速版云端转写器
+src/asr/align.rs: 纯函数逐字对齐：段内最长公共子序列匹配借用参考时间，未匹配的字在锚点间按字数插值；segments_to_words 供 Qwen 与云端服务共用
+src/asr/doubao.rs: 火山引擎豆包录音文件极速版：只用 API Key，热词走 corpus.context，自带逐字时间；切段函数也供 cloud 用
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md
