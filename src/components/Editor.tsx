@@ -2,7 +2,8 @@
  * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useVoiceClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏；有音轨就展开底部时间线（录完、导入后同样展开）；未转写也保留右侧 348px「声音工作室」；
- *        选中人声轨（voiceFocus）= 打开声音页并定位到该说话人，不直接开跑处理；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ *        选中人声行（voiceFocus）= 打开声音页并定位到该说话人，不直接开跑处理；选中人声片段（selectedVoiceClip）联动画布与片段检查器；
+ *        音轨头「录到这一行」记下 recordTarget 并切到录制台；转写一行时只转还没文稿的录音，已转写段落的删改不被覆盖；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
  *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -441,15 +442,18 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		const targets = trackIds.length > 0 ? voiceTracks.filter((track) => trackIds.includes(track.id)) : voiceTracks;
 		if (targets.length === 0) return say("先录音或导入人声，再转写。", "error");
 		if (pipeline.facts?.state === "running") return say("一键整理正在进行，转写会自动完成。要重来请先在标题栏取消。", "error");
-		const hasWords = (track: (typeof targets)[number]) =>
-			track.voiceClips.some((clip) => project.takes.some((take) => take.id === clip.take && take.words.length > 0));
-		if (targets.some(hasWords)) {
+		// 这些行用到的录音；接着录之后只转写还没文稿的新段，已转写段落上的删改保持不动
+		const takeIds = new Set(targets.flatMap((track) => track.voiceClips.map((clip) => clip.take)));
+		const untranscribed = project.takes.filter((take) => takeIds.has(take.id) && take.words.length === 0).map((take) => take.id);
+		let ids = untranscribed;
+		if (untranscribed.length === 0) {
 			const confirmed = await ask("重新转写会替换现有逐字稿，已删除的字也会恢复。继续吗？", { title: "重新转写", kind: "warning" });
 			if (!confirmed) return;
+			ids = trackIds;
 		}
 		const latest = await api.getSettings().catch(() => settings);
 		if (latest) setSettings(latest);
-		api.transcribe(project.id, trackIds, latest?.asrEngine).catch((err) => {
+		api.transcribe(project.id, ids, latest?.asrEngine).catch((err) => {
 			fail(err);
 			onSettings("asr");
 		});

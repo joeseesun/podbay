@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/format、lib/inkFollow、lib/stores、lib/timeline 与 TimelineCanvas 音轨配色
  * [OUTPUT]: 导出 TranscriptView 组件、WordSelection 类型及 selectionKeys 工具函数
- * [POS]: 文本驱动剪辑核心视图，支持拖拽选词、隐藏已删字、搜索高亮、内联改字、章节标记与墨迹跟随高亮
+ * [POS]: 文本驱动剪辑核心视图（字从 Take 取，按时间线上片段的顺序排；选中键为 [录音序号, 字序号]），支持拖拽选词、隐藏已删字、搜索高亮、内联改字、章节标记与墨迹跟随高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";

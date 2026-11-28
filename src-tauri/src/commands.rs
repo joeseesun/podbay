@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 AppState、store、show、media、clap_align、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型、音频算法、口头指令与 voiceprint 特征提取
- * [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐）、ASR 转写（含串音剔除与口头指令识别）、声纹画、声音美化、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
+ * [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐；人声可插入指定行的播放头处）、ASR 转写（一个录音文件一个任务，含串音剔除与口头指令识别）、声纹画、声音美化（按行处理，只重做过期的录音）、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
  * [POS]: src-tauri 核心工作台 IPC 命令层；录制台与崩溃恢复命令拆至 record_commands.rs，节目命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -871,7 +871,8 @@ pub(crate) fn enhance_voice(
     Ok(report)
 }
 
-/// 处理一行人声：按这一行的处方逐段处理它用到的每段录音
+/// 处理一行人声：按这一行的处方处理它用到的录音。
+/// 只处理还没处理过、或上次用的处方与这次不同的段落：接着录了新的一段时只处理新段
 #[tauri::command]
 pub fn enhance_track(
     app: AppHandle,
@@ -882,14 +883,26 @@ pub fn enhance_track(
     let state = app.state::<AppState>();
     state.ffmpeg().or_fail()?;
     let (project, _, _) = state.snapshot(&project_id).or_fail()?;
-    let takes: Vec<String> = project
+    let placed: Vec<_> = project
         .placed_takes()
         .into_iter()
         .filter(|(_, track, _)| track.id == track_id)
+        .collect();
+    if placed.is_empty() {
+        return Err("这一行还没有录音".into());
+    }
+    let stale = |take: &Take| {
+        take.enhanced_asset.is_none()
+            || take.enhance_report.as_ref().is_none_or(|report| report.options != options)
+    };
+    let mut takes: Vec<String> = placed
+        .iter()
+        .filter(|(take, _, _)| stale(take))
         .map(|(take, _, _)| take.id.clone())
         .collect();
+    // 全都是最新的：用户点了「处理」就是要重做
     if takes.is_empty() {
-        return Err("这一行还没有录音".into());
+        takes = placed.iter().map(|(take, _, _)| take.id.clone()).collect();
     }
     let id = project_id.clone();
     Ok(tasks::spawn_blocking(

@@ -1,6 +1,6 @@
 //! [INPUT]: 依赖 cpal 音频输入流、podcast_core::wav::WavWriter、tauri 事件与 serde；
 //!          依赖 retro::Retro（回溯缓冲）与 soundcheck::ClipGuard（连续削波守卫）
-//! [OUTPUT]: 导出多轨录音会话 Session、设备探测、试音采样、防休眠锁与崩溃恢复清单
+//! [OUTPUT]: 导出多轨录音会话 Session（带录进哪一行的 track_id）、设备探测、试音采样、防休眠锁与崩溃恢复清单
 //! [POS]: src-tauri 核心采集层，支撑试音零写盘、回溯录音、实时波形/电平遥测、流掉线告警、
 //!        录音中连续削波自动降增益，以及每 2 秒 fsync 落盘并上报「已安全写入」时长。
 //!        写入线程按停止标志带超时退出，不依赖 cpal 释放音频流（见 f42b65d）

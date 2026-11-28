@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 podcast_core::model 的 Project、Span、TrackKind；依赖 podcast_core::disfluency::normalize_word 归一字词；
+ * [INPUT]: 依赖 podcast_core::model 的 Project（placed_takes：每段录音与它的位置）、Span；依赖 podcast_core::disfluency::normalize_word 归一字词；
  *          依赖 pipeline::edits 的 Edit 形状；依赖 pipeline::retake 找口误重录；依赖 store::new_id 生成修改编号
  * [OUTPUT]: 导出 plan（规则精简的全部候选修改）、filler_edits、pause_edits 与 Rules
  * [POS]: 精简步骤的纯规则层，只出候选，不改节目。run.rs 按置信度决定执行哪些

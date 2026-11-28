@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 podcast_core::model 的 Project、Span、TrackKind；依赖 pipeline::plan::StepId 标出产生修改的步骤
+ * [INPUT]: 依赖 podcast_core::model 的 Project（字落点为 Take id + 字序号）、Span；依赖 pipeline::plan::StepId 标出产生修改的步骤
  * [OUTPUT]: 导出 Confidence、EditKind、WordRef、EditTarget、Edit，以及 apply、revert、is_applied、fingerprint
  * [POS]: 流水线「每处修改」的数据形状与非破坏操作。trim.rs 产出 Edit，run.rs 决定执行哪些，
  *        这里负责把 Edit 落到 Project 上、再原样收回。两种落点：

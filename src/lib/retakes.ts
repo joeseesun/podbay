@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api（Marker, Project, Span）与 lib/timeline（cutRanges, mergedWords, restoreRange, setWordsDeleted）
+ * [INPUT]: 依赖 lib/api（Marker, Project, Span）与 lib/timeline（cutRanges, mergedWords, restoreRange, setWordsDeleted）；字身份为 [录音序号, 字序号]
  * [OUTPUT]: 导出 RetakeCandidate 类型、detectRetakes 识别算法及单条/批量清理纯函数
  * [POS]: 剪辑台「精简」面板的口误重录自动识别核心，通过前缀复述匹配或句末停顿界定重录前一遍区间（跳过口头指令已删词）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md

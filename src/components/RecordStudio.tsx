@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores} 与 LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
- * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase 类型
+ * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase、RecordPosition 类型
  * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供麦克风胶囊与直出主麦音量滑块、
- *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」
+ *        按需展开音效垫与渐进式 60 秒回溯开关；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」。
+ *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { listen } from "@tauri-apps/api/event";

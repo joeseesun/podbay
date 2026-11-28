@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/{api,format,stores}、StudioMeter、Icons
  * [OUTPUT]: 导出 StudioSourcesPane 录音室右侧音源/试音/补录/提词状态面板组件
- * [POS]: RecordStudio 的准备态侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 录音音量微调、去套框 4 秒自动设音量试音、折叠录制选项（录完自动整理/补录）与远程连线指引
+ * [POS]: RecordStudio 的准备态侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 录音音量微调、去套框 4 秒自动设音量试音、折叠录制选项（录完自动整理、接着录 / 从播放头录）与远程连线指引
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useState } from "react";

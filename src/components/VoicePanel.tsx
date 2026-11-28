@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 react 的 useEffect、useState；依赖 lib/api 的 Project/Track/EnhanceOptions/EnhanceReport/MonitorMode 与 enhanceTrack；
- *          依赖 lib/monitor 的试听模式；依赖 lib/stores 的 runningTask、tasks；依赖 lib/timeline 的 isVoice；依赖 Icons
+ *          依赖 lib/monitor 的试听模式；依赖 lib/stores 的 runningTask、tasks；依赖 lib/timeline 的 isVoice；依赖 Icons；Take 提供每段录音的实测结果
  * [OUTPUT]: 导出 VoicePanel（声音面板：试听对比 + 每位说话人一张卡）
  * [POS]: 剪辑台右侧「声音」页的人声部分（VOICE.md §8.2–8.4 的 V0 形态），由 Panels.tsx 的 EnhancePanel 装配。
  *        卡片分两段：「已自动完成」列结论，「可以调整」只有降噪、音色、音量。在时间线选中人声轨时，对应卡片高亮并滚到眼前。
