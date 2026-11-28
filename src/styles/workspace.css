@@ -472,24 +472,119 @@
 	border-bottom: 1px solid var(--line);
 }
 
-.inspector-tabs {
-	width: 100%;
-	display: grid;
-	grid-template-columns: 1fr 1fr;
+.inspector-head {
+	gap: 8px;
 }
 
-.inspector-tabs button {
-	display: inline-flex;
+/* 面包屑：本期 › 主持人 › 第 2 / 3 段；最后一级加粗 */
+.inspector-crumbs {
+	flex: 1;
+	min-width: 0;
+	display: flex;
 	align-items: center;
-	justify-content: center;
-	gap: 5px;
+	gap: 6px;
+	font-size: 12.5px;
+	color: var(--muted);
+	white-space: nowrap;
+	overflow: hidden;
 }
 
-.inspector-tab-count {
-	font-family: var(--font-mono);
-	font-size: 10.5px;
-	color: var(--muted);
-	font-variant-numeric: tabular-nums;
+.inspector-crumbs span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.inspector-crumbs span + span::before {
+	content: "›";
+	margin-right: 6px;
+	color: var(--faint);
+}
+
+.inspector-crumbs .current {
+	color: var(--text-strong);
+	font-weight: 600;
+}
+
+/* 检查器里的片段属性：竖排，一行一项 */
+.inspector-form .clip-inspector {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 10px;
+	padding: 12px;
+	background: var(--panel-2);
+	border-color: var(--line);
+	border-radius: var(--radius);
+}
+
+.inspector-form .clip-inspector strong {
+	max-width: none;
+	font-size: 13px;
+}
+
+.inspector-form .clip-inspector label.inline {
+	justify-content: space-between;
+}
+
+.inspector-form .clip-inspector input[type="range"] {
+	flex: 1;
+	width: auto;
+}
+
+.inspector-form .clip-inspector input[type="number"] {
+	width: 72px;
+}
+
+.inspector-divider {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-strong);
+}
+
+.inspector-divider .muted {
+	font-weight: 400;
+}
+
+/* 本期页：各说话人一行，点进去 */
+.voice-rows {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.voice-row {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: var(--radius);
+	border: 1px solid var(--line);
+	background: var(--panel-2);
+	text-align: left;
+}
+
+.voice-row:hover {
+	border-color: var(--line-strong);
+}
+
+.voice-row-go {
+	transform: rotate(-90deg);
+	color: var(--faint);
+}
+
+/* 审阅时检查器顶部：标题、剩余条数、完成 */
+.review-banner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 }
 
 .tab-body {

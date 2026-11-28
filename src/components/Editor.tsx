@@ -3,7 +3,7 @@
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏；有音轨就展开底部时间线（录完、导入后同样展开）；未转写也保留右侧 348px「声音工作室」；
  *        选中人声行（voiceFocus）= 打开声音页并定位到该说话人，不直接开跑处理；选中人声片段（selectedVoiceClip）联动画布与片段检查器；
- *        音轨头「录到这一行」记下 recordTarget 并切到录制台；转写一行时只转还没文稿的录音，已转写段落的删改不被覆盖；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
+ *        检查器内容由 inspectorContext 按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导；音轨头与工具条的 ● 用 useQuickRecord 在剪辑台里直接录；转写一行时只转还没文稿的录音，已转写段落的删改不被覆盖；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
  *        录音停止后经 usePipeline 自动启动一键成片流水线（对齐 → 转写 → 精简），进度显示在标题栏
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -31,6 +31,8 @@ import {
 } from "../lib/timeline";
 import { newId, useClipEdits } from "../lib/useClipEdits";
 import { useProject } from "../lib/useProject";
+import { useAutoEnhance } from "../lib/useAutoEnhance";
+import { useQuickRecord } from "../lib/useQuickRecord";
 import { useVoiceClipEdits } from "../lib/useVoiceClipEdits";
 import type { ClipRef } from "../lib/voiceClips";
 import { EditEmptyState } from "./EditEmptyState";
@@ -38,11 +40,10 @@ import { EditorTimeline } from "./EditorTimeline";
 import { IconUpload } from "./Icons";
 import { OutlinePane } from "./OutlinePane";
 import { OverviewStrip } from "./OverviewStrip";
-import { EnhancePanel } from "./Panels";
 import { type PublishItem, PublishStage } from "./PublishStage";
 import { type RecordPhase, RecordStudio } from "./RecordStudio";
 import { RecoveryModal } from "./RecoveryModal";
-import { ReviewPanel } from "./ReviewPanel";
+import { Inspector, type InspectorContext } from "./Inspector";
 import { SelectionPill } from "./SelectionPill";
 import type { SettingsLink } from "./SettingsView";
 import { ShortcutsModal } from "./ShortcutsModal";
@@ -57,7 +58,6 @@ import { deriveBar, type Stage, WorkbenchBar } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
 
-type Tab = "clean" | "enhance";
 
 interface Props {
 	initial: ProjectView;
@@ -79,13 +79,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [selectedClip, setSelectedClip] = useState<string | null>(null);
 	/** 选中的人声片段（与音乐片段互斥） */
 	const [selectedVoiceClip, setSelectedVoiceClip] = useState<ClipRef | null>(null);
-	/** 音轨头「在播放头录到这一行」选中的行，录制台据此录进去 */
-	const [recordTarget, setRecordTarget] = useState<string | null>(null);
 	const [wordSel, setWordSel] = useState<WordSelection | null>(null);
 	const [editTrigger, setEditTrigger] = useState(0);
 	const [reviewSignal, setReviewSignal] = useState(0);
-	const hasInitialWords = initial.project.takes.some((take) => take.words.length > 0);
-	const [tab, setTab] = useState<Tab>(() => (hasInitialWords ? "clean" : "enhance"));
+	/** 正在逐条审阅建议：检查器显示当前建议卡片 */
+	const [reviewing, setReviewing] = useState(false);
 	const [sideOpen, setSideOpen] = useState(true);
 	const [outlineOpen, setOutlineOpen] = useState(false);
 	// 有音轨就默认展开时间线：录完、导入后直接看到音轨（用户反馈）
@@ -369,7 +367,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		setEditTrigger,
 		setPps,
 		handle,
-		togglePlay,
+		togglePlay: () => (quick.recording ? void quick.stop() : togglePlay()),
 		seek,
 		setSpeed,
 		wordSel,
@@ -388,6 +386,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		splitSelectedClip,
 		addMarker,
 		holdOriginal: (held) => holdOriginal(project.id, held),
+		back: () => (quick.recording ? void quick.stop() : inspectorBack()),
 	});
 
 	// 换节目：试听模式回到成片
@@ -470,9 +469,58 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	/** 先选中、再处理：选中人声轨只打开它的声音卡片，处理由卡片里的按钮或改设置触发 */
 	const enhanceOne = (trackId: string) => {
 		setSideOpen(true);
-		setTab("enhance");
+		setReviewing(false);
+		setSelectedClip(null);
+		setSelectedVoiceClip(null);
 		setVoiceFocus(trackId);
 	};
+
+	/** 选中人声片段：同时选中它所在的行，退出审阅、取消音乐片段 */
+	const selectVoiceClip = (clip: ClipRef | null) => {
+		setSelectedVoiceClip(clip);
+		if (!clip) return;
+		setReviewing(false);
+		setSelectedClip(null);
+		setVoiceFocus(clip.trackId);
+	};
+	const selectMusicClip = (id: string | null) => {
+		setSelectedClip(id);
+		if (!id) return;
+		setReviewing(false);
+		setSelectedVoiceClip(null);
+	};
+
+	const startReview = () => {
+		setSideOpen(true);
+		setReviewing(true);
+		setReviewSignal((n) => n + 1);
+	};
+
+	/** 检查器退一层：审阅 → 音乐片段 → 人声片段 → 行 */
+	const inspectorBack = () => {
+		if (reviewing) setReviewing(false);
+		else if (selectedClip) setSelectedClip(null);
+		else if (selectedVoiceClip) setSelectedVoiceClip(null);
+		else setVoiceFocus(null);
+	};
+
+	// 退出审阅时文稿不再高亮建议
+	useEffect(() => {
+		if (!reviewing) setReviewKeys(null);
+	}, [reviewing]);
+
+	useAutoEnhance(project, fail);
+
+	/** 剪辑台里随时录音：录进选中的行，没选就录进第一位说话人 */
+	const quick = useQuickRecord({
+		project,
+		timeline,
+		replace: handle.replace,
+		onRecorded: (trackId, clipId) => selectVoiceClip({ trackId, clipId }),
+		say,
+		fail,
+	});
+	const recordRowId = voiceFocus ?? project.tracks.find((track) => track.kind === "voice")?.id ?? null;
 
 	const alignClap = async () => {
 		try {
@@ -494,10 +542,17 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
 	const pending = useMemo(() => buildQueue(project).length, [project]);
-	const inspectorTabs: Array<{ id: Tab; label: string; title: string; count?: number }> = [
-		{ id: "clean", label: "审阅", title: "审阅与精简", count: pending },
-		{ id: "enhance", label: "声音", title: "声音美化与降噪" },
-	];
+	const focusTrack = project.tracks.find((track) => track.id === voiceFocus && track.kind === "voice");
+	const inspectorContext: InspectorContext =
+		reviewing && transcribed
+			? { kind: "review" }
+			: clipInfo
+				? { kind: "music", track: clipInfo.track, clip: clipInfo.clip }
+				: voiceClipInfo
+					? { kind: "voiceClip", track: voiceClipInfo.track, clip: voiceClipInfo.clip, take: voiceClipInfo.take }
+					: focusTrack
+						? { kind: "row", track: focusTrack }
+						: { kind: "episode" };
 	const transcribeTask = running.find((task) => task.kind === "transcribe");
 	// 流水线正在转写时，它就是这次转写：进度与取消都走流水线
 	const pipelineTranscribing = pipeline.facts?.state === "running" && pipeline.facts.step === "transcribe";
@@ -526,11 +581,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			importVoice: () => void importFiles("voice"),
 			transcribe: () => void transcribe(),
 			cancelTranscribe: () => (pipelineTranscribing ? pipeline.cancel() : transcribeTask && void api.cancelTask(transcribeTask.id)),
-			review: () => {
-				setSideOpen(true);
-				setTab("clean");
-				setReviewSignal((n) => n + 1);
-			},
+			review: startReview,
 			publish: () => setStage("publish"),
 			exportAudio: () => setPublishItem("audio"),
 			cancelPipeline: pipeline.cancel,
@@ -589,11 +640,8 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onPhase={onPhase}
 					onSettings={() => onSettings("asr")}
 					onClose={() => setStage("edit")}
-					targetTrackId={recordTarget}
-					onClearTarget={() => setRecordTarget(null)}
 					onRecorded={(view, options) => {
 						setTimelineOpen(true);
-						setRecordTarget(null);
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
 						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
@@ -696,52 +744,30 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 
 				{sideOpen && (transcribed || voiceTracks.length > 0) && (
 					<aside className="side-panel">
-						<div className="inspector-pane">
-							<div className="inspector-head">
-								<div className="segmented small inspector-tabs" role="tablist" aria-label="检查器工具">
-									{inspectorTabs.map((item) => (
-										<button
-											key={item.id}
-											type="button"
-											role="tab"
-											aria-selected={tab === item.id}
-											className={tab === item.id ? "active" : ""}
-											onClick={() => setTab(item.id)}
-											title={item.title}
-										>
-											<span>{item.label}</span>
-											{item.count !== undefined && item.count > 0 && <span className="inspector-tab-count">{item.count}</span>}
-										</button>
-									))}
-								</div>
-							</div>
-							<div className="tab-body">
-								{tab === "clean" && !transcribed && <p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。现在可直接切到右上「声音」做人声美化与配乐。</p>}
-								{tab === "clean" && transcribed && (
-									<ReviewPanel
-										project={project}
-										timeline={timeline}
-										commit={commit}
-										active={sideOpen && !search.open}
-										startSignal={reviewSignal}
-										reviewing={busy("review")}
-										onAiReview={aiReview}
-										onRedetect={() => api.detectFillers(project.id).catch(fail)}
-										onFocus={setReviewKeys}
-									/>
-								)}
-								{tab === "enhance" && (
-									<EnhancePanel
-										project={project}
-										commit={commit}
-										onImportMusic={() => void importFiles("music", false, null)}
-										onInfo={say}
-										onError={fail}
-										focusTrackId={voiceFocus}
-									/>
-								)}
-							</div>
-						</div>
+						<Inspector
+							context={inspectorContext}
+							project={project}
+							timeline={timeline}
+							commit={commit}
+							transcribed={transcribed}
+							onBack={inspectorBack}
+							onSelectRow={enhanceOne}
+							reviewActive={reviewing && sideOpen && !search.open}
+							reviewSignal={reviewSignal}
+							onReviewFocus={setReviewKeys}
+							onStartReview={startReview}
+							onDoneReview={() => setReviewing(false)}
+							aiBusy={busy("review")}
+							onAiReview={aiReview}
+							onRedetect={() => api.detectFillers(project.id).catch(fail)}
+							onSplitClip={splitSelectedClip}
+							onDeleteClip={deleteClip}
+							onSplitVoiceClip={splitSelectedVoiceClip}
+							onDeleteVoiceClip={deleteSelectedVoiceClip}
+							onImportMusic={() => void importFiles("music", false, null)}
+							onInfo={say}
+							onError={fail}
+						/>
 					</aside>
 				)}
 			</div>
@@ -760,14 +786,14 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					selectedClip={selectedClip}
 					selectedVoiceClip={selectedVoiceClip}
 					voiceClipInfo={voiceClipInfo}
-					onSelectedVoiceClip={setSelectedVoiceClip}
+					onSelectedVoiceClip={selectVoiceClip}
 					onSplitVoiceClip={splitSelectedVoiceClip}
 					onDeleteVoiceClip={deleteSelectedVoiceClip}
-					onRecordInto={(trackId) => {
-						setRecordTarget(trackId);
-						setStage("record");
-					}}
+					onRecordInto={(trackId) => quick.toggle(trackId)}
 					onInsertAudio={(trackId) => void importFiles("voice", false, trackId)}
+					recordRowId={recordRowId}
+					recording={Boolean(quick.recording)}
+					liveRecording={quick.recording}
 					clipInfo={clipInfo}
 					commit={commit}
 					onStartResize={startResize}
@@ -780,7 +806,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 						setSelection(span);
 						if (span) setWordSel(null);
 					}}
-					onSelectedClip={setSelectedClip}
+					onSelectedClip={selectMusicClip}
 					onCutSelection={cutSelection}
 					onRestoreSelection={restoreSelection}
 					onPlaySelection={playSelection}

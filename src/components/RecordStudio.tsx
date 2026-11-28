@@ -29,6 +29,7 @@ import { clock, db, duration, studioGreeting } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
+import { rememberSource } from "../lib/useQuickRecord";
 import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop, IconVolume, IconX } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { OutlineStage, parseTopics } from "./OutlineStage";
@@ -483,6 +484,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				const at = position === "playhead" ? playback.get().time : rowEnd !== null ? sessionToOutput(timeline, rowEnd) : timeline.voiceDuration;
 				const useRetro = includeRetro && (!hasVoice || position === "append") && buffered >= 1;
 				const retroSecs = useRetro ? Math.min(60, buffered) : 0;
+				rememberSource(sourcesRef.current[0]);
 				const offset = await api.startRecording({
 					projectId: project.id,
 					sources: sourcesRef.current,

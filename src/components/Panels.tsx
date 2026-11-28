@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、VoicePanel、MusicLibrary 与 Icons
- * [OUTPUT]: 导出 EnhancePanel、ExportPanel 与转出的 NotesPanel
- * [POS]: 面板集合。EnhancePanel 为剪辑台右侧「声音工作室」：上半是 VoicePanel（每位说话人一张卡、三段同响度试听），下半是背景配乐与内置 20 首曲库；NotesPanel、ExportPanel 装在发布台
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、MusicLibrary 与 Icons
+ * [OUTPUT]: 导出 MusicSection、ExportPanel 与转出的 NotesPanel
+ * [POS]: 面板集合。MusicSection 是检查器「本期」页的背景配乐（音乐轨音量与闪避、内置 20 首曲库）；NotesPanel、ExportPanel 装在发布台
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -13,25 +13,22 @@ import { runningTask, tasks, useStore } from "../lib/stores";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconDownload, IconFolder } from "./Icons";
 import { MusicLibrary } from "./MusicLibrary";
-import { VoicePanel } from "./VoicePanel";
 
 export { NotesPanel } from "./NotesPanel";
 
-export function EnhancePanel({
+/** 背景配乐：当前音乐轨的音量与闪避、内置曲库。检查器「本期」页的最后一块 */
+export function MusicSection({
 	project,
 	commit,
 	onImportMusic,
 	onInfo,
 	onError,
-	focusTrackId = null,
 }: {
 	project: Project;
 	commit: ProjectHandle["commit"];
 	onImportMusic: () => void;
 	onInfo: (text: string) => void;
 	onError: (error: unknown) => void;
-	/** 时间线上选中的人声轨，声音页定位到它 */
-	focusTrackId?: string | null;
 }) {
 	const setGain = (trackId: string, gainDb: number) =>
 		commit(
@@ -41,10 +38,7 @@ export function EnhancePanel({
 	const music = project.tracks.filter((track) => track.kind === "music");
 
 	return (
-		<div className="panel sound-studio">
-			<VoicePanel project={project} commit={commit} onError={onError} focusTrackId={focusTrackId} />
-
-			<section className="music-studio-section" aria-label="背景配乐">
+		<section className="music-studio-section" aria-label="背景配乐">
 				{music.length > 0 && (
 					<fieldset className="group">
 						<legend>当前节目音乐</legend>
@@ -114,7 +108,6 @@ export function EnhancePanel({
 					onError={onError}
 				/>
 			</section>
-		</div>
 	);
 }
 

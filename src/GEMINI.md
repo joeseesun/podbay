@@ -38,6 +38,10 @@ lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目�
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
 lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、删除并在无人声时收拢、「第 n / m 段」）
 lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
+lib/voiceRows.ts: 一行人声的处理状态纯函数（用到哪些录音、最近的实测结果、是否待补处理），声音卡片与自动补处理共用
+lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么
+lib/useQuickRecord.ts: 剪辑台里随时录音：用上次的主麦从播放头录进一行，录完换上节目、选中新段、按需转写
+lib/nativeMenu.ts: 弹系统原生菜单的唯一入口（不被容器裁切），浏览器开发环境返回 false 由调用方退回 DOM 菜单
 lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建一行，名字不重复），新建音轨的唯一出处
 lib/fixtures.ts: 测试与 devMock 共用的节目样板（一行一段录音），与后端 src-tauri/src/fixtures.rs 同形
 lib/timeline.ts: 剪辑前后时间轴双向映射、人声片段落位（placements、takeShift、wordOf）、词级删除/恢复（字身份为 [录音序号, 字序号]）与范围剪辑纯函数
@@ -50,7 +54,7 @@ lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）�
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Home.tsx: 节目库：侧栏切换当前播客（新建播客后直达播客设置）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、节目列表（阶段/时长/修改时间）与原生右键菜单；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
-components/Editor.tsx: 工作台外壳：持有节目与当前台，编排录制台、剪辑台（默认收起左章节栏；有音轨就展开底时间线，录完、导入后也展开；未转写也保留右侧 348px「声音工作室」，文稿带章节与 Aa 弹层）、发布台与概览条；推导标题栏状态并注册菜单命令；把按住 A 接到 lib/monitor，换节目时试听复位为成片；持有选中的人声轨 voiceFocus（联动音轨头与声音页）与选中的人声片段 selectedPart（联动画布与片段检查器）
+components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含目录列表 IconList、静音 IconVolume/IconVolumeOff）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、⌫ 剪掉选中的已拆分人声片段、Esc 取消选中），监听只绑定一次
@@ -64,16 +68,17 @@ components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、�
 components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch 与搜索条
 components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录制、导入或双声道导入，未转写时给出音轨数、时长、引擎与「转写文稿」
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
-components/EditorTimeline.tsx: 底部可拖拽高度时间线面板，封装视图切换、选区/片段检查器与画布联动，向音轨头转交选中的人声轨
+components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分、删除、● 录音、＋ 插入音频）、视图切换、选区动作与画布联动；片段属性在右侧检查器
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
-components/TimelineCanvas.tsx: Canvas 多轨波形引擎，按当前令牌取色，支持标记旗帜、点击恢复与音乐片段裁剪；点人声波形选中所在片段，画分界、选中描边与淡入淡出
-components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨、色点、命名、静音图标、音量、几段与处理状态）；人声行「⋯」可录到这一行、插入音频、转写、声音处理、整行对齐微调；点人声行空白处选中它并打开声音卡片；不提供独奏与声像
+components/TimelineCanvas.tsx: Canvas 多轨波形引擎：人声片段画圆角块（未选细描边、悬停加深、选中 2px 强调色描边与两端裁剪手柄）；点片段选中、拖两端裁剪；光标随位置变（两端左右箭头、片段箭头、空白文本）；录音中画红色增长块；音乐片段拖动裁剪、标记旗帜、点击恢复剪辑
+components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨、色点、命名、● 从播放头录进这一行、静音图标、音量、几段与处理状态）；⋯ 与右键弹系统原生菜单（不被裁切），浏览器开发环境退回会往上翻的浮动菜单；点人声行空白处选中这位说话人
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
 components/VoiceClipInspector.tsx: 人声片段检查器（音量、淡入淡出、声音版本跟随整行/处理后/原声、拆分、删除），与 ClipInspector 同版式
-components/Panels.tsx: EnhancePanel（右侧 348px「声音工作室」：装配 VoicePanel 与背景配乐、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
-components/VoicePanel.tsx: 声音面板（一张卡 = 一行，聚合它用到的所有录音；接着录的新段自动补处理）：试听对比（处理后/原声/去掉的杂音，带一句随选择变化的说明）+ 每位说话人一张卡（「已自动完成」结论、「可以调整」降噪/音色/音量、更多选项）；处方存进 Track.enhance，改动后自动重算；选中轨的卡片高亮并滚到眼前
+components/Panels.tsx: MusicSection（检查器「本期」页的背景配乐：音乐轨音量与闪避、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
+components/VoicePanel.tsx: 检查器里声音相关的三块：VoiceCard（一位说话人的处理状态、实测结论、降噪/音色/音量、更多选项）、VoiceCompare（处理后/原声/去掉的杂音同响度试听）、VoiceRowsSummary（本期各说话人一行摘要，点进去）
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑、可点击时间戳预览与一键同步 AI 时间轴为节目章节
-components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片（响应开始审阅信号立即聚焦试听）、J/K/Enter/X/Space/O 键盘流、按类批量剪掉（吐司可撤销）、长停顿规则
+components/Inspector.tsx: 剪辑台右侧唯一的检查器：没有标签，按选中内容显示审阅卡 / 音乐片段 / 人声片段与整行处理 / 说话人 / 本期；顶部面包屑与 ×
+components/ReviewPanel.tsx: ReviewQueue（审阅时的当前建议卡片与 J/K/Enter/X/Space/O 键盘流、完成）与 TrimSummary（本期精简概览：三个数字、逐条审阅入口、按类全部剪掉、AI 精修、长停顿规则）
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
 components/PosterStudio.tsx: 封面与金句海报工坊（自动联动当前播客名/主播/封面风格 + 声纹画底图 + 本地霞鹜文楷等字体 + 高清 PNG 导出），装在发布台；导出 THEMES

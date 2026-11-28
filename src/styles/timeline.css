@@ -59,6 +59,58 @@
 	gap: 6px;
 }
 
+/* 剪辑工具条：拆分 · 删除 | ● 录音 · ＋ 插入音频 */
+.tl-tools {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.tl-tools-sep {
+	width: 1px;
+	height: 16px;
+	margin: 0 6px;
+	background: var(--line-2);
+}
+
+.tl-record-dot,
+.th-record-dot {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: var(--rec);
+	flex: none;
+}
+
+.tl-record.on {
+	color: var(--rec);
+	font-weight: 600;
+}
+
+.tl-record.on .tl-record-dot,
+.th-record.on .th-record-dot {
+	border-radius: 2px;
+	animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+.th-record:disabled {
+	opacity: 0.35;
+}
+
+.th-record.on {
+	background: color-mix(in srgb, var(--rec) 14%, transparent);
+}
+
+.track-header.recording {
+	background: color-mix(in srgb, var(--rec) 8%, transparent);
+}
+
+@keyframes rec-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+
 .zoom input {
 	width: 96px;
 }

@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 lib/review 的建议队列与接受/拒绝；依赖 lib/api、lib/stores 的 playback 做片段试听；依赖 lib/notify 提供批量撤销；依赖 lib/timeline、lib/format 与 Icons
- * [OUTPUT]: 导出 ReviewPanel 审阅面板
- * [POS]: 剪辑台检查器「审阅」标签（DESIGN.md §4.3），本产品的标志性交互：像审代码 diff 一样逐条过剪辑建议。
- *        active 时在捕获阶段接管 J/K/Enter/X/Space/O，优先于 Editor 的全局快捷键；响应 startSignal 立即聚焦、高亮并试听当前建议
+ * [OUTPUT]: 导出 ReviewQueue（审阅时的当前建议卡片）与 TrimSummary（本期精简概览）
+ * [POS]: 检查器里精简相关的两块（DESIGN.md §4.3、§4.6），不再是单独的标签。
+ *        TrimSummary 在「本期」页：剪后时长、已精简、待审、开始审阅、按类全部剪掉、AI 精修、长停顿规则。
+ *        ReviewQueue 在审阅时占满检查器：像审代码 diff 一样逐条过建议；active 时在捕获阶段接管 J/K/Enter/X/Space/O，优先于 Editor 的全局快捷键
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -53,31 +54,29 @@ function isTyping(target: EventTarget | null): boolean {
 
 /* ============================== 面板 ============================== */
 
-interface Props {
+interface QueueProps {
 	project: Project;
 	timeline: Timeline;
 	commit: ProjectHandle["commit"];
-	/** 只有检查器正显示审阅标签、且在剪辑台时才接管键盘 */
+	/** 正在审阅且检查器可见时才接管键盘 */
 	active: boolean;
-	/** 外部点击「开始审阅」递增信号：立即聚焦第 1 条建议、高亮文稿并试听 */
+	/** 「开始审阅」递增信号：立即聚焦第 1 条建议、高亮文稿并试听 */
 	startSignal?: number;
-	reviewing: boolean;
-	onAiReview: () => void;
-	onRedetect: () => void;
 	/** 把当前建议的字词告诉文稿，用于滚动与高亮 */
 	onFocus: (keys: Array<[number, number]> | null) => void;
+	/** 完成审阅，检查器回到原来的内容 */
+	onDone: () => void;
 }
 
-export function ReviewPanel({ project, timeline, commit, active, startSignal = 0, reviewing, onAiReview, onRedetect, onFocus }: Props) {
+export function ReviewQueue({ project, timeline, commit, active, startSignal = 0, onFocus, onDone }: QueueProps) {
 	const queue = useMemo(() => buildQueue(project), [project]);
 	const [cursor, setCursor] = useState(0);
-	const [ruleOpen, setRuleOpen] = useState(project.pauseRule.enabled);
 	const [pulsing, setPulsing] = useState(false);
 	const index = Math.min(cursor, Math.max(0, queue.length - 1));
 	const current: Suggestion | undefined = queue[index];
 	const stopPreview = useRef<() => void>(() => undefined);
 	const cardRef = useRef<HTMLElement>(null);
-	/** 打开面板不自动出声；用户动过队列或点击「开始审阅」后「进入即试听」 */
+	/** 用户动过队列或点击「开始审阅」后「进入即试听」 */
 	const armed = useRef(false);
 
 	const out = useCallback((session: number) => sessionToOutput(timeline, session), [timeline]);
@@ -165,34 +164,16 @@ export function ReviewPanel({ project, timeline, commit, active, startSignal = 0
 		return () => window.removeEventListener("keydown", keydown, true);
 	}, [active, current, decide, move, preview, queue.length]);
 
-	const batch = (kind: Suggestion["kind"], count: number) => {
-		const before = project;
-		commit(acceptKind(project, queue, kind));
-		notify(`已接受 ${count} 条${LABEL[kind]}`, { action: { label: "撤销", run: () => commit(before) } });
-	};
-
-	const saved = timeline.sessionDuration - timeline.voiceDuration;
-	const rule = project.pauseRule;
-	const setRule = (patch: Partial<typeof rule>) => commit({ ...project, pauseRule: { ...rule, ...patch } }, { coalesce: "pause" });
-	const kinds = SUGGESTION_KINDS.map((kind) => ({ ...kind, count: queue.filter((item) => item.kind === kind.id).length })).filter((kind) => kind.count > 0);
-
 	return (
 		<div className="panel review">
-			<div className="stat-row">
-				<div>
-					<div className="stat">{clock(timeline.voiceDuration)}</div>
-					<div className="muted small-text">剪后时长</div>
-				</div>
-				<div>
-					<div className="stat">{saved > 0.05 ? duration(saved) : "—"}</div>
-					<div className="muted small-text">已精简</div>
-				</div>
-				<div>
-					<div className="stat">{queue.length}</div>
-					<div className="muted small-text">待审</div>
-				</div>
+			<div className="review-banner">
+				<strong>审阅建议</strong>
+				<span className="muted small-text">{queue.length > 0 ? `还剩 ${queue.length} 条` : "全部过完了"}</span>
+				<span className="spacer" />
+				<button type="button" className="secondary small" onClick={onDone} title="完成审阅 (Esc)">
+					完成
+				</button>
 			</div>
-
 			{current ? (
 				<section ref={cardRef} className={`review-card${pulsing ? " pulse" : ""}`} aria-label="当前建议">
 					<header className="review-head">
@@ -234,9 +215,59 @@ export function ReviewPanel({ project, timeline, commit, active, startSignal = 0
 					</footer>
 				</section>
 			) : (
-				<p className="review-done">没有待审的建议了。{saved > 0.05 ? `这期已精简 ${duration(saved)}。` : ""}</p>
+				<p className="review-done">没有待审的建议了。</p>
 			)}
 
+		</div>
+	);
+}
+
+interface SummaryProps {
+	project: Project;
+	timeline: Timeline;
+	commit: ProjectHandle["commit"];
+	/** AI 精修正在跑 */
+	reviewing: boolean;
+	onAiReview: () => void;
+	onRedetect: () => void;
+	onStartReview: () => void;
+}
+
+/** 本期精简概览：三个数字、开始审阅、按类全部剪掉、AI 精修、长停顿规则 */
+export function TrimSummary({ project, timeline, commit, reviewing, onAiReview, onRedetect, onStartReview }: SummaryProps) {
+	const queue = useMemo(() => buildQueue(project), [project]);
+	const [ruleOpen, setRuleOpen] = useState(project.pauseRule.enabled);
+	const batch = (kind: Suggestion["kind"], count: number) => {
+		const before = project;
+		commit(acceptKind(project, queue, kind));
+		notify(`已接受 ${count} 条${LABEL[kind]}`, { action: { label: "撤销", run: () => commit(before) } });
+	};
+	const saved = timeline.sessionDuration - timeline.voiceDuration;
+	const rule = project.pauseRule;
+	const setRule = (patch: Partial<typeof rule>) => commit({ ...project, pauseRule: { ...rule, ...patch } }, { coalesce: "pause" });
+	const kinds = SUGGESTION_KINDS.map((kind) => ({ ...kind, count: queue.filter((item) => item.kind === kind.id).length })).filter((kind) => kind.count > 0);
+
+	return (
+		<section className="panel review" aria-label="精简">
+			<div className="stat-row">
+				<div>
+					<div className="stat">{clock(timeline.voiceDuration)}</div>
+					<div className="muted small-text">剪后时长</div>
+				</div>
+				<div>
+					<div className="stat">{saved > 0.05 ? duration(saved) : "—"}</div>
+					<div className="muted small-text">已精简</div>
+				</div>
+				<div>
+					<div className="stat">{queue.length}</div>
+					<div className="muted small-text">待审</div>
+				</div>
+			</div>
+			{queue.length > 0 && (
+				<button type="button" className="primary" onClick={onStartReview}>
+					逐条审阅 {queue.length} 条建议
+				</button>
+			)}
 			{kinds.length > 0 && (
 				<ul className="review-kinds">
 					{kinds.map((kind) => (
@@ -296,6 +327,6 @@ export function ReviewPanel({ project, timeline, commit, active, startSignal = 0
 					</div>
 				)}
 			</div>
-		</div>
+		</section>
 	);
 }

@@ -6,13 +6,14 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Clip, MarkerKind, Project, Span, Timeline, Track } from "../lib/api";
+import type { Clip, MarkerKind, Project, Span, Timeline, Track, VoiceClip } from "../lib/api";
 import { clock, MUSIC_COLOR, VOICE_COLORS } from "../lib/format";
 import { onPeaks, PEAKS_PER_SECOND, peaksFor } from "../lib/peaks";
 import { playback } from "../lib/stores";
 import { cssVar, useAppearance, useTheme } from "../lib/theme";
 import { contentEnd, outputToSession, sessionToOutput } from "../lib/timeline";
-import { type ClipRef, clipAt } from "../lib/voiceClips";
+import type { QuickRecording } from "../lib/useQuickRecord";
+import { type ClipRef, clipAt, patchClip } from "../lib/voiceClips";
 import type { ProjectHandle } from "../lib/useProject";
 
 export const RULER = 28;
@@ -52,6 +53,8 @@ interface Props {
 	/** 选中的人声片段；点人声波形即选中所在那一段 */
 	selectedVoiceClip: ClipRef | null;
 	setSelectedVoiceClip: (clip: ClipRef | null) => void;
+	/** 剪辑台里正在录的一段：在对应行画红色增长块 */
+	liveRecording?: QuickRecording | null;
 	onSeek: (output: number) => void;
 	commit: ProjectHandle["commit"];
 	follow: boolean;
@@ -59,12 +62,35 @@ interface Props {
 }
 
 interface Drag {
-	kind: "seek" | "select" | "move" | "left" | "right";
+	kind: "seek" | "select" | "move" | "left" | "right" | "trimLeft" | "trimRight";
 	startX: number;
 	anchor: number;
 	moved: boolean;
 	trackIndex?: number;
 	clip?: Clip;
+	/** 裁剪人声片段：所在行、片段与录音长度 */
+	voice?: { trackId: string; clip: VoiceClip; takeDuration: number };
+}
+
+/** 人声片段两端多宽算「抓到裁剪手柄」 */
+const TRIM_GRIP = 6;
+/** 片段圆角 */
+const CLIP_RADIUS = 4;
+
+/** 圆角矩形路径（Safari 15 没有 CanvasRenderingContext2D.roundRect） */
+function roundRectPath(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+	const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+	context.beginPath();
+	context.moveTo(x + radius, y);
+	context.lineTo(x + w - radius, y);
+	context.quadraticCurveTo(x + w, y, x + w, y + radius);
+	context.lineTo(x + w, y + h - radius);
+	context.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+	context.lineTo(x + radius, y + h);
+	context.quadraticCurveTo(x, y + h, x, y + h - radius);
+	context.lineTo(x, y + radius);
+	context.quadraticCurveTo(x, y, x + radius, y);
+	context.closePath();
 }
 
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200];
@@ -85,6 +111,10 @@ export function TimelineCanvas(props: Props) {
 	latest.current = props;
 	const drag = useRef<Drag | null>(null);
 	const preview = useRef<{ trackIndex: number; clip: Clip } | null>(null);
+	/** 正在裁剪的人声片段（松手前只画预览） */
+	const voicePreview = useRef<{ trackId: string; clip: VoiceClip } | null>(null);
+	/** 鼠标悬停的人声片段 id：描边加深 */
+	const hoverClip = useRef<string | null>(null);
 	const size = useRef({ width: 800, scroll: 0 });
 	const dirty = useRef({ base: true, overlay: true });
 	const lastTime = useRef(-1);
@@ -106,6 +136,25 @@ export function TimelineCanvas(props: Props) {
 		const { mode, timeline } = latest.current;
 		return mode === "edited" ? sessionToOutput(timeline, session) : session;
 	}, []);
+
+	/** 鼠标 x 是否落在某个人声片段的两端手柄上 */
+	const voiceEdge = (track: Track, x: number): { clip: VoiceClip; side: "left" | "right" } | null => {
+		const { pps } = latest.current;
+		const scroll = size.current.scroll;
+		// 两段首尾相接时两个手柄重叠：优先鼠标所在那一段的手柄
+		let fallback: { clip: VoiceClip; side: "left" | "right" } | null = null;
+		for (const clip of track.voiceClips) {
+			const x0 = sessionToView(clip.start) * pps - scroll;
+			const x1 = sessionToView(clip.start + clip.sourceOut - clip.sourceIn) * pps - scroll;
+			if (x1 - x0 < TRIM_GRIP * 3) continue;
+			const inside = x >= x0 && x < x1;
+			const side = Math.abs(x - x0) <= TRIM_GRIP ? "left" : Math.abs(x - x1) <= TRIM_GRIP ? "right" : null;
+			if (!side) continue;
+			if (inside) return { clip, side };
+			fallback ??= { clip, side };
+		}
+		return fallback;
+	};
 
 	const totalHeight = RULER + props.project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
 	const end =
@@ -194,10 +243,11 @@ export function TimelineCanvas(props: Props) {
 				const span = 1 / pps;
 				if (track.voiceClips.length === 0) {
 					context.fillStyle = light ? "#8b8a85" : "#6b6b76";
-					context.fillText("空行：点「⋯」录音或插入音频", 10, middle - 6);
+					context.fillText("空行：点左边 ● 从播放头录音，或右键插入音频", 10, middle - 6);
 				}
 				// 每个片段一块：底色、窗口内波形、口水词高亮、分界、选中描边、淡入淡出斜线、字
-				for (const clip of track.voiceClips) {
+				for (const original of track.voiceClips) {
+					const clip = voicePreview.current?.clip.id === original.id ? voicePreview.current.clip : original;
 					const take = project.takes.find((item) => item.id === clip.take);
 					const shift = clip.start - clip.sourceIn;
 					const end = clip.start + (clip.sourceOut - clip.sourceIn);
@@ -205,8 +255,10 @@ export function TimelineCanvas(props: Props) {
 					const x1 = sessionToView(end) * pps - scroll;
 					if (x1 < 0 || x0 > width || !take) continue;
 					const chosen = selectedVoiceClip?.trackId === track.id && selectedVoiceClip.clipId === clip.id;
-					context.fillStyle = hexAlpha(color, chosen ? 0.16 : audible ? 0.07 : 0.03);
-					context.fillRect(x0, top + 2, Math.max(2, x1 - x0), lane - 4);
+					const hovered = hoverClip.current === clip.id;
+					context.fillStyle = hexAlpha(color, chosen ? 0.2 : hovered ? 0.11 : audible ? 0.07 : 0.03);
+					roundRectPath(context, x0 + 0.5, top + 2.5, Math.max(2, x1 - x0 - 1), lane - 5, CLIP_RADIUS);
+					context.fill();
 					for (const word of take.words) {
 						if (!word.filler || (word.deleted && mode === "edited")) continue;
 						if (word.start < clip.sourceIn || word.start >= clip.sourceOut) continue;
@@ -247,13 +299,28 @@ export function TimelineCanvas(props: Props) {
 						context.fillStyle = "#5b6b84";
 						context.fillText("加载波形…", Math.max(4, x0 + 6), middle - 6);
 					}
-					context.fillStyle = light ? "rgba(24,24,27,0.45)" : "rgba(255,255,255,0.5)";
-					context.fillRect(Math.round(x0), top + 2, 1, lane - 4);
-					context.fillRect(Math.round(x1) - 1, top + 2, 1, lane - 4);
+					// 边框：未选中细描边，悬停加深；选中 2px 强调色描边 + 两端裁剪手柄
+					const boxW = Math.max(2, x1 - x0 - 1);
 					if (chosen) {
-						context.strokeStyle = hexAlpha(color, 0.95);
-						context.lineWidth = 1.5;
-						context.strokeRect(x0 + 0.75, top + 2.75, Math.max(2, x1 - x0) - 1.5, lane - 5.5);
+						const accent = cssVar("--accent");
+						context.strokeStyle = accent;
+						context.lineWidth = 2;
+						roundRectPath(context, x0 + 1, top + 3, Math.max(2, x1 - x0 - 2), lane - 6, CLIP_RADIUS);
+						context.stroke();
+						context.fillStyle = accent;
+						for (const hx of [x0 + 1, x1 - 1 - TRIM_GRIP]) {
+							roundRectPath(context, hx, top + 3, TRIM_GRIP, lane - 6, 2);
+							context.fill();
+						}
+						context.fillStyle = cssVar("--accent-ink");
+						for (const hx of [x0 + 1 + TRIM_GRIP / 2, x1 - 1 - TRIM_GRIP / 2]) {
+							context.fillRect(Math.round(hx) - 0.5, middle - 7, 1, 14);
+						}
+					} else {
+						context.strokeStyle = hexAlpha(color, hovered ? 0.6 : 0.28);
+						context.lineWidth = 1;
+						roundRectPath(context, x0 + 0.5, top + 2.5, boxW, lane - 5, CLIP_RADIUS);
+						context.stroke();
 					}
 					context.strokeStyle = light ? "rgba(24,24,27,0.5)" : "rgba(255,255,255,0.55)";
 					context.lineWidth = 1;
@@ -288,6 +355,21 @@ export function TimelineCanvas(props: Props) {
 						context.font = "11px 'JetBrains Mono', monospace";
 						context.textBaseline = "top";
 					}
+				}
+				// 正在录进这一行：从起点画红色增长块
+				const live = latest.current.liveRecording;
+				const liveRow = live && (live.trackId ?? project.tracks.find((item) => item.kind === "voice")?.id) === track.id;
+				if (live && liveRow) {
+					const rx = sessionToView(live.start) * pps - scroll;
+					const rw = Math.max(2, live.elapsed * pps);
+					context.fillStyle = "rgba(217,67,43,0.16)";
+					roundRectPath(context, rx, top + 2.5, rw, lane - 5, CLIP_RADIUS);
+					context.fill();
+					context.strokeStyle = cssVar("--rec");
+					context.lineWidth = 1.5;
+					context.stroke();
+					context.fillStyle = cssVar("--rec");
+					context.fillText(`● 录音中 ${clock(live.elapsed)}`, rx + 6, top + 8);
 				}
 			} else {
 				track.clips.forEach((original) => {
@@ -560,6 +642,20 @@ export function TimelineCanvas(props: Props) {
 			}
 		}
 		latest.current.setSelectedClip(null);
+		const edge = track?.kind === "voice" ? voiceEdge(track, x) : null;
+		if (track && edge) {
+			// 抓到片段两端：裁剪
+			const take = project.takes.find((item) => item.id === edge.clip.take);
+			latest.current.setSelectedVoiceClip({ trackId: track.id, clipId: edge.clip.id });
+			drag.current = {
+				kind: edge.side === "left" ? "trimLeft" : "trimRight",
+				startX: x,
+				anchor: view,
+				moved: false,
+				voice: { trackId: track.id, clip: edge.clip, takeDuration: take?.duration ?? edge.clip.sourceOut },
+			};
+			return;
+		}
 		const hit = track?.kind === "voice" ? clipAt(track, viewToSession(view)) : undefined;
 		latest.current.setSelectedVoiceClip(track && hit ? { trackId: track.id, clipId: hit.id } : null);
 		drag.current = { kind: "select", startX: x, anchor: view, moved: false };
@@ -572,6 +668,18 @@ export function TimelineCanvas(props: Props) {
 			const { project, mode, pps } = latest.current;
 			let cursor = y < RULER ? "pointer" : "text";
 			const track = project.tracks[trackIndex];
+			let hover: string | null = null;
+			if (y >= RULER && track?.kind === "voice") {
+				const edge = voiceEdge(track, x);
+				const body = edge ? null : clipAt(track, viewToSession(view));
+				if (edge) cursor = "ew-resize";
+				else if (body) cursor = "default";
+				hover = edge?.clip.id ?? body?.id ?? null;
+			}
+			if (hover !== hoverClip.current) {
+				hoverClip.current = hover;
+				dirty.current.base = true;
+			}
 			if (y >= RULER && track?.kind === "music" && mode === "edited") {
 				for (const clip of track.clips) {
 					const x0 = clip.start * pps - size.current.scroll;
@@ -588,6 +696,22 @@ export function TimelineCanvas(props: Props) {
 			latest.current.onSeek(fromView(view));
 		} else if (current.kind === "select") {
 			latest.current.setSelection({ start: Math.min(current.anchor, view), end: Math.max(current.anchor, view) });
+		} else if (current.voice) {
+			// 裁剪：左端同时改起点与入点，右端改出点；最短 0.1 秒，不超出录音本身
+			const { clip, takeDuration, trackId } = current.voice;
+			const session = viewToSession(view);
+			const end = clip.start + (clip.sourceOut - clip.sourceIn);
+			const next = { ...clip };
+			if (current.kind === "trimLeft") {
+				const start = Math.min(end - 0.1, Math.max(clip.start - clip.sourceIn, session));
+				next.sourceIn = clip.sourceIn + (start - clip.start);
+				next.start = start;
+			} else {
+				const stop = Math.max(clip.start + 0.1, Math.min(clip.start + (takeDuration - clip.sourceIn), session));
+				next.sourceOut = clip.sourceIn + (stop - clip.start);
+			}
+			voicePreview.current = { trackId, clip: next };
+			dirty.current.base = true;
 		} else if (current.clip && current.trackIndex !== undefined) {
 			const delta = view - current.anchor;
 			const clip = { ...current.clip };
@@ -612,6 +736,12 @@ export function TimelineCanvas(props: Props) {
 		if (current.kind === "select" && !current.moved) {
 			latest.current.setSelection(null);
 			latest.current.onSeek(fromView(locate(event).view));
+		}
+		const trimmed = voicePreview.current;
+		voicePreview.current = null;
+		if (trimmed && current.moved) {
+			const { project, commit } = latest.current;
+			commit({ ...project, tracks: project.tracks.map((track) => (track.id === trimmed.trackId ? patchClip(track, trimmed.clip.id, trimmed.clip) : track)) });
 		}
 		const moved = preview.current;
 		preview.current = null;

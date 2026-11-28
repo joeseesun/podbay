@@ -761,6 +761,12 @@ label.inline {
 	backdrop-filter: blur(16px);
 }
 
+/* 固定定位的浮动菜单：跟着按钮走，不被滚动容器裁切，放不下时往上翻（位置由组件算） */
+.menu.menu-floating {
+	position: fixed;
+	z-index: 200;
+}
+
 .menu.right {
 	left: auto;
 	right: 0;

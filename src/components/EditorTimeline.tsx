@@ -1,18 +1,17 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、ClipInspector、VoiceClipInspector、TrackHeaders、TimelineCanvas 与 Icons
+ * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、TrackHeaders、TimelineCanvas 与 Icons
  * [OUTPUT]: 导出 EditorTimeline 可拖拽高度的多轨时间线面板组件
- * [POS]: Editor 底部波形工作区，封装高度分隔条、视图切换、选区/音乐片段/人声片段检查器与画布联动；把 Editor 选中的人声轨转交给音轨头高亮
+ * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分、删除、● 录音、＋ 插入音频）、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Clip, Project, Span, Take, Timeline, Track, VoiceClip } from "../lib/api";
-import { duration } from "../lib/format";
+import { clock, duration } from "../lib/format";
+import type { QuickRecording } from "../lib/useQuickRecord";
 import type { ClipRef } from "../lib/voiceClips";
 import type { ProjectHandle } from "../lib/useProject";
-import { ClipInspector } from "./ClipInspector";
-import { IconMaximize, IconPlay } from "./Icons";
+import { IconMaximize, IconPlay, IconPlus, IconScissors, IconTrash } from "./Icons";
 import { TimelineCanvas, type ViewMode } from "./TimelineCanvas";
 import { TrackHeaders } from "./TrackHeaders";
-import { VoiceClipInspector } from "./VoiceClipInspector";
 
 interface Props {
 	project: Project;
@@ -31,8 +30,15 @@ interface Props {
 	onSelectedVoiceClip: (clip: ClipRef | null) => void;
 	onSplitVoiceClip: () => void;
 	onDeleteVoiceClip: () => void;
-	onRecordInto: (trackId: string) => void;
-	onInsertAudio: (trackId: string) => void;
+	/** 录进哪一行；null = 没有人声行，按音源名新建 */
+	onRecordInto: (trackId: string | null) => void;
+	onInsertAudio: (trackId: string | null) => void;
+	/** 工具条 ● 与 ＋ 作用的行：选中的行，没选就是第一位说话人 */
+	recordRowId: string | null;
+	/** 剪辑台里正在录音 */
+	recording: boolean;
+	/** 正在录的这一段：画布画红色增长块，音轨头 ● 闪烁 */
+	liveRecording: QuickRecording | null;
 	commit: ProjectHandle["commit"];
 	onStartResize: (event: React.MouseEvent) => void;
 	onResetHeight: () => void;
@@ -74,6 +80,9 @@ export function EditorTimeline({
 	onDeleteVoiceClip,
 	onRecordInto,
 	onInsertAudio,
+	recordRowId,
+	recording,
+	liveRecording,
 	clipInfo,
 	commit,
 	onStartResize,
@@ -107,6 +116,38 @@ export function EditorTimeline({
 			/>
 			<section className="timeline-panel" style={{ height }}>
 				<div className="timeline-toolbar">
+					<div className="tl-tools" role="toolbar" aria-label="剪辑工具">
+						<button
+							type="button"
+							className="ghost small icon-btn"
+							disabled={!clipInfo && !voiceClipInfo}
+							onClick={voiceClipInfo ? onSplitVoiceClip : onSplitClip}
+							title="在播放头处把选中的片段拆成两段 (S)"
+						>
+							<IconScissors size={14} /> 拆分
+						</button>
+						<button
+							type="button"
+							className="ghost small icon-btn"
+							disabled={!clipInfo && !voiceClipInfo}
+							onClick={voiceClipInfo ? onDeleteVoiceClip : onDeleteClip}
+							title="删除选中的片段 (⌫)"
+						>
+							<IconTrash size={14} /> 删除
+						</button>
+						<span className="tl-tools-sep" aria-hidden />
+						<button
+							type="button"
+							className={`ghost small icon-btn tl-record ${recording ? "on" : ""}`}
+							onClick={() => onRecordInto(recordRowId)}
+							title={recording ? "停止录音 (Esc)" : "从播放头录进选中的行（没选就录进第一位说话人）"}
+						>
+							<span className="tl-record-dot" aria-hidden /> {recording ? `停止 ${clock(liveRecording?.elapsed ?? 0)}` : "录音"}
+						</button>
+						<button type="button" className="ghost small icon-btn" onClick={() => onInsertAudio(recordRowId)} title="把音频文件插入到播放头处">
+							<IconPlus size={14} /> 插入音频
+						</button>
+					</div>
 					<div className="segmented" role="group" aria-label="时间线视图">
 						<button type="button" className={mode === "edited" ? "active" : ""} onClick={() => onMode("edited")}>
 							剪辑后
@@ -147,31 +188,8 @@ export function EditorTimeline({
 							</button>
 						</div>
 					)}
-					{clipInfo && (
-						<ClipInspector
-							project={project}
-							track={clipInfo.track}
-							clip={clipInfo.clip}
-							commit={commit}
-							onSplit={onSplitClip}
-							onDelete={onDeleteClip}
-						/>
-					)}
-					{voiceClipInfo && (
-						<VoiceClipInspector
-							project={project}
-							track={voiceClipInfo.track}
-							clip={voiceClipInfo.clip}
-							take={voiceClipInfo.take}
-							commit={commit}
-							onSplit={onSplitVoiceClip}
-							onDelete={onDeleteVoiceClip}
-						/>
-					)}
 					<div className="spacer" />
-					{!clipInfo && !voiceClipInfo && !selection && (
-						<span className="muted small-text">点人声波形选中一段 · S 拆分 · ⌘滚轮缩放 · 点红色标尺恢复剪辑</span>
-					)}
+					{!selection && <span className="muted small-text">点片段选中 · 拖两端裁剪 · ⌘滚轮缩放</span>}
 				</div>
 				<div className="timeline-body">
 					<TrackHeaders
@@ -184,6 +202,8 @@ export function EditorTimeline({
 						onAlignClap={onAlignClap}
 						onRecordInto={onRecordInto}
 						onInsertAudio={onInsertAudio}
+						liveRecording={liveRecording}
+						recordRowId={recordRowId}
 					/>
 					{project.tracks.length > 0 ? (
 						<TimelineCanvas
@@ -199,6 +219,7 @@ export function EditorTimeline({
 							setSelectedClip={onSelectedClip}
 							selectedVoiceClip={selectedVoiceClip}
 							setSelectedVoiceClip={onSelectedVoiceClip}
+							liveRecording={liveRecording}
 							onSeek={onSeek}
 							commit={commit}
 							follow={follow}

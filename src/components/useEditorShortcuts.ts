@@ -47,6 +47,8 @@ export interface EditorShortcuts {
 	splitSelectedVoiceClip: () => void;
 	deleteSelectedVoiceClip: () => void;
 	addMarker: (kind?: MarkerKind) => void;
+	/** Esc：检查器退一层（审阅 → 片段 → 行） */
+	back: () => void;
 	/** 按住 A 临时听原声，松开回到原来的试听模式 */
 	holdOriginal: (held: boolean) => void;
 }
@@ -145,11 +147,14 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 				event.preventDefault();
 				k.setShortcutsOpen((v) => !v);
 			} else if (event.key === "Escape") {
-				k.setWordSel(null);
-				k.setSelection(null);
-				k.setSelectedVoiceClip(null);
-				k.setSelectedClip(null);
-				k.search.hide();
+				// 先收起临时的东西（选字、选区、搜索），都没有时检查器退一层
+				if (k.wordSel || k.selection || k.search.open) {
+					k.setWordSel(null);
+					k.setSelection(null);
+					k.search.hide();
+				} else {
+					k.back();
+				}
 				k.setShortcutsOpen(false);
 			} else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
 				event.preventDefault();
