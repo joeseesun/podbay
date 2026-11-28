@@ -8,9 +8,9 @@
  *        取消：有任务就置它的取消标志；两步之间没有任务，就在同一把锁下把下一步记为已取消
  *        失败：消息 = 原因 + 该步的修复方法（StepId::fix_hint），流水线停在该步
  *        无 LLM 依赖：五步都不调用 LLM，未配置模型时照常跑完（PRODUCT.md §11 通用规则）
- *        步骤实现：对齐多轨只核对（时钟漂移已在停止录音时校准）；声音修复逐轨调 commands::enhance_voice，
- *        按每轨自己的处方（Track::enhance）跑，单轨失败只记进结果、不中断流水线（VOICE.md §10）；包装是空步骤；
- *        转写只转没有文稿的人声轨，重跑时转全部；精简见 trim.rs
+ *        步骤实现：对齐多轨只核对（时钟漂移已在停止录音时校准）；声音修复逐段录音调 commands::enhance_voice，
+ *        按录音所在行的处方（Track::enhance）跑，单轨失败只记进结果、不中断流水线（VOICE.md §10）；包装是空步骤；
+ *        转写只转没有文稿的录音，重跑时转全部；精简见 trim.rs
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::collections::HashMap;
@@ -298,10 +298,12 @@ fn repair(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Result<O
         });
     }
     let (project, _, _) = state.snapshot(project_id)?;
+    // 一段录音一项，处方取它所在行的
     let todo: Vec<_> = project
-        .voice_tracks()
-        .filter(|track| track.asset.is_some() && (rerun || track.enhanced_asset.is_none()))
-        .map(|track| (track.id.clone(), track.name.clone(), track.enhance))
+        .placed_takes()
+        .into_iter()
+        .filter(|(take, _, _)| rerun || take.enhanced_asset.is_none())
+        .map(|(take, track, _)| (take.id.clone(), track.name.clone(), track.enhance))
         .collect();
     if todo.is_empty() {
         return Ok(Outcome {
@@ -313,12 +315,12 @@ fn repair(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Result<O
     let mut notes = Vec::new();
     let mut failed = Vec::new();
     let mut reports = Vec::new();
-    for (index, (track_id, name, options)) in todo.iter().enumerate() {
+    for (index, (take_id, name, options)) in todo.iter().enumerate() {
         let base = index as f32 / count;
         let result = commands::enhance_voice(
             app,
             project_id,
-            track_id,
+            take_id,
             options,
             &mut |value, message| ctx.progress(base + value / count, &format!("{name}：{message}")),
             &ctx.cancel,
@@ -333,7 +335,7 @@ fn repair(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Result<O
                 {
                     notes.push(format!("{name} 底噪 {before:.0} → {after:.0} dB"));
                 }
-                reports.push(json!({ "track": track_id, "report": report }));
+                reports.push(json!({ "take": take_id, "report": report }));
             }
             Err(error) => failed.push(format!("{name}（{error:#}）")),
         }
@@ -361,12 +363,7 @@ fn transcribe(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Resu
     let mut jobs = commands::jobs(&state, project_id, &[])?;
     if !rerun {
         let (project, _, _) = state.snapshot(project_id)?;
-        jobs.retain(|job| {
-            project
-                .tracks
-                .iter()
-                .any(|track| track.id == job.id && track.words.is_empty())
-        });
+        jobs.retain(|job| project.take(&job.id).is_some_and(|take| take.words.is_empty()));
     }
     if jobs.is_empty() {
         return Ok(Outcome {

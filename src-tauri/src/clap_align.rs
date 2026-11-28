@@ -1,7 +1,8 @@
 //! [INPUT]: 依赖 podcast_core::clap（align_by_clap、MIN_CONFIDENCE）、podcast_core::model（Project、TrackKind）与 podcast_core::wav::AudioAsset
 //! [OUTPUT]: 导出 TrackClapResult、ClapAlignSummary 与 align_tracks（双系统多轨拍手互相关自动对齐）
 //! [POS]: src-tauri 的双系统对齐桥接层。import_audio 导入人声后与 record_commands::align_by_clap 手动对齐共同调用它；
-//!        当副轨比参考轨早开机（lag < 0）时，整体右移全片偏移与时间轴标记，确保所有音轨 offset >= 0 且不切头
+//!        对齐单位是人声行：用行里第一段录音做互相关，挪动时整行片段一起挪。
+//!        当副轨比参考轨早开机（lag < 0）时，整体右移全片片段与时间轴标记，确保所有片段从 0 之后开始、不切头
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::path::Path;
@@ -68,6 +69,20 @@ fn resample_linear(samples: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
     out
 }
 
+/// 行里第一段录音：文件名与它在录音时间轴上的平移量
+fn row_take(project: &Project, index: usize) -> Option<(String, f64)> {
+    let clip = project.tracks[index].voice_clips.first()?;
+    let take = project.take(&clip.take)?;
+    Some((take.asset.clone(), clip.shift()))
+}
+
+/// 整行人声片段一起挪 `delta` 秒
+fn move_row(project: &mut Project, index: usize, delta: f64) {
+    for clip in &mut project.tracks[index].voice_clips {
+        clip.start += delta;
+    }
+}
+
 /// 用拍手互相关把人声轨对齐到参考轨。
 /// `targets`: `Some(ids)` 只对齐刚导入的这批音轨（参考轨优先取项目里已有的首条人声轨）；
 ///            `None` 对齐除首条外的所有人声轨。
@@ -80,7 +95,7 @@ pub fn align_tracks(
         .tracks
         .iter()
         .enumerate()
-        .filter(|(_, t)| t.kind == TrackKind::Voice && t.asset.is_some())
+        .filter(|(_, t)| t.kind == TrackKind::Voice && !t.voice_clips.is_empty())
         .map(|(i, _)| i)
         .collect();
     if voice_indices.len() < 2 {
@@ -114,9 +129,7 @@ pub fn align_tracks(
         });
     }
 
-    let ref_track = &project.tracks[ref_idx];
-    let ref_offset = ref_track.offset;
-    let ref_file = ref_track.asset.as_deref().context("参考轨缺少音频")?;
+    let (ref_file, ref_offset) = row_take(project, ref_idx).context("参考轨缺少音频")?;
     let ref_asset = AudioAsset::open(&assets_dir.join(ref_file))?;
     let (ref_samples, rate) = read_head_mono(&ref_asset, None);
 
@@ -132,17 +145,17 @@ pub fn align_tracks(
 
     let mut pending = Vec::with_capacity(candidate_indices.len());
     for idx in candidate_indices {
-        let track = &project.tracks[idx];
-        let Some(file) = track.asset.as_deref() else {
+        let Some((file, current)) = row_take(project, idx) else {
             continue;
         };
+        let track = &project.tracks[idx];
         let asset = AudioAsset::open(&assets_dir.join(file))?;
         let (other_samples, _) = read_head_mono(&asset, Some(rate));
         let min_secs = (ref_samples.len().min(other_samples.len()) as f64) / f64::from(rate.max(1));
         let max_lag = (min_secs * 0.85).clamp(0.5, MAX_LAG_SECONDS);
         if let Some(hit) = align_by_clap(&ref_samples, &other_samples, rate, max_lag) {
             let applied = hit.confidence >= MIN_CONFIDENCE;
-            let raw_offset = if applied { ref_offset + hit.lag } else { track.offset };
+            let raw_offset = if applied { ref_offset + hit.lag } else { current };
             pending.push(Pending {
                 index: idx,
                 track_id: track.id.clone(),
@@ -157,7 +170,7 @@ pub fn align_tracks(
                 index: idx,
                 track_id: track.id.clone(),
                 name: track.name.clone(),
-                raw_offset: track.offset,
+                raw_offset: current,
                 lag: 0.0,
                 confidence: 0.0,
                 applied: false,
@@ -175,7 +188,9 @@ pub fn align_tracks(
     if shift > 0.0 {
         for track in &mut project.tracks {
             if track.kind == TrackKind::Voice {
-                track.offset += shift;
+                for clip in &mut track.voice_clips {
+                    clip.start += shift;
+                }
             } else {
                 for clip in &mut track.clips {
                     clip.start += shift;
@@ -194,13 +209,14 @@ pub fn align_tracks(
     let mut results = Vec::with_capacity(pending.len());
     let mut aligned_count = 0usize;
     for item in pending {
+        let current = row_take(project, item.index).map_or(0.0, |(_, shift)| shift);
         let final_offset = if item.applied {
             aligned_count += 1;
             let offset = (item.raw_offset + shift).max(0.0);
-            project.tracks[item.index].offset = offset;
+            move_row(project, item.index, offset - current);
             offset
         } else {
-            project.tracks[item.index].offset
+            current
         };
         results.push(TrackClapResult {
             track_id: item.track_id,
@@ -223,7 +239,7 @@ pub fn align_tracks(
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use podcast_core::model::{Marker, MarkerKind, Track};
+    use podcast_core::model::{Marker, MarkerKind, Take, Track, VoiceClip};
     use podcast_core::wav::{SAMPLE_RATE, write_wav};
 
     struct ScratchDir(PathBuf);
@@ -268,14 +284,37 @@ mod tests {
         out
     }
 
-    fn track(id: &str, file: &str, duration: f64) -> Track {
-        Track {
-            id: id.into(),
-            name: id.into(),
-            asset: Some(file.into()),
-            duration,
-            ..Track::default()
+    /// 一行一段录音的节目
+    fn project(rows: &[(&str, &str, f64)]) -> Project {
+        Project {
+            takes: rows
+                .iter()
+                .map(|(id, file, duration)| Take {
+                    id: format!("k{id}"),
+                    asset: (*file).into(),
+                    duration: *duration,
+                    ..Take::default()
+                })
+                .collect(),
+            tracks: rows
+                .iter()
+                .map(|(id, _, duration)| Track {
+                    id: (*id).into(),
+                    name: (*id).into(),
+                    voice_clips: vec![VoiceClip {
+                        take: format!("k{id}"),
+                        source_out: *duration,
+                        ..VoiceClip::default()
+                    }],
+                    ..Track::default()
+                })
+                .collect(),
+            ..Project::default()
         }
+    }
+
+    fn offset(project: &Project, row: usize) -> f64 {
+        project.tracks[row].voice_clips[0].start
     }
 
     #[test]
@@ -287,21 +326,18 @@ mod tests {
         write_wav(&dir.path().join("host.wav"), &room, 1, SAMPLE_RATE).unwrap();
         write_wav(&dir.path().join("phone.wav"), phone, 1, SAMPLE_RATE).unwrap();
 
-        let mut project = Project {
-            tracks: vec![
-                track("t1", "host.wav", 12.0),
-                track("t2", "phone.wav", phone.len() as f64 / f64::from(SAMPLE_RATE)),
-            ],
-            ..Project::default()
-        };
+        let mut project = project(&[
+            ("t1", "host.wav", 12.0),
+            ("t2", "phone.wav", phone.len() as f64 / f64::from(SAMPLE_RATE)),
+        ]);
         let summary = align_tracks(&mut project, dir.path(), None).unwrap();
         assert_eq!(summary.aligned_count, 1);
-        assert_eq!(project.tracks[0].offset, 0.0);
+        assert_eq!(offset(&project, 0), 0.0);
         let truth = delay as f64 / f64::from(SAMPLE_RATE);
         assert!(
-            (project.tracks[1].offset - truth).abs() < 0.001,
+            (offset(&project, 1) - truth).abs() < 0.001,
             "offset {} vs {truth}",
-            project.tracks[1].offset
+            offset(&project, 1)
         );
     }
 
@@ -314,24 +350,21 @@ mod tests {
         write_wav(&dir.path().join("host.wav"), host, 1, SAMPLE_RATE).unwrap();
         write_wav(&dir.path().join("phone.wav"), &room, 1, SAMPLE_RATE).unwrap();
 
-        let mut project = Project {
-            tracks: vec![
-                track("t1", "host.wav", host.len() as f64 / f64::from(SAMPLE_RATE)),
-                track("t2", "phone.wav", 12.0),
-            ],
-            markers: vec![Marker {
-                id: "m1".into(),
-                time: 4.0,
-                label: "重点".into(),
-                kind: MarkerKind::Highlight,
-            }],
-            ..Project::default()
-        };
+        let mut project = project(&[
+            ("t1", "host.wav", host.len() as f64 / f64::from(SAMPLE_RATE)),
+            ("t2", "phone.wav", 12.0),
+        ]);
+        project.markers = vec![Marker {
+            id: "m1".into(),
+            time: 4.0,
+            label: "重点".into(),
+            kind: MarkerKind::Highlight,
+        }];
         let summary = align_tracks(&mut project, dir.path(), Some(&["t2".into()])).unwrap();
         assert_eq!(summary.aligned_count, 1);
-        assert!((project.tracks[1].offset).abs() < 1e-6);
-        assert!((project.tracks[0].offset - 0.5).abs() < 0.001);
-        assert!((project.markers[0].time - (4.0 + project.tracks[0].offset)).abs() < 1e-6);
+        assert!(offset(&project, 1).abs() < 1e-6);
+        assert!((offset(&project, 0) - 0.5).abs() < 0.001);
+        assert!((project.markers[0].time - (4.0 + offset(&project, 0))).abs() < 1e-6);
     }
 
     #[test]
@@ -343,13 +376,10 @@ mod tests {
         write_wav(&dir.path().join("a.wav"), &a, 1, SAMPLE_RATE).unwrap();
         write_wav(&dir.path().join("b.wav"), &b, 1, SAMPLE_RATE).unwrap();
 
-        let mut project = Project {
-            tracks: vec![track("t1", "a.wav", 10.0), track("t2", "b.wav", 10.0)],
-            ..Project::default()
-        };
+        let mut project = project(&[("t1", "a.wav", 10.0), ("t2", "b.wav", 10.0)]);
         let summary = align_tracks(&mut project, dir.path(), None).unwrap();
         assert_eq!(summary.aligned_count, 0);
-        assert_eq!(project.tracks[0].offset, 0.0);
-        assert_eq!(project.tracks[1].offset, 0.0);
+        assert_eq!(offset(&project, 0), 0.0);
+        assert_eq!(offset(&project, 1), 0.0);
     }
 }

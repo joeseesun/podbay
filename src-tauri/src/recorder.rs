@@ -287,6 +287,8 @@ impl Drop for WakeLock {
 pub struct Session {
     pub project_id: String,
     pub offset: f64,
+    /// 录进哪一行（第一路音源）；None = 按音源名找同名行，找不到就新建
+    pub track_id: Option<String>,
     pub play_along: bool,
     pub monitor: bool,
     pub manifest_path: Option<PathBuf>,
@@ -482,6 +484,7 @@ pub fn start(
     match ready_rx.recv() {
         Ok(Ok(())) => Ok(Session {
             project_id,
+            track_id: None,
             offset,
             play_along,
             monitor,

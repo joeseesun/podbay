@@ -15,6 +15,8 @@ mod models;
 mod music_library;
 mod pipeline;
 #[cfg(test)]
+mod fixtures;
+#[cfg(test)]
 mod pipeline_tests;
 mod player;
 mod record_commands;

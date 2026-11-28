@@ -12,7 +12,7 @@ use podcast_core::enhance::{self, EnhanceOptions};
 use podcast_core::ffmpeg;
 use podcast_core::fillers::DEFAULT_FILLERS;
 use podcast_core::mixer::Mixer;
-use podcast_core::model::{Clip, Track, TrackKind};
+use podcast_core::model::{Clip, Take, Track, TrackKind};
 use podcast_core::prompter::spoken;
 use podcast_core::timeline;
 use podcast_core::wav::AudioAsset;
@@ -94,13 +94,14 @@ fn conversation_from_import_to_export() {
     assert_eq!(voices.len(), 2);
     for (item, name) in voices.into_iter().zip(["主持人", "嘉宾"]) {
         assert!((item.duration - truth["duration"].as_f64().unwrap()).abs() < 0.05);
-        project.tracks.push(Track {
+        let take = Take {
             id: store::new_id(),
             name: name.into(),
-            asset: Some(item.file),
+            asset: item.file,
             duration: item.duration,
-            ..Track::default()
-        });
+            ..Take::default()
+        };
+        project.place_take(take, None, Some(0.0), &mut store::new_id);
     }
     let music = media::import_music(&ffmpeg_path, &fixture.join("music.mp3"), &assets).unwrap();
     project.tracks.push(Track {
@@ -123,54 +124,45 @@ fn conversation_from_import_to_export() {
         .iter()
         .map(|word| (*word).to_string())
         .collect();
-    for track in project
-        .tracks
-        .iter_mut()
-        .filter(|track| track.kind == TrackKind::Voice)
-    {
-        let mut words = transcribe(
-            &model,
-            &ffmpeg_path,
-            &assets.join(track.asset.as_ref().unwrap()),
-        );
+    for take in &mut project.takes {
+        let mut words = transcribe(&model, &ffmpeg_path, &assets.join(&take.asset));
         remark_fillers(&mut words, &fillers);
-        track.words = words;
+        take.words = words;
     }
 
     if std::env::var("E2E_DEBUG").is_ok() {
-        for track in &project.tracks {
-            for word in &track.words {
+        for take in &project.takes {
+            for word in &take.words {
                 println!(
                     "{} {:6.2}-{:6.2} {}",
-                    track.name, word.start, word.end, word.text
+                    take.name, word.start, word.end, word.text
                 );
             }
         }
     }
     let open = |name: &str| Arc::new(AudioAsset::open(&assets.join(name)).unwrap());
-    let voice_assets: Vec<Arc<AudioAsset>> = project
-        .voice_tracks()
-        .map(|track| open(track.asset.as_ref().unwrap()))
-        .collect();
+    let voice_assets: Vec<Arc<AudioAsset>> =
+        project.takes.iter().map(|take| open(&take.asset)).collect();
     let drops = {
         let sources: Vec<Source<'_>> = project
-            .voice_tracks()
+            .takes
+            .iter()
             .zip(&voice_assets)
-            .map(|(track, asset)| Source {
-                words: &track.words,
+            .map(|(take, asset)| Source {
+                words: &take.words,
                 asset,
-                offset: track.offset,
+                offset: 0.0,
             })
             .collect();
         bleed::crosstalk(&sources, 6.0)
     };
-    for (track, drops) in project.tracks.iter_mut().zip(drops) {
+    for (take, drops) in project.takes.iter_mut().zip(drops) {
         for index in drops.iter().rev() {
-            track.words.remove(*index);
+            take.words.remove(*index);
         }
     }
-    let host = text_of(&project.tracks[0].words);
-    let guest = text_of(&project.tracks[1].words);
+    let host = text_of(&project.takes[0].words);
+    let guest = text_of(&project.takes[1].words);
     println!("host:  {host}\nguest: {guest}");
     let host_score = similarity(&said("host"), &host);
     let guest_score = similarity(&said("guest"), &guest);
@@ -181,9 +173,9 @@ fn conversation_from_import_to_export() {
         "crosstalk left in"
     );
     let flagged: Vec<&str> = project
-        .tracks
+        .takes
         .iter()
-        .flat_map(|track| &track.words)
+        .flat_map(|take| &take.words)
         .filter(|word| word.filler.is_some())
         .map(|word| word.text.as_str())
         .collect();
@@ -194,8 +186,8 @@ fn conversation_from_import_to_export() {
     );
 
     // What 精简 → 一键剪掉 and the long-pause rule do.
-    for track in &mut project.tracks {
-        for word in &mut track.words {
+    for take in &mut project.takes {
+        for word in &mut take.words {
             if word.filler.is_some() {
                 word.deleted = true;
             }
@@ -222,7 +214,7 @@ fn conversation_from_import_to_export() {
     assert!(saved > 4.0, "two long pauses alone should save over 4 s");
 
     for index in 0..2 {
-        let source = project.tracks[index].asset.clone().unwrap();
+        let source = project.takes[index].asset.clone();
         let file = format!("studio-{}.wav", store::new_id());
         enhance::enhance(
             &ffmpeg_path,
@@ -240,8 +232,7 @@ fn conversation_from_import_to_export() {
             (before - after).abs() < 0.01,
             "enhance changed the length {before} → {after}"
         );
-        project.tracks[index].enhanced_asset = Some(file);
-        project.tracks[index].use_enhanced = true;
+        project.takes[index].enhanced_asset = Some(file);
     }
     store::save(&dir, &project).unwrap();
 

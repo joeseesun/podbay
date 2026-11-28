@@ -257,17 +257,17 @@ impl AppState {
     }
 
     fn refresh(&self, loaded: &mut Loaded) {
-        let key: String = loaded
-            .project
-            .voice_tracks()
-            .filter_map(|track| Some(format!("{}@{:.4};", track.active_asset()?, track.offset)))
+        // 能量包络按原始录音算：静音判断不随美化结果变化
+        let placed = loaded.project.placed_takes();
+        let key: String = placed
+            .iter()
+            .map(|(take, _, shift)| format!("{}@{:.4};", take.asset, shift))
             .collect();
         if key != loaded.energy_key {
             let lookup = self.lookup(&loaded.dir);
-            let assets: Vec<(Arc<AudioAsset>, f64)> = loaded
-                .project
-                .voice_tracks()
-                .filter_map(|track| Some((lookup(track.active_asset()?)?, track.offset)))
+            let assets: Vec<(Arc<AudioAsset>, f64)> = placed
+                .iter()
+                .filter_map(|(take, _, shift)| Some((lookup(&take.asset)?, *shift)))
                 .collect();
             let refs: Vec<(&AudioAsset, f64)> = assets
                 .iter()

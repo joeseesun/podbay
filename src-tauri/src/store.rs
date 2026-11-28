@@ -125,7 +125,7 @@ pub fn list(root: &Path) -> Vec<ProjectSummary> {
             Some(ProjectSummary {
                 duration: project.session_duration(),
                 tracks: project.tracks.len(),
-                transcribed: project.tracks.iter().any(|track| !track.words.is_empty()),
+                transcribed: project.takes.iter().any(|take| !take.words.is_empty()),
                 id: entry.file_name().to_string_lossy().into_owned(),
                 show_id: project.show_id,
                 name: project.name,

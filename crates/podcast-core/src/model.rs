@@ -365,6 +365,75 @@ impl Project {
             .map(|placed| placed.clip.shift())
     }
 
+    /// 时间线上用到的每个录音文件一次：文件、所在行、平移量（session = 文件内时间 + shift）。
+    /// 能量包络、声纹、串音、拍手对齐都按「整个文件放在哪」计算
+    pub fn placed_takes(&self) -> Vec<(&Take, &Track, f64)> {
+        let mut seen = std::collections::HashSet::new();
+        self.placements()
+            .filter(|placed| seen.insert(placed.take.id.as_str()))
+            .map(|placed| (placed.take, placed.track, placed.clip.shift()))
+            .collect()
+    }
+
+    /// 把一段新录音放上时间线，返回所在行的 id。
+    /// 行的选择：给定的人声行 → 同名的人声行（同一位说话人接着录）→ 新建一行（重名时加序号）。
+    /// `start` 为 None 时接在这一行已有内容之后
+    pub fn place_take(
+        &mut self,
+        take: Take,
+        track: Option<&str>,
+        start: Option<f64>,
+        new_id: &mut dyn FnMut() -> String,
+    ) -> String {
+        let index = track
+            .and_then(|id| {
+                self.tracks
+                    .iter()
+                    .position(|item| item.id == id && item.kind == TrackKind::Voice)
+            })
+            .or_else(|| {
+                self.tracks
+                    .iter()
+                    .position(|item| item.kind == TrackKind::Voice && item.name == take.name)
+            })
+            .unwrap_or_else(|| {
+                let name = self.unique_track_name(&take.name);
+                self.tracks.push(Track {
+                    id: new_id(),
+                    name,
+                    use_enhanced: true,
+                    ..Track::default()
+                });
+                self.tracks.len() - 1
+            });
+        let row = &mut self.tracks[index];
+        let start = start.unwrap_or_else(|| row.voice_end()).max(0.0);
+        row.voice_clips.push(VoiceClip {
+            id: new_id(),
+            take: take.id.clone(),
+            start,
+            source_out: take.duration,
+            ..VoiceClip::default()
+        });
+        row.voice_clips.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let id = row.id.clone();
+        self.takes.push(take);
+        id
+    }
+
+    /// 行名去重：「主持人」已存在时返回「主持人 2」
+    pub fn unique_track_name(&self, name: &str) -> String {
+        let base = if name.trim().is_empty() { "人声" } else { name.trim() };
+        let taken = |candidate: &str| self.tracks.iter().any(|track| track.name == candidate);
+        if !taken(base) {
+            return base.to_string();
+        }
+        (2..)
+            .map(|n| format!("{base} {n}"))
+            .find(|candidate| !taken(candidate))
+            .unwrap_or_default()
+    }
+
     pub fn session_duration(&self) -> f64 {
         self.placements()
             .map(|placed| placed.clip.end())
@@ -374,4 +443,41 @@ impl Project {
 
 pub fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn take(id: &str, name: &str, duration: f64) -> Take {
+        Take {
+            id: id.into(),
+            name: name.into(),
+            asset: format!("{id}.wav"),
+            duration,
+            ..Take::default()
+        }
+    }
+
+    #[test]
+    fn same_speaker_appends_on_the_same_row() {
+        let mut project = Project::default();
+        let mut seq = 0;
+        let mut id = || {
+            seq += 1;
+            format!("id{seq}")
+        };
+        let first = project.place_take(take("a", "主持人", 10.0), None, None, &mut id);
+        let second = project.place_take(take("b", "主持人", 5.0), None, None, &mut id);
+        assert_eq!(first, second);
+        assert_eq!(project.tracks.len(), 1);
+        let clips = &project.tracks[0].voice_clips;
+        assert_eq!(clips.len(), 2);
+        assert!((clips[1].start - 10.0).abs() < 1e-9);
+        assert!((project.session_duration() - 15.0).abs() < 1e-9);
+        // 新说话人开新行；重名加序号
+        project.place_take(take("c", "嘉宾", 3.0), None, Some(0.0), &mut id);
+        assert_eq!(project.tracks.len(), 2);
+        assert_eq!(project.unique_track_name("主持人"), "主持人 2");
+    }
 }

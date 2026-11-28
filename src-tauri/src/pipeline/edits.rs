@@ -8,7 +8,7 @@
  *        字词落点记下原文。重新转写后原文对不上，就不碰这些字，避免误删
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-use podcast_core::model::{Project, Span, TrackKind};
+use podcast_core::model::{Project, Span};
 use serde::{Deserialize, Serialize};
 
 use super::plan::StepId;
@@ -45,7 +45,8 @@ pub enum EditKind {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WordRef {
-    pub track_id: String,
+    /// 字所属的录音（Take）id
+    pub take_id: String,
     pub index: usize,
     pub text: String,
 }
@@ -92,14 +93,10 @@ pub fn fingerprint(edit: &Edit) -> String {
 
 fn each_word(project: &mut Project, words: &[WordRef], mut visit: impl FnMut(&mut bool)) {
     for word in words {
-        let Some(track) = project
-            .tracks
-            .iter_mut()
-            .find(|track| track.id == word.track_id && track.kind == TrackKind::Voice)
-        else {
+        let Some(take) = project.takes.iter_mut().find(|take| take.id == word.take_id) else {
             continue;
         };
-        if let Some(target) = track.words.get_mut(word.index)
+        if let Some(target) = take.words.get_mut(word.index)
             && target.text == word.text
         {
             visit(&mut target.deleted);
@@ -130,10 +127,8 @@ pub fn is_applied(project: &Project, edit: &Edit) -> bool {
             !words.is_empty()
                 && words.iter().all(|word| {
                     project
-                        .tracks
-                        .iter()
-                        .find(|track| track.id == word.track_id)
-                        .and_then(|track| track.words.get(word.index))
+                        .take(&word.take_id)
+                        .and_then(|take| take.words.get(word.index))
                         .is_some_and(|target| target.text == word.text && target.deleted)
                 })
         }
@@ -164,7 +159,7 @@ fn subtract(cuts: &[Span], hole: Span) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podcast_core::model::{Track, Word};
+    use podcast_core::model::Word;
 
     fn project() -> Project {
         let words = ["今天", "呃", "聊聊"]
@@ -177,22 +172,14 @@ mod tests {
                 ..Word::default()
             })
             .collect();
-        Project {
-            tracks: vec![Track {
-                id: "t1".into(),
-                asset: Some("a.wav".into()),
-                words,
-                ..Track::default()
-            }],
-            ..Project::default()
-        }
+        crate::fixtures::one_take("t1", words, 0.0)
     }
 
     fn word_edit(index: usize, text: &str) -> Edit {
         Edit {
             target: EditTarget::Words {
                 words: vec![WordRef {
-                    track_id: "t1".into(),
+                    take_id: "t1".into(),
                     index,
                     text: text.into(),
                 }],
@@ -206,10 +193,10 @@ mod tests {
         let mut p = project();
         let edit = word_edit(1, "呃");
         apply(&mut p, &edit);
-        assert!(p.tracks[0].words[1].deleted);
+        assert!(p.takes[0].words[1].deleted);
         assert!(is_applied(&p, &edit));
         revert(&mut p, &edit);
-        assert!(!p.tracks[0].words[1].deleted);
+        assert!(!p.takes[0].words[1].deleted);
         assert!(!is_applied(&p, &edit));
     }
 
@@ -217,7 +204,7 @@ mod tests {
     fn stale_word_edits_leave_retranscribed_text_alone() {
         let mut p = project();
         apply(&mut p, &word_edit(1, "嗯"));
-        assert!(!p.tracks[0].words[1].deleted);
+        assert!(!p.takes[0].words[1].deleted);
     }
 
     #[test]

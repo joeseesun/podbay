@@ -1,6 +1,7 @@
 //! [INPUT]: 依赖 state::AppState、recorder（多轨会话与崩溃恢复）、soundcheck（试音分析与自动设增益）、clap_align（拍手对齐）、media 与 store
 //! [OUTPUT]: 导出录制台与双系统对齐相关全部 Tauri IPC 命令（list_input_devices、start_recording、stop_recording、run_soundcheck、align_by_clap、音效垫等）
-//! [POS]: src-tauri 的录制台命令边界，从 commands.rs 拆出以控制单文件体积，并在 main.rs 注册
+//! [POS]: src-tauri 的录制台命令边界，从 commands.rs 拆出以控制单文件体积，并在 main.rs 注册。
+//!        录完每路音源成为一段录音（Take），经 Project::place_take 放到指定行或同名行，同一位说话人反复录时排在同一行
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::path::PathBuf;
@@ -8,7 +9,7 @@ use std::sync::atomic::Ordering;
 
 use anyhow::Context;
 use podcast_core::ffmpeg;
-use podcast_core::model::{Clip, Track, TrackKind};
+use podcast_core::model::{Clip, Take, Track, TrackKind};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
@@ -40,6 +41,9 @@ pub struct RecordRequest {
     prompt_source: usize,
     #[serde(default)]
     include_retro: bool,
+    /// 录进哪一行；None = 按音源名放到同名行
+    #[serde(default)]
+    track_id: Option<String>,
 }
 
 /// 开始多轨录音或零写盘试音监听；`include_retro` 把试音期间的最近 60 秒带到录音开头
@@ -72,7 +76,7 @@ pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64>
         .tap
         .source
         .store(request.prompt_source, Ordering::Relaxed);
-    let session = recorder::start(
+    let mut session = recorder::start(
         &app,
         &target,
         request.sources,
@@ -92,6 +96,7 @@ pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64>
         state.player.ensure_started(&app).or_fail()?;
         state.player.play(Some(request.at.max(0.0)));
     }
+    session.track_id = request.track_id;
     *slot = Some(session);
     Ok(offset)
 }
@@ -229,24 +234,19 @@ pub fn recover_recording(
         let _ = std::fs::remove_file(&manifest_path);
         anyhow::ensure!(!imported.is_empty(), "没有可恢复的有效音轨");
         let (_, view) = state.mutate(&app, &project_id, |project| {
-            let existing = project
-                .tracks
-                .iter()
-                .filter(|t| t.kind == TrackKind::Voice)
-                .count();
-            for (index, item) in imported.into_iter().enumerate() {
-                project.tracks.push(Track {
+            for item in imported {
+                let take = Take {
                     id: store::new_id(),
                     name: if item.name.trim().is_empty() {
-                        format!("恢复录音 {}", existing + index + 1)
+                        "恢复的录音".into()
                     } else {
                         item.name
                     },
-                    asset: Some(item.file),
+                    asset: item.file,
                     duration: item.duration,
-                    offset: manifest.offset,
-                    ..Track::default()
-                });
+                    ..Take::default()
+                };
+                project.place_take(take, None, Some(manifest.offset), &mut store::new_id);
             }
             Ok(())
         })?;
@@ -394,6 +394,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
     }
     let (project_id, offset, monitor) =
         (session.project_id.clone(), session.offset, session.monitor);
+    let target = session.track_id.clone();
     let cues = session.take_cues();
     let takes = session.finish().or_fail()?;
     if monitor || discard.unwrap_or(false) {
@@ -425,24 +426,17 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
         }
         anyhow::ensure!(!imported.is_empty(), "没有录到声音");
         let (_, view) = state.mutate(&app, &project_id, |project| {
-            let existing = project
-                .tracks
-                .iter()
-                .filter(|track| track.kind == TrackKind::Voice)
-                .count();
+            // 第一路音源进指定的行；其余音源按名字找同名行（同一位说话人接着录），找不到就新建
             for (index, item) in imported.into_iter().enumerate() {
-                project.tracks.push(Track {
+                let take = Take {
                     id: store::new_id(),
-                    name: if item.name.trim().is_empty() {
-                        format!("录音 {}", existing + index + 1)
-                    } else {
-                        item.name
-                    },
-                    asset: Some(item.file),
+                    name: item.name,
+                    asset: item.file,
                     duration: item.duration,
-                    offset,
-                    ..Track::default()
-                });
+                    ..Take::default()
+                };
+                let row = if index == 0 { target.as_deref() } else { None };
+                project.place_take(take, row, Some(offset), &mut store::new_id);
             }
             if !cues.is_empty() {
                 let clips: Vec<Clip> = cues

@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use podcast_core::disfluency::normalize_word;
-use podcast_core::model::{Project, Span, TrackKind};
+use podcast_core::model::{Project, Span};
 
 use serde_json::{Value, json};
 
@@ -185,12 +185,8 @@ fn classify(kind: &str, phrase: &str, texts: &[String]) -> (EditKind, Confidence
 /// 按字上的 filler 标注，把相邻的同类未删字连成一处候选
 pub fn filler_edits(project: &Project) -> Vec<Edit> {
     let mut out = Vec::new();
-    for track in project
-        .tracks
-        .iter()
-        .filter(|track| track.kind == TrackKind::Voice && track.asset.is_some())
-    {
-        let words = &track.words;
+    for (take, _, shift) in project.placed_takes() {
+        let words = &take.words;
         let mut index = 0;
         while index < words.len() {
             let Some(kind) = words[index].filler.as_deref().filter(|_| !words[index].deleted) else {
@@ -209,13 +205,13 @@ pub fn filler_edits(project: &Project) -> Vec<Edit> {
             let phrase = texts.concat();
             let (kind, confidence, reason) = classify(kind, phrase.trim(), &texts);
             let span = Span::new(
-                track.offset + run[0].start,
-                track.offset + run[run.len() - 1].end.max(run[run.len() - 1].start),
+                shift + run[0].start,
+                shift + run[run.len() - 1].end.max(run[run.len() - 1].start),
             );
             let target = EditTarget::Words {
                 words: (start..index)
                     .map(|i| WordRef {
-                        track_id: track.id.clone(),
+                        take_id: take.id.clone(),
                         index: i,
                         text: words[i].text.clone(),
                     })
@@ -262,7 +258,7 @@ pub fn pause_edits(silences: &[Range<f64>], existing: &[Span], rules: Rules) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podcast_core::model::{Track, Word};
+    use podcast_core::model::Word;
 
     const RULES: Rules = Rules {
         long_pause: 2.0,
@@ -281,15 +277,7 @@ mod tests {
                 ..Word::default()
             })
             .collect();
-        Project {
-            tracks: vec![Track {
-                id: "t1".into(),
-                asset: Some("a.wav".into()),
-                words,
-                ..Track::default()
-            }],
-            ..Project::default()
-        }
+        crate::fixtures::one_take("t1", words, 0.0)
     }
 
     fn tiers(project: &Project) -> Vec<(EditKind, Confidence)> {
@@ -342,7 +330,7 @@ mod tests {
     #[test]
     fn deleted_words_are_not_proposed_again() {
         let mut p = track(&[("呃", Some("hesitation"))]);
-        p.tracks[0].words[0].deleted = true;
+        p.takes[0].words[0].deleted = true;
         assert!(filler_edits(&p).is_empty());
     }
 
@@ -369,13 +357,13 @@ mod tests {
             ("然后", Some("discourse")),
         ]);
         let edits = rework(&mut p, &[], &[], RULES, None);
-        let deleted: Vec<bool> = p.tracks[0].words.iter().map(|w| w.deleted).collect();
+        let deleted: Vec<bool> = p.takes[0].words.iter().map(|w| w.deleted).collect();
         assert_eq!(deleted, vec![true, false, false, false]);
         assert_eq!(edits.iter().filter(|e| e.applied).count(), 1);
 
         let mut q = track(&[("我", Some("repetition")), ("我", Some("repetition"))]);
         rework(&mut q, &[], &[], RULES, Some(true));
-        assert!(q.tracks[0].words.iter().all(|w| w.deleted));
+        assert!(q.takes[0].words.iter().all(|w| w.deleted));
     }
 
     #[test]
@@ -389,13 +377,13 @@ mod tests {
         assert_eq!(p.manual_cuts.len(), 1);
         let again = rework(&mut p, &first, &[10.0..13.0], RULES, None);
         assert_eq!(p.manual_cuts.len(), 1, "重跑不叠加剪切");
-        assert!(p.tracks[0].words[0].deleted && p.tracks[0].words[2].deleted);
+        assert!(p.takes[0].words[0].deleted && p.takes[0].words[2].deleted);
 
         // 用户点回了第一个「呃」
-        p.tracks[0].words[0].deleted = false;
+        p.takes[0].words[0].deleted = false;
         let third = rework(&mut p, &again, &[10.0..13.0], RULES, None);
-        assert!(!p.tracks[0].words[0].deleted, "用户恢复的不再自动剪");
-        assert!(p.tracks[0].words[2].deleted);
+        assert!(!p.takes[0].words[0].deleted, "用户恢复的不再自动剪");
+        assert!(p.takes[0].words[2].deleted);
         assert!(third.iter().any(|e| e.declined));
         let (message, _) = summarize(&third);
         assert_eq!(message, "自动剪掉 1 处口水词、1 处长停顿");

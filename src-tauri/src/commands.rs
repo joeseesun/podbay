@@ -12,7 +12,7 @@ use podcast_core::bleed::{self, Source};
 use podcast_core::enhance::{self, EnhanceOptions};
 use podcast_core::ffmpeg;
 use podcast_core::fillers;
-use podcast_core::model::{Clip, Project, Track, TrackKind, Word};
+use podcast_core::model::{Clip, Project, Take, Track, TrackKind, Word};
 use podcast_core::spoken::{self, SPOKEN_ID_PREFIX};
 use podcast_core::timeline::Timeline;
 use podcast_core::transcript;
@@ -191,15 +191,14 @@ pub fn voiceprint(
         let project = store::load(&dir)?;
         let duration = project.session_duration();
         let mut assets = Vec::new();
-        for track in project.voice_tracks() {
-            let Some(name) = track.active_asset() else { continue };
-            valid_asset(name)?;
-            assets.push((state.asset(&store::assets_dir(&dir).join(name))?, track));
+        for (take, _, shift) in project.placed_takes() {
+            valid_asset(&take.asset)?;
+            assets.push((state.asset(&store::assets_dir(&dir).join(&take.asset))?, take, shift));
         }
         let print = (duration > 0.0 && !assets.is_empty()).then(|| {
             let sources: Vec<VoiceSource> = assets
                 .iter()
-                .map(|(asset, track)| VoiceSource { asset, offset: track.offset, words: &track.words })
+                .map(|(asset, take, shift)| VoiceSource { asset, offset: *shift, words: &take.words })
                 .collect();
             analyze(&sources, duration)
         });
@@ -261,21 +260,51 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
             }
             let at = request.at.unwrap_or(0.0).max(0.0);
             let state = ctx.app().state::<AppState>();
+            // 人声按录音时间放；`at` 是成片时间（播放头）
+            let (_, timeline, _) = state.snapshot(&project_id)?;
+            let voice_at = timeline.output_to_session(at);
+            let into_row = request
+                .track_id
+                .clone()
+                .filter(|_| request.kind == TrackKind::Voice);
             let ((added, aligned), view) = state.mutate(ctx.app(), &project_id, |project| {
                 let mut added = Vec::new();
+                // 指定了行：依次接在播放头处；没指定：每个文件一行，都从 at 开始（多机位素材靠拍手对齐）
+                let mut cursor = request.at.map(|_| voice_at);
                 for item in voices {
-                    let id = store::new_id();
-                    added.push(id.clone());
-                    project.tracks.push(Track {
-                        id,
+                    let take = Take {
+                        id: store::new_id(),
                         name: item.name,
-                        asset: Some(item.file),
+                        asset: item.file,
                         duration: item.duration,
-                        offset: at,
-                        ..Track::default()
-                    });
+                        ..Take::default()
+                    };
+                    let length = take.duration;
+                    let row = match &into_row {
+                        Some(row) => {
+                            let placed = project.place_take(take, Some(row), cursor, &mut store::new_id);
+                            cursor = cursor.map(|start| start + length);
+                            placed
+                        }
+                        None => {
+                            // 每个文件单独一行：先建行再放
+                            let name = project.unique_track_name(&take.name);
+                            let row = store::new_id();
+                            project.tracks.push(Track {
+                                id: row.clone(),
+                                name,
+                                use_enhanced: true,
+                                ..Track::default()
+                            });
+                            project.place_take(take, Some(&row), Some(voice_at), &mut store::new_id)
+                        }
+                    };
+                    if !added.contains(&row) {
+                        added.push(row);
+                    }
                 }
                 let aligned = if request.kind == TrackKind::Voice
+                    && into_row.is_none()
                     && at == 0.0
                     && !(request.split_channels && request.paths.len() == 1)
                     && project.voice_tracks().count() >= 2
@@ -424,12 +453,8 @@ pub fn detect_fillers(app: AppHandle, project_id: String) -> CmdResult<ProjectVi
     let fillers = state.settings().fillers;
     let (_, view) = state
         .mutate(&app, &project_id, |project| {
-            for track in project
-                .tracks
-                .iter_mut()
-                .filter(|track| track.kind == TrackKind::Voice)
-            {
-                remark_fillers(&mut track.words, &fillers);
+            for take in &mut project.takes {
+                remark_fillers(&mut take.words, &fillers);
             }
             Ok(())
         })
@@ -443,77 +468,76 @@ pub(crate) struct Job {
     path: PathBuf,
 }
 
-pub(crate) fn jobs(state: &AppState, project_id: &str, track_ids: &[String]) -> anyhow::Result<Vec<Job>> {
+/// 转写任务：一个录音文件一个。`ids` 可以是行 id（转写这一行的全部录音）或录音 id；为空 = 时间线上的全部录音
+pub(crate) fn jobs(state: &AppState, project_id: &str, ids: &[String]) -> anyhow::Result<Vec<Job>> {
     let (project, _, dir) = state.snapshot(project_id)?;
     let jobs: Vec<Job> = project
-        .voice_tracks()
-        .filter(|track| track_ids.is_empty() || track_ids.contains(&track.id))
-        .filter_map(|track| {
-            Some(Job {
-                id: track.id.clone(),
-                name: track.name.clone(),
-                path: store::assets_dir(&dir).join(track.asset.as_ref()?),
-            })
+        .placed_takes()
+        .into_iter()
+        .filter(|(take, track, _)| ids.is_empty() || ids.contains(&take.id) || ids.contains(&track.id))
+        .map(|(take, track, _)| Job {
+            id: take.id.clone(),
+            name: track.name.clone(),
+            path: store::assets_dir(&dir).join(&take.asset),
         })
         .collect();
-    anyhow::ensure!(!jobs.is_empty(), "没有可转写的人声轨");
+    anyhow::ensure!(!jobs.is_empty(), "没有可转写的人声");
     Ok(jobs)
 }
 
 fn store_words(
     app: &AppHandle,
     project_id: &str,
-    track_id: &str,
+    take_id: &str,
     mut words: Vec<Word>,
     language: String,
 ) -> anyhow::Result<usize> {
     let state = app.state::<AppState>();
     remark_fillers(&mut words, &state.settings().fillers);
     let (count, _) = state.mutate(app, project_id, |project| {
-        let track = project
-            .tracks
+        let take = project
+            .takes
             .iter_mut()
-            .find(|track| track.id == track_id)
-            .context("音轨已被删除")?;
-        track.words = words;
-        track.language = Some(language);
-        Ok(track.words.len())
+            .find(|take| take.id == take_id)
+            .context("这段录音已被删除")?;
+        take.words = words;
+        take.language = Some(language);
+        Ok(take.words.len())
     })?;
     Ok(count)
 }
 
-/// Drops words that another track recorded louder at the same moment.
+/// 同一时刻另一支麦录得更响的字，是串音，删掉。按录音文件比较（每个文件整体放在录音时间轴上）
 fn remove_crosstalk(app: &AppHandle, project_id: &str) -> anyhow::Result<usize> {
     let state = app.state::<AppState>();
     let (project, _, dir) = state.snapshot(project_id)?;
-    let tracks: Vec<&Track> = project
-        .voice_tracks()
-        .filter(|track| !track.words.is_empty())
+    let placed: Vec<_> = project
+        .placed_takes()
+        .into_iter()
+        .filter(|(take, _, _)| !take.words.is_empty())
         .collect();
-    if tracks.len() < 2 {
+    if placed.len() < 2 {
         return Ok(0);
     }
-    let assets = tracks
+    let assets = placed
         .iter()
-        .map(|track| {
-            state.asset(&store::assets_dir(&dir).join(track.asset.as_deref().unwrap_or_default()))
-        })
+        .map(|(take, _, _)| state.asset(&store::assets_dir(&dir).join(&take.asset)))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let sources: Vec<Source<'_>> = tracks
+    let sources: Vec<Source<'_>> = placed
         .iter()
         .zip(&assets)
-        .map(|(track, asset)| Source {
-            words: &track.words,
+        .map(|((take, _, shift), asset)| Source {
+            words: &take.words,
             asset,
-            offset: track.offset,
+            offset: *shift,
         })
         .collect();
     let drops = bleed::crosstalk(&sources, 6.0);
-    let plan: Vec<(String, usize, Vec<usize>)> = tracks
+    let plan: Vec<(String, usize, Vec<usize>)> = placed
         .iter()
         .zip(drops)
         .filter(|(_, drops)| !drops.is_empty())
-        .map(|(track, drops)| (track.id.clone(), track.words.len(), drops))
+        .map(|((take, _, _), drops)| (take.id.clone(), take.words.len(), drops))
         .collect();
     if plan.is_empty() {
         return Ok(0);
@@ -521,14 +545,14 @@ fn remove_crosstalk(app: &AppHandle, project_id: &str) -> anyhow::Result<usize> 
     let (removed, _) = state.mutate(app, project_id, |project| {
         let mut removed = 0;
         for (id, len, drops) in &plan {
-            let Some(track) = project.tracks.iter_mut().find(|track| &track.id == id) else {
+            let Some(take) = project.takes.iter_mut().find(|take| &take.id == id) else {
                 continue;
             };
-            if track.words.len() != *len {
+            if take.words.len() != *len {
                 continue;
             }
             for index in drops.iter().rev() {
-                track.words.remove(*index);
+                take.words.remove(*index);
                 removed += 1;
             }
         }
@@ -538,16 +562,19 @@ fn remove_crosstalk(app: &AppHandle, project_id: &str) -> anyhow::Result<usize> 
 }
 
 /// 在去除串音后的文稿上识别口头指令（「这段重来」「这里剪掉」「标个重点」），
-/// 将指令词标为已删并把生成的标记合并进项目（重转写时按轨道前缀去重）。
-pub(crate) fn apply_spoken_to_project(project: &mut Project, track_ids: &[String]) -> usize {
+/// 将指令词标为已删并把生成的标记合并进项目（重转写时按录音前缀去重）。`take_ids` 是录音 id
+pub(crate) fn apply_spoken_to_project(project: &mut Project, take_ids: &[String]) -> usize {
     let mut total = 0usize;
-    for id in track_ids {
+    for id in take_ids {
         let prefix = format!("{SPOKEN_ID_PREFIX}-{id}-");
         project.markers.retain(|m| !m.id.starts_with(&prefix));
-        let Some(track) = project.tracks.iter_mut().find(|t| &t.id == id) else {
+        let Some(shift) = project.take_shift(id) else {
             continue;
         };
-        let markers = spoken::apply_spoken_commands(&mut track.words, track.offset, id);
+        let Some(take) = project.takes.iter_mut().find(|t| &t.id == id) else {
+            continue;
+        };
+        let markers = spoken::apply_spoken_commands(&mut take.words, shift, id);
         total += markers.len();
         project.markers.extend(markers);
     }
@@ -714,10 +741,13 @@ pub fn ai_review(app: AppHandle, project_id: String, track_ids: Vec<String>) -> 
             let state = app.state::<AppState>();
             let (project, _, _) = state.snapshot(&id)?;
             let tracks: Vec<(String, Vec<Word>)> = project
-                .voice_tracks()
-                .filter(|track| !track.words.is_empty())
-                .filter(|track| track_ids.is_empty() || track_ids.contains(&track.id))
-                .map(|track| (track.id.clone(), track.words.clone()))
+                .placed_takes()
+                .into_iter()
+                .filter(|(take, _, _)| !take.words.is_empty())
+                .filter(|(take, track, _)| {
+                    track_ids.is_empty() || track_ids.contains(&take.id) || track_ids.contains(&track.id)
+                })
+                .map(|(take, _, _)| (take.id.clone(), take.words.clone()))
                 .collect();
             anyhow::ensure!(!tracks.is_empty(), "请先转写");
             let count = tracks.len();
@@ -735,10 +765,10 @@ pub fn ai_review(app: AppHandle, project_id: String, track_ids: Vec<String>) -> 
                 .await?;
                 let (applied, _) = state.mutate(&app, &id, |project| {
                     Ok(project
-                        .tracks
+                        .takes
                         .iter_mut()
-                        .find(|track| track.id == track_id)
-                        .map(|track| ai::apply(&mut track.words, &changes))
+                        .find(|take| take.id == track_id)
+                        .map(|take| ai::apply(&mut take.words, &changes))
                         .unwrap_or_default())
                 })?;
                 hidden += applied.hidden;
@@ -787,12 +817,12 @@ pub fn ai_show_notes(
     ))
 }
 
-/// 美化一条人声轨并写回节目：成品、降噪中间结果、处方与实测结果一起落盘，旧文件随即删除。
-/// enhance_track 命令与流水线「声音修复」共用这一个入口
+/// 美化一段录音并写回节目：成品、降噪中间结果与实测结果写到 Take 上，旧文件随即删除。
+/// 处方来自这段录音所在行（Track::enhance）。enhance_track 命令与流水线「声音修复」共用这一个入口
 pub(crate) fn enhance_voice(
     app: &AppHandle,
     project_id: &str,
-    track_id: &str,
+    take_id: &str,
     options: &EnhanceOptions,
     progress: &mut dyn FnMut(f32, &str),
     cancel: &std::sync::atomic::AtomicBool,
@@ -800,14 +830,7 @@ pub(crate) fn enhance_voice(
     let state = app.state::<AppState>();
     let ffmpeg_path = state.ffmpeg()?;
     let (project, _, dir) = state.snapshot(project_id)?;
-    let asset = project
-        .tracks
-        .iter()
-        .find(|track| track.id == track_id && track.kind == TrackKind::Voice)
-        .context("找不到人声轨")?
-        .asset
-        .clone()
-        .context("该音轨没有音频")?;
+    let asset = project.take(take_id).context("找不到这段录音")?.asset.clone();
     let assets = store::assets_dir(&dir);
     let stamp = store::new_id();
     let file = format!("studio-{stamp}.wav");
@@ -827,18 +850,17 @@ pub(crate) fn enhance_voice(
     })?;
     let repaired = report.repaired.then_some(repaired);
     let (previous, _) = state.mutate(app, project_id, |project| {
-        let track = project
-            .tracks
+        let take = project
+            .takes
             .iter_mut()
-            .find(|track| track.id == track_id)
-            .context("音轨已被删除")?;
+            .find(|take| take.id == take_id)
+            .context("这段录音已被删除")?;
         let old = [
-            track.enhanced_asset.replace(file.clone()),
-            std::mem::replace(&mut track.repaired_asset, repaired.clone()),
+            take.enhanced_asset.replace(file.clone()),
+            std::mem::replace(&mut take.repaired_asset, repaired.clone()),
         ];
-        // 处方（track.enhance）归用户：处理期间用户可能又改了，这里不覆盖，只记下实际用的那份
-        track.use_enhanced = true;
-        track.enhance_report = Some(report.clone());
+        // 处方（track.enhance）归用户：处理期间用户可能又改了，这里不覆盖，只在结果里记下实际用的那份
+        take.enhance_report = Some(report.clone());
         Ok(old)
     })?;
     for name in previous.into_iter().flatten() {
@@ -849,6 +871,7 @@ pub(crate) fn enhance_voice(
     Ok(report)
 }
 
+/// 处理一行人声：按这一行的处方逐段处理它用到的每段录音
 #[tauri::command]
 pub fn enhance_track(
     app: AppHandle,
@@ -858,8 +881,17 @@ pub fn enhance_track(
 ) -> CmdResult<String> {
     let state = app.state::<AppState>();
     state.ffmpeg().or_fail()?;
+    let (project, _, _) = state.snapshot(&project_id).or_fail()?;
+    let takes: Vec<String> = project
+        .placed_takes()
+        .into_iter()
+        .filter(|(_, track, _)| track.id == track_id)
+        .map(|(take, _, _)| take.id.clone())
+        .collect();
+    if takes.is_empty() {
+        return Err("这一行还没有录音".into());
+    }
     let id = project_id.clone();
-    let task_track = track_id.clone();
     Ok(tasks::spawn_blocking(
         &app,
         "enhance",
@@ -867,15 +899,21 @@ pub fn enhance_track(
         Some(track_id),
         move |ctx| {
             let app = ctx.app().clone();
-            let report = enhance_voice(
-                &app,
-                &id,
-                &task_track,
-                &options,
-                &mut |value, message| ctx.progress(value, message),
-                &ctx.cancel,
-            )?;
-            Ok(json!({ "report": report }))
+            let count = takes.len() as f32;
+            let mut reports = Vec::new();
+            for (index, take) in takes.iter().enumerate() {
+                let base = index as f32 / count;
+                let report = enhance_voice(
+                    &app,
+                    &id,
+                    take,
+                    &options,
+                    &mut |value, message| ctx.progress(base + value / count, message),
+                    &ctx.cancel,
+                )?;
+                reports.push(report);
+            }
+            Ok(json!({ "reports": reports }))
         },
     ))
 }
@@ -1072,22 +1110,20 @@ mod tests {
                     kind: MarkerKind::Todo,
                 },
             ],
-            tracks: vec![Track {
-                id: "t1".into(),
-                offset: 10.0,
-                words: vec![
+            ..crate::fixtures::one_take(
+                "t1",
+                vec![
                     Word { text: "聊".into(), start: 0.0, end: 0.2, ..Word::default() },
                     Word { text: "标个重点".into(), start: 0.8, end: 1.5, ..Word::default() },
                     Word { text: "继续".into(), start: 2.0, end: 2.3, ..Word::default() },
                 ],
-                ..Track::default()
-            }],
-            ..Project::default()
+                10.0,
+            )
         };
         let count = apply_spoken_to_project(&mut project, &["t1".into()]);
         assert_eq!(count, 1);
-        assert!(project.tracks[0].words[1].deleted);
-        assert!(!project.tracks[0].words[0].deleted);
+        assert!(project.takes[0].words[1].deleted);
+        assert!(!project.takes[0].words[0].deleted);
         let ids: Vec<&str> = project.markers.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, vec!["manual-1", "spoken-t1-10800"]);
     }

@@ -36,7 +36,7 @@ pub fn retake_edits(project: &Project) -> Vec<Edit> {
     if merged.is_empty() {
         return Vec::new();
     }
-    let text = |word: &MergedWord| project.tracks[word.track].words[word.index].text.as_str();
+    let text = |word: &MergedWord| project.takes[word.take].words[word.index].text.as_str();
     let mut markers: Vec<_> = project
         .markers
         .iter()
@@ -127,7 +127,7 @@ pub fn retake_edits(project: &Project) -> Vec<Edit> {
         let words = slice
             .iter()
             .map(|word| WordRef {
-                track_id: project.tracks[word.track].id.clone(),
+                take_id: project.takes[word.take].id.clone(),
                 index: word.index,
                 text: text(word).to_string(),
             })
@@ -146,7 +146,7 @@ pub fn retake_edits(project: &Project) -> Vec<Edit> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podcast_core::model::{Marker, Track, Word};
+    use podcast_core::model::{Marker, Word};
 
     fn project(script: &[(&str, f64)], marker_at: f64) -> Project {
         let words = script
@@ -159,19 +159,13 @@ mod tests {
             })
             .collect();
         Project {
-            tracks: vec![Track {
-                id: "t1".into(),
-                asset: Some("a.wav".into()),
-                words,
-                ..Track::default()
-            }],
             markers: vec![Marker {
                 id: "m1".into(),
                 time: marker_at,
                 label: "口误重录 1".into(),
                 kind: MarkerKind::Todo,
             }],
-            ..Project::default()
+            ..crate::fixtures::one_take("t1", words, 0.0)
         }
     }
 
@@ -217,7 +211,7 @@ mod tests {
     #[test]
     fn already_cut_retakes_are_skipped() {
         let mut p = project(&[("错", 0.0), ("对", 2.0)], 1.0);
-        p.tracks[0].words[0].deleted = true;
+        p.takes[0].words[0].deleted = true;
         assert!(retake_edits(&p).is_empty());
     }
 }
