@@ -25,7 +25,7 @@ import {
 	type SourceSpec,
 	type Timeline,
 } from "../lib/api";
-import { clock, db, duration, studioGreeting } from "../lib/format";
+import { clock, db, duration } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
@@ -92,7 +92,8 @@ function cleanMarkdown(text: string): string {
 
 function initialStageFor(script: string): StageTab {
 	const trimmed = script.trim();
-	if (!trimmed) return "wave";
+	// 没稿子时显示提词页的空状态（写稿子 / 写提纲）；「实时波形」页已去掉，录音时舞台底部有波形细条
+	if (!trimmed) return "prompter";
 	if (/^#{1,3}\s+/m.test(trimmed)) return "outline";
 	return "prompter";
 }
@@ -151,7 +152,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [buffered, setBuffered] = useState(0);
 	const [includeRetro, setIncludeRetro] = useState(false);
 	const [safeWritten, setSafeWritten] = useState(0);
-	const [greeting, setGreeting] = useState(() => studioGreeting());
 
 	const offsetKey = `prompter.offset.${project.id}`;
 	const positionRef = useRef(Math.min(stored(offsetKey, 0), script.length));
@@ -297,11 +297,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 			}
 		};
 	}, [loadDevices, offsetKey]);
-
-	useEffect(() => {
-		const timer = setInterval(() => setGreeting(studioGreeting()), 30_000);
-		return () => clearInterval(timer);
-	}, []);
 
 	// 每 5 秒从写入线程同步一次真实已 fsync 的安全落盘时长
 	useEffect(() => {
@@ -762,9 +757,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				) : (
 					<>
 						<div className="segmented" role="tablist" aria-label="录音舞台模式">
-							<button type="button" className={stageTab === "wave" ? "active" : ""} onClick={() => setStageTab("wave")}>
-								实时波形
-							</button>
 							<button type="button" className={stageTab === "outline" ? "active" : ""} onClick={() => setStageTab("outline")}>
 								提纲卡片{topicCount > 0 ? ` (${topicCount})` : ""}
 							</button>
@@ -773,7 +765,6 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							</button>
 						</div>
 						<div className="spacer" />
-						{greeting === "夜深了，慢慢说" && <span className="studio-greeting night">{greeting}</span>}
 						{stageTab === "prompter" && hasScript && !editing && mode === "steady" && (
 							<button type="button" className="ghost small" onClick={() => setRehearsing(!rehearsing)}>
 								{rehearsing ? "停止试滚" : "试滚"}
@@ -913,14 +904,14 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						</>
 					) : (
 						<div className="stage-empty">
-							<h3>还没有逐字稿</h3>
-							<p className="muted">粘贴逐字稿可开启 AI 语音跟读提词；如果只是自由聊天，切到左上角「实时波形」即可。</p>
+							<h3>还没有稿子</h3>
+							<p className="muted">有稿子可以开 AI 跟读提词；只想自由聊，直接点「开始录音」，录音时下方会显示实时波形。</p>
 							<div className="row">
 								<button type="button" className="primary" onClick={() => setEditing(true)}>
-									粘贴 / 编写稿子
+									写稿子
 								</button>
-								<button type="button" className="secondary" onClick={() => setStageTab("wave")}>
-									切到实时波形舞台
+								<button type="button" className="secondary" onClick={() => setStageTab("outline")}>
+									写提纲
 								</button>
 							</div>
 						</div>
@@ -1138,23 +1129,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					{phase === "stopping" && <span className="muted">正在写入并对齐音轨…</span>}
 				</div>
 				<div className="studio-foot-right">
-					{phase === "setup" && buffered >= 10 && (!hasVoice || position === "append") ? (
-						<label
-							className={`retro-switch small-text ${includeRetro ? "active" : ""}`}
-							title="试音监听时内存已自动缓存最近 60 秒；开启后开录会把这段写到录音开头并保持多轨对齐"
-						>
-							<input
-								type="checkbox"
-								className="sr-only"
-								checked={includeRetro}
-								onChange={(event) => setIncludeRetro(event.target.checked)}
-							/>
-							<span className="retro-switch-track" aria-hidden="true">
-								<span className="retro-switch-thumb" />
-							</span>
-							<span>带上刚才 {Math.min(60, Math.round(buffered))} 秒</span>
-						</label>
-					) : (
+					{
 						<span className="studio-hint muted small-text">
 							{phase === "recording"
 								? "Space 暂停 · R 重录 · M 章节 · H 金句"
@@ -1162,7 +1137,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 									? "点字跳转 · ↑↓ 切句"
 									: "准备就绪 · 防丢档已开"}
 						</span>
-					)}
+					}
 				</div>
 			</footer>
 		</div>

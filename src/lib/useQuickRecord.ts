@@ -40,6 +40,8 @@ export interface QuickRecording {
 	start: number;
 	elapsed: number;
 	stopping: boolean;
+	/** 每 50 毫秒一个电平（0–1），画录音中的实时波形 */
+	levels: number[];
 }
 
 interface Options {
@@ -60,7 +62,8 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 	useEffect(() => {
 		if (!recording) return;
 		const off = listen<LevelEvent>("record-levels", (event) => {
-			setRecording((current) => (current ? { ...current, elapsed: event.payload.elapsed } : current));
+			const level = event.payload.levels[0] ?? 0;
+			setRecording((current) => (current ? { ...current, elapsed: event.payload.elapsed, levels: [...current.levels, level] } : current));
 		});
 		return () => {
 			void off.then((unlisten) => unlisten());
@@ -94,7 +97,7 @@ export function useQuickRecord({ project, timeline, replace, onRecorded, say, fa
 				includeRetro: false,
 				trackId,
 			});
-			setRecording({ trackId, start: outputToSession(timeline, at), elapsed: 0, stopping: false });
+			setRecording({ trackId, start: outputToSession(timeline, at), elapsed: 0, stopping: false, levels: [] });
 		} catch (error) {
 			fail(error);
 		}

@@ -445,6 +445,15 @@
 	background: var(--panel-elev);
 }
 
+/* 选得长时的多行修改框：占满一行，跟正文同字号 */
+.word-edit.multi {
+	display: block;
+	width: 100%;
+	margin: 4px 0;
+	resize: vertical;
+	line-height: 1.7;
+}
+
 /* 右侧检查器：加宽到 348px，顶部「审阅 | 声音」分段切换 */
 .side-panel {
 	width: 348px;
@@ -761,6 +770,16 @@
 	align-self: flex-start;
 	color: var(--muted);
 	padding-left: 0;
+}
+
+.toolbar-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 6px;
+	color: var(--text);
+	cursor: pointer;
+	user-select: none;
 }
 
 .toolbar-badge {

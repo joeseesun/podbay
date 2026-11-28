@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Icons
  * [OUTPUT]: 导出 SelectionPill 组件
- * [POS]: 文稿选中字词后浮出的操作条：剪掉/恢复、试听、改字、标为金句
+ * [POS]: 文稿选中字词后浮出的操作条：剪掉/恢复、试听、修改（选中多少改多少）、标为金句
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { IconBookmark, IconPlay, IconX } from "./Icons";
@@ -26,8 +26,8 @@ export function SelectionPill({ count, allDeleted, onToggle, onPlay, onEdit, onH
 			<button type="button" className="secondary small icon-btn" onClick={onPlay}>
 				<IconPlay size={12} /> 试听
 			</button>
-			<button type="button" className="secondary small" onClick={onEdit} title="修改文字 (C)">
-				改字 <kbd>C</kbd>
+			<button type="button" className="secondary small" onClick={onEdit} title="修改选中的文字 (C)">
+				修改 <kbd>C</kbd>
 			</button>
 			<button type="button" className="secondary small icon-btn" onClick={onHighlight} title="标为金句">
 				<IconBookmark size={12} /> 金句

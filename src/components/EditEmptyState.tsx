@@ -64,7 +64,7 @@ export function EditEmptyState({ voiceTracks, duration, engine, transcribing, on
 					<IconSparkles size={14} /> 转写文稿
 				</button>
 			)}
-			<p className="muted small-text">转写后单击字词定位播放，拖选按退格键无损剪掉，双击或按 C 改字。</p>
+			<p className="muted small-text">转写后单击字词定位播放，拖选按退格键无损剪掉，双击或按 C 修改。</p>
 		</div>
 	);
 }

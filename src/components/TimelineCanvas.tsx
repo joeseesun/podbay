@@ -54,8 +54,12 @@ interface Props {
 	/** 选中的人声片段；点人声波形即选中所在那一段 */
 	selectedVoiceClip: ClipRef | null;
 	setSelectedVoiceClip: (clip: ClipRef | null) => void;
-	/** 剪辑台里正在录的一段：在对应行画红色增长块 */
+	/** 剪辑台里正在录的一段：在对应行画红色增长块与实时波形 */
 	liveRecording?: QuickRecording | null;
+	/** 选中的音轨：整行铺底色 */
+	selectedTrackId?: string | null;
+	/** 点了某一行（空白处或片段）：选中这条音轨 */
+	onSelectTrack?: (trackId: string) => void;
 	onSeek: (output: number) => void;
 	commit: ProjectHandle["commit"];
 	follow: boolean;
@@ -231,6 +235,11 @@ export function TimelineCanvas(props: Props) {
 					? "#111114"
 					: "#0e0e11";
 			context.fillRect(0, top, width, lane);
+			// 选中的音轨整行铺一层底色：录音、插入都落在这一行
+			if (latest.current.selectedTrackId === track.id) {
+				context.fillStyle = hexAlpha(trackColor(project, track), light ? 0.09 : 0.14);
+				context.fillRect(0, top, width, lane);
+			}
 			context.fillStyle = light ? "rgba(24,24,27,0.08)" : "rgba(255,255,255,0.07)";
 			context.fillRect(0, top + lane - 1, width, 1);
 			// Subtle center reference axis
@@ -378,6 +387,15 @@ export function TimelineCanvas(props: Props) {
 					context.strokeStyle = cssVar("--rec");
 					context.lineWidth = 1.5;
 					context.stroke();
+					// 实时波形：每个电平 50 毫秒，从起点往右长
+					context.fillStyle = hexAlpha("#d9432b", 0.75);
+					const step = 0.05 * pps;
+					live.levels.forEach((level, index) => {
+						const bx = rx + index * step;
+						if (bx < -2 || bx > width) return;
+						const h = Math.max(2, Math.pow(Math.min(1, level), 0.65) * amplitude * 2);
+						context.fillRect(bx, middle - h / 2, Math.max(1, step - 0.5), h);
+					});
 					context.fillStyle = cssVar("--rec");
 					context.fillText(`● 录音中 ${clock(live.elapsed)}`, rx + 6, top + 8);
 				}
@@ -708,6 +726,8 @@ export function TimelineCanvas(props: Props) {
 			};
 			return;
 		}
+		// 点空白处：选中这条音轨，同时可拖出选区
+		if (track) latest.current.onSelectTrack?.(track.id);
 		drag.current = { kind: "select", startX: x, anchor: view, moved: false };
 	};
 

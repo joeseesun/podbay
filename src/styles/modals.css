@@ -185,3 +185,39 @@
 	gap: 10px;
 	flex-wrap: wrap;
 }
+
+/* 「正在处理」卡：一行一个任务 */
+.activity-list {
+	list-style: none;
+	margin: 6px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.activity-line {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 12px;
+}
+
+.activity-name {
+	flex: none;
+	font-weight: 600;
+}
+
+.activity-msg {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.activity-pct {
+	flex: none;
+	font-size: 11px;
+	color: var(--muted);
+}

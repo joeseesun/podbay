@@ -380,7 +380,7 @@
 
 .episode-row {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) 96px 88px 120px;
+	grid-template-columns: minmax(0, 1fr) 120px 72px 110px 92px;
 	align-items: center;
 	gap: 16px;
 	width: 100%;
@@ -393,8 +393,60 @@
 	text-align: left;
 }
 
+.episode-row:not(.head) {
+	cursor: pointer;
+}
+
 .episode-row:not(.head):hover {
 	background: var(--raise);
+}
+
+/* 改名、删除、更多：悬停或键盘聚焦这一行时才出现 */
+.episode-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 2px;
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+
+.episode-row:hover .episode-actions,
+.episode-row:focus-within .episode-actions {
+	opacity: 1;
+}
+
+.episode-rename {
+	flex: 1;
+	min-width: 0;
+	height: 28px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.continue-card.clickable {
+	cursor: pointer;
+	transition: border-color 0.12s, background 0.12s;
+}
+
+.continue-card.clickable:hover {
+	border-color: var(--line-strong);
+}
+
+.continue-go {
+	display: inline-flex;
+	align-items: center;
+	height: 32px;
+	padding: 0 14px;
+	border-radius: var(--radius);
+	background: var(--btn-primary-bg);
+	color: var(--btn-primary-ink);
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.home-greeting {
+	margin-left: 10px;
+	align-self: center;
 }
 
 .episode-row:focus-visible {

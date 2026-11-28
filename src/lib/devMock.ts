@@ -274,6 +274,10 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	add_builtin_music: () => "mock-add-music",
 	enhance_track: () => "mock-enhance",
 	set_monitor: () => undefined,
+	rename_project: (args) => {
+		const item = projects.find((entry) => entry.id === args.id);
+		if (item) item.name = String(args.name);
+	},
 	list_input_devices: () => [{ name: "MacBook Pro 麦克风", channels: 1, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false }],
 	list_soundboard_pads: () => [],
 	start_recording: () => 0,

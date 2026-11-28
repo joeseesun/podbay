@@ -96,13 +96,6 @@ function voiceStatus(project: Project, track: Track): string {
 	return parts.join(" · ");
 }
 
-/** 整行人声片段一起挪（多轨对齐微调） */
-function shiftRow(track: Track, delta: number): Track {
-	const earliest = Math.min(...track.voiceClips.map((clip) => clip.start));
-	const by = Math.max(-earliest, delta);
-	return { ...track, voiceClips: track.voiceClips.map((clip) => ({ ...clip, start: clip.start + by })) };
-}
-
 export function TrackHeaders({
 	project,
 	commit,
@@ -118,8 +111,8 @@ export function TrackHeaders({
 }: Props) {
 	const [menu, setMenu] = useState<{ trackId: string; anchor: DOMRect } | null>(null);
 	/** 先弹原生菜单（不会被裁切）；浏览器开发环境退回 DOM 菜单 */
-	const openMenu = async (trackId: string, anchor: DOMRect, actions: MenuAction[]) => {
-		if (!(await popupNativeMenu(actions))) setMenu({ trackId, anchor });
+	const openMenu = async (trackId: string, anchor: DOMRect, actions: MenuAction[], above = false) => {
+		if (!(await popupNativeMenu(actions, above ? anchor : undefined))) setMenu({ trackId, anchor });
 	};
 	const multiVoice = project.tracks.filter((track) => track.voiceClips.length > 0).length >= 2;
 	const addTrack = () => commit({ ...project, tracks: [...project.tracks, blankTrack(project)] });
@@ -157,27 +150,24 @@ export function TrackHeaders({
 				const color = trackColor(project, track);
 				// 每一行都能录音、放人声音频和音乐；⋯ 只放不常用的，录音在 ● 上
 				const voice = track.voiceClips.length > 0;
+				// 只放常用、一看就懂的：放东西进来、转文字、调声音、排序、删除。录音在 ● 上
 				const actions: MenuAction[] = [
-					{ label: "插入人声音频…（会转写）", run: () => onInsertAudio(track.id) },
+					{ label: "插入录音文件…", run: () => onInsertAudio(track.id) },
 					{ label: "插入音乐或音效…", run: () => onImportMusic(track.id) },
 					...(voice
 						? [
-								{ label: "转写这一行", run: () => onTranscribe(track.id) },
-								{ label: "声音处理…", run: () => onEnhance(track.id) },
-								...(multiVoice && onAlignClap ? [{ label: "按拍手自动对齐（多轨同步）", run: onAlignClap }] : []),
-								{ label: "整行提前 0.05 秒（多轨对齐）", run: () => change(track.id, shiftRow(track, -0.05)) },
-								{ label: "整行延后 0.05 秒（多轨对齐）", run: () => change(track.id, shiftRow(track, 0.05)) },
+								{ label: "转成文字", run: () => onTranscribe(track.id) },
+								{ label: "降噪与音色…", run: () => onEnhance(track.id) },
+								...(multiVoice && onAlignClap ? [{ label: "按拍手对齐多条录音", run: onAlignClap }] : []),
 							]
 						: []),
 					...(track.clips.length > 0
-						? [{ label: track.duck ? "有人说话时不压低这一行的音乐" : "有人说话时压低这一行的音乐", run: () => change(track.id, { duck: !track.duck }) }]
+						? [{ label: track.duck ? "有人说话时不再压低音乐" : "有人说话时压低音乐", run: () => change(track.id, { duck: !track.duck }) }]
 						: []),
+					{ label: "上移一条", run: () => move(track.id, -1) },
+					{ label: "下移一条", run: () => move(track.id, 1) },
+					{ label: "删除这条音轨", run: () => remove(track.id), danger: true },
 				];
-				actions.push(
-					{ label: "上移", run: () => move(track.id, -1) },
-					{ label: "下移", run: () => move(track.id, 1) },
-					{ label: "删除这一行", run: () => remove(track.id), danger: true },
-				);
 				const live = liveRecording && (liveRecording.trackId ?? recordRowId) === track.id;
 				return (
 					<div
@@ -206,8 +196,8 @@ export function TrackHeaders({
 								type="button"
 								className={`toggle icon th-record ${live ? "on" : ""}`}
 								aria-pressed={Boolean(live)}
-								aria-label={live ? "停止录音" : "从播放头录进这一行"}
-								title={live ? "停止录音（再点一次、空格或 Esc）" : "从播放头录进这一行"}
+								aria-label={live ? "停止录音" : "从播放头录进这条音轨"}
+								title={live ? "停止录音（再点一次、空格或 Esc）" : "从播放头录进这条音轨"}
 								disabled={Boolean(liveRecording) && !live}
 								onClick={() => onRecordInto(track.id)}
 							>
@@ -228,7 +218,7 @@ export function TrackHeaders({
 								className="toggle"
 								aria-label="更多操作"
 								aria-expanded={menu?.trackId === track.id}
-								onClick={(event) => void openMenu(track.id, event.currentTarget.getBoundingClientRect(), actions)}
+								onClick={(event) => void openMenu(track.id, event.currentTarget.getBoundingClientRect(), actions, true)}
 							>
 								<IconMore size={13} />
 							</button>

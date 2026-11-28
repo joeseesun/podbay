@@ -55,6 +55,7 @@ fn main() {
             commands::close_project,
             commands::update_project,
             commands::delete_project,
+            commands::rename_project,
             commands::project_dir,
             show_commands::list_shows,
             show_commands::save_show,

@@ -174,7 +174,11 @@
 }
 
 .track-header.selected {
-	background: var(--accent-soft);
+	background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.track-header.selected .th-name {
+	font-weight: 700;
 }
 
 .track-header:has(.th-status) {

@@ -481,6 +481,7 @@ export const api = {
 	closeProject: (id: string) => invoke<void>("close_project", { id }),
 	updateProject: (project: Project) => invoke<Timeline>("update_project", { project }),
 	deleteProject: (id: string) => invoke<void>("delete_project", { id }),
+	renameProject: (id: string, name: string) => invoke<void>("rename_project", { id, name }),
 	projectDir: (id: string) => invoke<string>("project_dir", { id }),
 	listShows: () => invoke<ShowLibrary>("list_shows"),
 	saveShow: (show: Show) => invoke<Show>("save_show", { show }),

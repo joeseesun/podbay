@@ -11,10 +11,10 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary, type VoiceprintFeatures } from "../lib/api";
 import { useCommand } from "../lib/commands";
-import { clock, friendlyDate } from "../lib/format";
+import { clock, friendlyDate, isLateNight } from "../lib/format";
 import { notify } from "../lib/notify";
 import { saveVoiceprintStyle, storedVoiceprintStyle, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
-import { IconBookmark, IconFileText, IconFolder, IconMic, IconPlus, IconSearch, IconSettings, IconUpload, IconWaveform } from "./Icons";
+import { IconBookmark, IconFileText, IconFolder, IconMic, IconMore, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash, IconUpload, IconWaveform } from "./Icons";
 import { llmReady } from "./SettingsAi";
 import { asrReady } from "./SettingsAsr";
 import type { SettingsLink } from "./SettingsView";
@@ -27,7 +27,8 @@ type SortKey = "updated" | "name" | "duration";
 type FilterKey = "all" | "recorded" | "transcribed";
 type Phase = "empty" | "recorded" | "transcribed";
 
-const PHASE_LABEL: Record<Phase, string> = { empty: "空白", recorded: "待转写", transcribed: "剪辑中" };
+/** 阶段只按事实说：录了没有、转写了没有 */
+const PHASE_LABEL: Record<Phase, string> = { empty: "未录音", recorded: "已录音 · 未转写", transcribed: "已转写" };
 
 function phaseOf(project: ProjectSummary): Phase {
 	if (project.transcribed) return "transcribed";
@@ -241,6 +242,21 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		}
 	};
 
+	/** 行内改名：回车或失焦保存，Esc 放弃 */
+	const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+	const startRename = (project: ProjectSummary) => setRenaming({ id: project.id, name: project.name });
+	const finishRename = async (save: boolean) => {
+		const current = renaming;
+		setRenaming(null);
+		if (!save || !current || !current.name.trim()) return;
+		try {
+			await api.renameProject(current.id, current.name.trim());
+			void refresh();
+		} catch (failure) {
+			fail(failure);
+		}
+	};
+
 	const reveal = async (project: ProjectSummary) => {
 		try {
 			await revealItemInDir(await api.projectDir(project.id));
@@ -255,6 +271,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 			const { Menu, MenuItem, PredefinedMenuItem } = await import("@tauri-apps/api/menu");
 			const items = [
 				await MenuItem.new({ text: "打开", action: () => onOpen(project.id) }),
+				await MenuItem.new({ text: "重命名", action: () => startRename(project) }),
 				...(project.duration > 0
 					? [
 							await MenuItem.new({ text: "声纹画预览与导出…", action: () => void openVoiceprint(project) }),
@@ -313,8 +330,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 
 	const FILTERS: Array<[FilterKey, string]> = [
 		["all", "全部节目"],
-		["recorded", "待转写"],
-		["transcribed", "剪辑中"],
+		["recorded", "未转写"],
+		["transcribed", "已转写"],
 	];
 	const showSections = filter === "all" && !query.trim();
 
@@ -382,6 +399,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 			<div className="home-main">
 				<header className="home-header" data-tauri-drag-region>
 					<h1 data-tauri-drag-region>{FILTERS.find(([id]) => id === filter)?.[1]}</h1>
+					{/* 深夜的一句问候放在节目库，不打扰录制台 */}
+					{isLateNight(new Date()) && <span className="home-greeting muted small-text">夜深了，慢慢说</span>}
 					<div className="spacer" data-tauri-drag-region />
 					<label className="search-field">
 						<IconSearch size={13} />
@@ -425,16 +444,22 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					{showSections && recent && (
 						<section className="home-block">
 							<h2 className="home-caption">继续</h2>
-							<div className="continue-card">
-								<button
-									type="button"
-									className="vp-thumb-btn continue-vp"
-									onClick={() => void openVoiceprint(recent)}
-									title="预览与导出声纹画"
-									aria-label={`预览「${recent.name}」的声纹画`}
-								>
+							<div
+								className="continue-card clickable"
+								role="button"
+								tabIndex={0}
+								onClick={() => onOpen(recent.id)}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" || event.key === " ") {
+										event.preventDefault();
+										onOpen(recent.id);
+									}
+								}}
+								onContextMenu={(event) => void contextMenu(event, recent)}
+							>
+								<span className="continue-vp" aria-hidden="true">
 									<VoiceprintThumb projectId={recent.id} updatedAt={recent.updatedAt} active style={vpStyle} width={88} height={56} />
-								</button>
+								</span>
 								<div className="continue-copy">
 									<strong>{recent.name}</strong>
 									<span>
@@ -443,9 +468,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 								</div>
 								<div className="spacer" />
 								<span className="continue-time mono">{clock(recent.duration)}</span>
-								<button type="button" className="primary" onClick={() => onOpen(recent.id)}>
-									{recent.transcribed ? "继续剪辑" : "继续"}
-								</button>
+								<span className="primary continue-go">{recent.transcribed ? "继续剪辑" : "继续"}</span>
 							</div>
 						</section>
 					)}
@@ -465,6 +488,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 									<span role="columnheader">阶段</span>
 									<span role="columnheader">时长</span>
 									<span role="columnheader">修改时间</span>
+									<span role="columnheader" aria-label="操作" />
 								</div>
 								{filtered.map((project) => {
 									const phase = phaseOf(project);
@@ -485,22 +509,30 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 										>
 											<span className="episode-name" role="cell">
 												{project.duration > 0 ? (
-													<button
-														type="button"
-														className="vp-thumb-btn row-vp"
-														title="预览与导出声纹画"
-														aria-label={`预览「${project.name}」的声纹画`}
-														onClick={(event) => {
-															event.stopPropagation();
-															void openVoiceprint(project);
-														}}
-													>
+													<span className="row-vp" aria-hidden="true">
 														<VoiceprintThumb projectId={project.id} updatedAt={project.updatedAt} active style={vpStyle} width={48} height={34} />
-													</button>
+													</span>
 												) : (
 													<span className="vp-thumb-empty" aria-hidden="true" />
 												)}
-												<strong>{project.name}</strong>
+												{renaming?.id === project.id ? (
+													<input
+														className="episode-rename"
+														value={renaming.name}
+														autoFocus
+														aria-label="节目名"
+														onClick={(event) => event.stopPropagation()}
+														onChange={(event) => setRenaming({ id: project.id, name: event.target.value })}
+														onBlur={() => void finishRename(true)}
+														onKeyDown={(event) => {
+															event.stopPropagation();
+															if (event.key === "Enter") void finishRename(true);
+															if (event.key === "Escape") void finishRename(false);
+														}}
+													/>
+												) : (
+													<strong>{project.name}</strong>
+												)}
 											</span>
 											<span role="cell">
 												<span className={`phase-tag ${phase}`}>{PHASE_LABEL[phase]}</span>
@@ -510,6 +542,18 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 											</span>
 											<span role="cell" className="muted">
 												{friendlyDate(project.updatedAt)}
+											</span>
+											{/* 悬停才出现：改名、删除、更多；点按钮不进入节目 */}
+											<span role="cell" className="episode-actions" onClick={(event) => event.stopPropagation()}>
+												<button type="button" className="ghost icon" title="重命名" aria-label={`重命名「${project.name}」`} onClick={() => startRename(project)}>
+													<IconPencil size={14} />
+												</button>
+												<button type="button" className="ghost icon" title="移到废纸篓" aria-label={`删除「${project.name}」`} onClick={() => void remove(project)}>
+													<IconTrash size={14} />
+												</button>
+												<button type="button" className="ghost icon" title="更多" aria-label="更多操作" onClick={(event) => void contextMenu(event, project)}>
+													<IconMore size={14} />
+												</button>
 											</span>
 										</div>
 									);

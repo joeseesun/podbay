@@ -106,6 +106,7 @@ export function EditorTimeline({
 	onImportMusic,
 	onAlignClap,
 }: Props) {
+	const recordRowName = project.tracks.find((track) => track.id === recordRowId)?.name ?? null;
 	return (
 		<>
 			<div
@@ -140,9 +141,10 @@ export function EditorTimeline({
 							type="button"
 							className={`ghost small icon-btn tl-record ${recording ? "on" : ""}`}
 							onClick={() => onRecordInto(recordRowId)}
-							title={recording ? "停止录音 (Esc)" : "从播放头录进选中的行（没选就录进第一位说话人）"}
+							title={recording ? "停止录音（空格或 Esc）" : "从播放头录进选中的音轨；点音轨左边或空白处可换一条"}
 						>
-							<span className="tl-record-dot" aria-hidden /> {recording ? `停止 ${clock(liveRecording?.elapsed ?? 0)}` : "录音"}
+							<span className="tl-record-dot" aria-hidden />{" "}
+							{recording ? `停止 ${clock(liveRecording?.elapsed ?? 0)}` : recordRowName ? `录到「${recordRowName}」` : "录音"}
 						</button>
 						<button type="button" className="ghost small icon-btn" onClick={() => onInsertAudio(recordRowId)} title="把音频文件插入到播放头处">
 							<IconPlus size={14} /> 插入音频
@@ -220,6 +222,8 @@ export function EditorTimeline({
 							selectedVoiceClip={selectedVoiceClip}
 							setSelectedVoiceClip={onSelectedVoiceClip}
 							liveRecording={liveRecording}
+							selectedTrackId={selectedTrackId}
+							onSelectTrack={onEnhance}
 							onSeek={onSeek}
 							commit={commit}
 							follow={follow}

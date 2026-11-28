@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 AppState、store、show、media、clap_align、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型、音频算法、口头指令与 voiceprint 特征提取
- * [OUTPUT]: 导出项目管理、音频导入（含拍手自动对齐；人声可插入指定行的播放头处）、ASR 转写（一个录音文件一个任务，含串音剔除与口头指令识别）、声纹画、声音美化（按行处理，只重做过期的录音）、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
+ * [OUTPUT]: 导出项目管理（含改名 rename_project）、音频导入（含拍手自动对齐；人声可插入指定行的播放头处）、ASR 转写（一个录音文件一个任务，含串音剔除与口头指令识别）、声纹画、声音美化（按行处理，只重做过期的录音）、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
  * [POS]: src-tauri 核心工作台 IPC 命令层；录制台与崩溃恢复命令拆至 record_commands.rs，节目命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -123,6 +123,32 @@ pub fn delete_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let dir = state.project_dir(&id).or_fail()?;
     state.close(&id);
     trash::delete(&dir).map_err(|error| format!("移到废纸篓失败: {error}"))
+}
+
+/// 改节目名。节目开着就经 mutate 落盘并通知窗口，没开就直接改磁盘上的 project.json
+#[tauri::command(async)]
+pub fn rename_project(app: AppHandle, id: String, name: String) -> CmdResult<()> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("名字不能为空".into());
+    }
+    let state = app.state::<AppState>();
+    let open = state.projects.lock().unwrap().contains_key(&id);
+    (|| {
+        if open {
+            state.mutate(&app, &id, |project| {
+                project.name = name.clone();
+                Ok(())
+            })?;
+        } else {
+            let dir = state.project_dir(&id)?;
+            let mut project = store::load(&dir)?;
+            project.name = name.clone();
+            store::save(&dir, &project)?;
+        }
+        Ok(())
+    })()
+    .or_fail()
 }
 
 #[tauri::command(async)]

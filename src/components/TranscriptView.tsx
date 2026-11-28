@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/format、lib/inkFollow、lib/stores、lib/timeline 与 TimelineCanvas 音轨配色
  * [OUTPUT]: 导出 TranscriptView 组件、WordSelection 类型及 selectionKeys 工具函数
- * [POS]: 文本驱动剪辑核心视图（字从 Take 取，按时间线上片段的顺序排；选中键为 [录音序号, 字序号]），支持拖拽选词、隐藏已删字、搜索高亮、内联改字、章节标记与墨迹跟随高亮
+ * [POS]: 文本驱动剪辑核心视图（字从 Take 取，按时间线上片段的顺序排；选中键为 [录音序号, 字序号]），支持拖拽选词、隐藏已删字、搜索高亮、内联修改（选几个字改几个字，选得长用多行框）、章节标记与墨迹跟随高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -62,7 +62,11 @@ interface ParagraphProps {
 	start: number;
 	selFrom: number;
 	selTo: number;
+	/** 正在修改的范围 [editing, editTo]（合并字序号）；不在这一段时为 -1 */
 	editing: number;
+	editTo: number;
+	/** 范围内的原文，拼成一段给编辑框 */
+	editText: string;
 	hideDeleted: boolean;
 	hitSet: Set<number> | null;
 	activeHit: number;
@@ -84,6 +88,8 @@ const ParagraphView = memo(function ParagraphView({
 	selFrom,
 	selTo,
 	editing,
+	editTo,
+	editText,
 	hideDeleted,
 	hitSet,
 	activeHit,
@@ -99,6 +105,8 @@ const ParagraphView = memo(function ParagraphView({
 	for (let m = paragraph.from; m < paragraph.to; m++) {
 		const word = takes[merged[m].take].words[merged[m].index];
 		if (hideDeleted && word.deleted && m !== editing) continue;
+		// 范围内后面的字并进编辑框，不单独显示
+		if (editing >= 0 && m > editing && m <= editTo) continue;
 		visibleWords++;
 		const text = word.text;
 		if (previous && !isCjk(previous.slice(-1)) && !isCjk(text.charAt(0)) && !/^[，。！？、,.!?;:]/.test(text)) {
@@ -106,20 +114,38 @@ const ParagraphView = memo(function ParagraphView({
 		}
 		previous = text;
 		if (m === editing) {
+			// 选几个字改几个字；选得长（一句以上）用多行框。回车保存，Esc 放弃
+			const long = editText.length > 16;
+			const keys = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+				if (event.key === "Enter" && !event.shiftKey) {
+					event.preventDefault();
+					onEdit(m, event.currentTarget.value);
+				}
+				if (event.key === "Escape") onEdit(m, null);
+				event.stopPropagation();
+			};
 			parts.push(
-				<input
-					key={m}
-					className="word-edit"
-					defaultValue={text}
-					autoFocus
-					size={Math.max(2, text.length + 1)}
-					onKeyDown={(event) => {
-						if (event.key === "Enter") onEdit(m, event.currentTarget.value);
-						if (event.key === "Escape") onEdit(m, null);
-						event.stopPropagation();
-					}}
-					onBlur={(event) => onEdit(m, event.currentTarget.value)}
-				/>,
+				long ? (
+					<textarea
+						key={m}
+						className="word-edit multi"
+						defaultValue={editText}
+						autoFocus
+						rows={Math.min(8, Math.ceil(editText.length / 28) + 1)}
+						onKeyDown={keys}
+						onBlur={(event) => onEdit(m, event.currentTarget.value)}
+					/>
+				) : (
+					<input
+						key={m}
+						className="word-edit"
+						defaultValue={editText}
+						autoFocus
+						size={Math.max(2, editText.length + 1)}
+						onKeyDown={keys}
+						onBlur={(event) => onEdit(m, event.currentTarget.value)}
+					/>
+				),
 			);
 			continue;
 		}
@@ -222,7 +248,10 @@ export function TranscriptView({
 			),
 		[groups, merged, project],
 	);
-	const [editing, setEditing] = useState(-1);
+	/** 正在修改的合并字范围；from 为 -1 表示没在改 */
+	const [editRange, setEditRange] = useState({ from: -1, to: -1 });
+	const editing = editRange.from;
+	const setEditing = (index: number) => setEditRange({ from: index, to: index });
 	const container = useRef<HTMLDivElement>(null);
 	const pillRef = useRef<HTMLDivElement>(null);
 	const pillBodyRef = useRef<HTMLDivElement>(null);
@@ -243,7 +272,7 @@ export function TranscriptView({
 	// Trigger inline editing when parent presses 'C' on a selected word.
 	useEffect(() => {
 		if (editTrigger > 0 && selection) {
-			setEditing(Math.min(selection.anchor, selection.focus));
+			setEditRange({ from: Math.min(selection.anchor, selection.focus), to: Math.max(selection.anchor, selection.focus) });
 		}
 	}, [editTrigger]);
 
@@ -461,19 +490,26 @@ export function TranscriptView({
 		if (word) onSeek(sessionToOutput(timeline, word.start));
 	};
 
-	const edit = (index: number, text: string | null) => {
+	/** 保存修改：新文字放进范围内第一个字，其余字清空（时间位置不变，剪辑不受影响） */
+	const edit = (_index: number, text: string | null) => {
+		const range = editRange;
 		setEditing(-1);
-		const word = merged[index];
-		if (!word || text === null) return;
-		const value = text.trim();
-		if (!value || value === wordOf(project, word).text) return;
+		if (text === null || range.from < 0) return;
+		const words = merged.slice(range.from, range.to + 1);
+		if (words.length === 0) return;
+		const value = text.replace(/\s*\n\s*/g, "").trim();
+		const original = words.map((word) => wordOf(project, word).text).join("");
+		if (!value || value === original) return;
+		const patch = new Map(words.map((word, position) => [`${word.take}:${word.index}`, position === 0 ? value : ""]));
 		commit({
 			...project,
-			takes: project.takes.map((item, takeIndex) =>
-				takeIndex === word.take
-					? { ...item, words: item.words.map((w, i) => (i === word.index ? { ...w, text: value } : w)) }
-					: item,
-			),
+			takes: project.takes.map((item, takeIndex) => ({
+				...item,
+				words: item.words.map((w, i) => {
+					const next = patch.get(`${takeIndex}:${i}`);
+					return next === undefined ? w : { ...w, text: next };
+				}),
+			})),
 		});
 	};
 
@@ -541,6 +577,8 @@ export function TranscriptView({
 						selFrom={inside ? selFrom : -1}
 						selTo={inside ? selTo : -2}
 						editing={editing >= paragraph.from && editing < paragraph.to ? editing : -1}
+						editTo={editRange.to}
+						editText={editing >= paragraph.from && editing < paragraph.to ? merged.slice(editRange.from, editRange.to + 1).map((word) => wordOf(project, word).text).join("") : ""}
 						hideDeleted={hideDeleted}
 						hitSet={searchHits}
 						activeHit={activeHit}
