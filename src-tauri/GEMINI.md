@@ -17,6 +17,7 @@ src/show_commands.rs: 节目 IPC 命令（list_shows、save_show、create_show�
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
 src/recorder.rs: cpal 多轨同步录音器，支持试音零写盘、60 秒回溯缓冲写入、连续削波自动降 3 dB、每 2 秒 fsync 上报安全时长与 macOS 防休眠；写入线程按停止标志带超时退出，不依赖 cpal 释放音频流
 src/retro.rs: 试音监听期间每轨 60 秒内存环形缓冲，按音源拓扑校验并提取多轨等长尾巴
+src/channel_probe.rs: probe_input_channels：自动配音轨前听设备 0.8 秒，报告每个声道是否数字静音、是否与前面的声道相同（系统报的声道数不可信，虚拟声卡也会冒充麦）
 src/soundcheck.rs: 4 秒试音质量分析、自动设增益建议（suggest_gain / apply_suggestion）、连续削波守卫（ClipGuard）与试音回放
 src/media.rs: FFmpeg 音视频解码导入、双声道拆分、多 USB 麦克风时钟漂移自动校准落盘与两遍 EBU R128 母带导出
 src/follower.rs: 后台 Whisper 快速模型流式识别线程，驱动提词器跟读事件；缩短的 audio_ctx 必须对齐到 32 的倍数，否则 ggml Metal 断言会中止整个进程

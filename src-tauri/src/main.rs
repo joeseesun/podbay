@@ -8,6 +8,7 @@ mod agents;
 mod ai;
 mod ai_commands;
 mod asr;
+mod channel_probe;
 mod clap_align;
 mod commands;
 mod compose;
@@ -82,6 +83,7 @@ fn main() {
             music_library::builtin_music_audio,
             music_library::add_builtin_music,
             record_commands::list_input_devices,
+            channel_probe::probe_input_channels,
             record_commands::start_recording,
             record_commands::set_record_source,
             record_commands::run_soundcheck,

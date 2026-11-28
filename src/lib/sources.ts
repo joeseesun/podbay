@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖 lib/api 的 InputDevice、SourceSpec 类型
- * [OUTPUT]: 导出 channelLabel、addSourceTo、splitStereo、canSplit、MirrorWatch（两条音轨声音一样的检测）
+ * [OUTPUT]: 导出 channelLabel、addSourceTo、splitStereo、canSplit、MirrorWatch（两条音轨声音一样的检测）、
+ *           autoSources / withNewDevices / liveChannels / monoDevices / isExternalMic（按「听一下」的结果配音轨）
  * [POS]: 录制台「音源」的纯函数。双发射器无线麦（大疆 DJI Mic、RODE Wireless 等）的接收器是一台双声道设备：
  *        立体声模式下发射器 1 进左声道、发射器 2 进右声道。一台设备两条音轨必须各取一个声道，
- *        「全部声道混合」+「通道 1」会让两条音轨都录到同一个人
+ *        「全部声道混合」+「通道 1」会让两条音轨都录到同一个人。系统报的声道数不可信（有的接收器报 4 个），
+ *        所以自动配音轨前先经 probe_input_channels 听一下：静音的声道、和前面一模一样的声道都不单独成轨
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import type { InputDevice, SourceSpec } from "./api";
+import type { ChannelProbe, InputDevice, SourceSpec } from "./api";
 
 /** 双声道设备按无线麦的习惯称呼，多声道声卡按编号 */
 export function channelLabel(device: InputDevice, channel: number): string {
@@ -89,42 +91,59 @@ function speaker(index: number): string {
 	return index === 0 ? "主持人" : index === 1 ? "嘉宾" : `嘉宾 ${index}`;
 }
 
-/**
- * 有几支麦就配几条音轨：
- * - 外接麦优先，电脑自带麦只在没有别的麦时用；虚拟声卡（会议内录）与蓝牙耳机不自动加
- * - 双声道设备（无线麦接收器）拆成左右两条，各录一个发射器；更多声道的声卡按声道各一条，最多 4 条
- * - 上次用过的组合在设备都还在时原样恢复
- */
-export function autoSources(devices: InputDevice[], remembered: SourceSpec[] | null): SourceSpec[] {
-	const names = new Set(devices.map((device) => device.name));
-	if (remembered?.length && remembered.every((source) => names.has(source.device))) return remembered;
-	const real = devices.filter((device) => !device.isVirtual && !device.isBluetooth);
-	const external = real.filter((device) => !BUILTIN.test(device.name));
-	const picked = external.length > 0 ? external : real.length > 0 ? real.slice(0, 1) : devices.slice(0, 1);
-	// 默认设备排在最前，主持人用它
-	picked.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+/** 值得自动加音轨的设备：外接、不是虚拟声卡、不是蓝牙耳机 */
+export function isExternalMic(device: InputDevice): boolean {
+	return !device.isVirtual && !device.isBluetooth && !BUILTIN.test(device.name);
+}
+
+/** 设备听过之后要录哪些声道：null 表示整台设备一条（单声道设备）；空数组表示整台都没声音，不加音轨 */
+export function liveChannels(device: InputDevice, probe: ChannelProbe[] | undefined): Array<number | null> {
+	if (device.channels < 2) return [null];
+	// 没听成就按系统声道数，最多两条（多数无线麦接收器就是左右两路）
+	if (!probe || probe.length === 0) return [...Array(Math.min(device.channels, 2)).keys()];
+	if (probe.every((channel) => channel.silent)) return [];
+	return probe.filter((channel) => !channel.silent && channel.sameAs === null).map((channel) => channel.index).slice(0, 4);
+}
+
+/** 听出来左右完全一样的设备：无线麦接收器多半在单声道模式 */
+export function monoDevices(probes: Record<string, ChannelProbe[]>): string[] {
+	return Object.entries(probes)
+		.filter(([, probe]) => probe.some((channel) => channel.sameAs !== null))
+		.map(([name]) => name);
+}
+
+function tracksFor(devices: InputDevice[], probes: Record<string, ChannelProbe[]>, start: number, limit: number): SourceSpec[] {
 	const out: SourceSpec[] = [];
-	for (const device of picked) {
-		const channels = device.channels >= 2 && !BUILTIN.test(device.name) ? [...Array(Math.min(device.channels, 4)).keys()] : [null];
-		for (const channel of channels) {
-			if (out.length >= 4) break;
-			out.push({ device: device.name, channel, name: speaker(out.length), gainDb: 0, muted: false });
+	for (const device of devices) {
+		for (const channel of liveChannels(device, probes[device.name])) {
+			if (start + out.length >= limit) return out;
+			out.push({ device: device.name, channel, name: speaker(start + out.length), gainDb: 0, muted: false });
 		}
 	}
 	return out;
 }
 
-/** 准备录音时新插上的麦：按 autoSources 的规则给它配音轨，接在已有音源后面；电脑自带麦、虚拟声卡、蓝牙不自动加 */
-export function withNewDevices(sources: SourceSpec[], appeared: InputDevice[]): SourceSpec[] {
-	const fresh = appeared.filter((device) => !device.isVirtual && !device.isBluetooth && !BUILTIN.test(device.name) && !sources.some((s) => s.device === device.name));
+/**
+ * 有几支麦就配几条音轨：
+ * - 外接麦优先，电脑自带麦只在没有别的麦时用；虚拟声卡与蓝牙耳机不自动加
+ * - 多声道设备先「听一下」（probes）：整台静音的跳过，完全一样的声道合成一条，有声音的声道各一条
+ * - 上次用过的组合在设备都还在、也都有声音时原样恢复
+ */
+export function autoSources(devices: InputDevice[], remembered: SourceSpec[] | null, probes: Record<string, ChannelProbe[]> = {}): SourceSpec[] {
+	const names = new Set(devices.map((device) => device.name));
+	const audible = (name: string) => !(probes[name]?.length && probes[name].every((channel) => channel.silent));
+	if (remembered?.length && remembered.every((source) => names.has(source.device) && audible(source.device))) return remembered;
+	const external = devices.filter(isExternalMic).sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+	const fromExternal = tracksFor(external, probes, 0, 4);
+	if (fromExternal.length > 0) return fromExternal;
+	const fallback = devices.find((device) => !device.isVirtual && !device.isBluetooth) ?? devices[0];
+	return fallback ? [{ device: fallback.name, channel: null, name: speaker(0), gainDb: 0, muted: false }] : [];
+}
+
+/** 准备录音时新插上的麦：听过之后按同样规则配音轨，接在已有音源后面 */
+export function withNewDevices(sources: SourceSpec[], appeared: InputDevice[], probes: Record<string, ChannelProbe[]> = {}): SourceSpec[] {
+	const fresh = appeared.filter((device) => isExternalMic(device) && !sources.some((s) => s.device === device.name));
 	if (fresh.length === 0) return sources;
-	const out = [...sources];
-	for (const device of fresh) {
-		const channels = device.channels >= 2 ? [...Array(Math.min(device.channels, 4)).keys()] : [null];
-		for (const channel of channels) {
-			if (out.length >= 6) break;
-			out.push({ device: device.name, channel, name: speaker(out.length), gainDb: 0, muted: false });
-		}
-	}
-	return out;
+	const added = tracksFor(fresh, probes, sources.length, 6);
+	return added.length > 0 ? [...sources, ...added] : sources;
 }

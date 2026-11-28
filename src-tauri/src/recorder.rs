@@ -50,6 +50,19 @@ fn looks_virtual(name: &str) -> bool {
         "obs",
         "background music",
         "screen",
+        // 远程控制、会议软件装的虚拟声卡
+        "remote",
+        "teams",
+        "zoom",
+        "wemeet",
+        "腾讯会议",
+        "飞书",
+        "lark",
+        "dingtalk",
+        "钉钉",
+        "rogue amoeba",
+        "krisp",
+        "camo",
     ]
     .iter()
     .any(|kw| lower.contains(kw))

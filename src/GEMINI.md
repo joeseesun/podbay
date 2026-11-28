@@ -25,7 +25,7 @@ lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀�
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
 lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/asrReady、默认模型候选 llmChoices（服务商 + 每个本机助手）
 lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）
-lib/sources.ts: 录制台音源纯函数：autoSources（有几支麦配几条）、withNewDevices（新插的麦）、addSourceTo / splitStereo（双声道拆左右）、channelLabel、MirrorWatch（两条声音一样的检测）
+lib/sources.ts: 录制台音源纯函数：autoSources（有几支麦配几条，按 probe 跳过静音设备、合并相同声道）、withNewDevices（新插的麦）、addSourceTo / splitStereo（双声道拆左右）、channelLabel、MirrorWatch（两条声音一样的检测）
 lib/sources.test.ts: 音源纯函数单测
 lib/defaults.test.ts: 新音轨取默认处理、旧设置回落默认值的单测
 lib/sounds.ts: 音效格子的唯一来源：padKey（第 1–9 格配数字键 1–9，第 10 格配 0）与 useSoundPads（从后端读 10 格名字与来源）；录制台音效栏与设置「音效」分区共用

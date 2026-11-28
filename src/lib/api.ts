@@ -406,6 +406,16 @@ export interface SourceSpec {
 	muted: boolean;
 }
 
+/** 设备某个声道「听一下」的结果（channel_probe.rs） */
+export interface ChannelProbe {
+	index: number;
+	peakDb: number;
+	/** 整段数字静音：没东西接进来 */
+	silent: boolean;
+	/** 和前面某个声道一模一样（单声道模式） */
+	sameAs: number | null;
+}
+
 export interface LevelEvent {
 	levels: number[];
 	rms: number[];
@@ -611,6 +621,8 @@ export const api = {
 		role?: string | null;
 		trackId?: string | null;
 	}) => invoke<string>("add_builtin_music", request),
+	/** 听设备 0.8 秒，报告每个声道有没有声音、是否与前面的声道相同 */
+	probeInputChannels: (device: string) => invoke<ChannelProbe[]>("probe_input_channels", { device }),
 	listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
 	startRecording: (request: {
 		projectId: string;

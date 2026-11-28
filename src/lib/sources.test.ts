@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InputDevice, SourceSpec } from "./api";
-import { addSourceTo, autoSources, canSplit, channelLabel, MirrorWatch, withNewDevices } from "./sources";
+import { addSourceTo, autoSources, canSplit, channelLabel, MirrorWatch, monoDevices, withNewDevices } from "./sources";
 
 const dji: InputDevice = { name: "DJI MIC 3", channels: 2, sampleRate: 48000, isDefault: true, isBluetooth: false, isVirtual: false };
 const mac: InputDevice = { name: "MacBook", channels: 1, sampleRate: 48000, isDefault: false, isBluetooth: false, isVirtual: false };
@@ -70,5 +70,30 @@ describe("withNewDevices", () => {
 			["嘉宾 2", 1],
 		]);
 		expect(withNewDevices(start, [{ ...mac, name: "MacBook Pro 麦克风" }])).toBe(start);
+	});
+});
+
+describe("listening before adding tracks", () => {
+	const probe = (silent: boolean[], same: Array<number | null> = []) => silent.map((s, index) => ({ index, peakDb: s ? -120 : -40, silent: s, sameAs: same[index] ?? null }));
+	const remote: InputDevice = { name: "MiRemoteV 2ch", channels: 2, sampleRate: 48000, isDefault: false, isBluetooth: false, isVirtual: false };
+	const rx: InputDevice = { ...dji, name: "Wireless Mic Rx", channels: 4 };
+
+	it("a silent virtual card gets no tracks; a 4-channel receiver keeps only its live channels", () => {
+		const out = autoSources([rx, mac, remote], null, { "Wireless Mic Rx": probe([false, false, true, true]), "MiRemoteV 2ch": probe([true, true]) });
+		expect(out.map((s) => [s.name, s.device, s.channel])).toEqual([
+			["主持人", "Wireless Mic Rx", 0],
+			["嘉宾", "Wireless Mic Rx", 1],
+		]);
+	});
+
+	it("identical left and right (mono mode) become one track", () => {
+		const probes = { "DJI MIC 3": probe([false, false], [null, 0]) };
+		expect(autoSources([dji], null, probes).map((s) => s.channel)).toEqual([0]);
+		expect(monoDevices(probes)).toEqual(["DJI MIC 3"]);
+	});
+
+	it("a remembered layout on a now-silent device is not restored", () => {
+		const remembered: SourceSpec[] = [{ ...host, device: "MiRemoteV 2ch" }];
+		expect(autoSources([remote, dji], remembered, { "MiRemoteV 2ch": probe([true, true]) })[0].device).toBe("DJI MIC 3");
 	});
 });

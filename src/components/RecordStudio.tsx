@@ -7,7 +7,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { RecordTracks } from "./RecordTracks";
-import { addSourceTo, autoSources, MirrorWatch, splitStereo, withNewDevices } from "../lib/sources";
+import { addSourceTo, autoSources, isExternalMic, MirrorWatch, monoDevices, splitStereo, withNewDevices } from "../lib/sources";
 import { processingDefaults, updateDefaults } from "../lib/defaults";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	api,
 	errorText,
+	type ChannelProbe,
 	type InputDevice,
 	type LevelEvent,
 	type MarkerKind,
@@ -236,16 +237,36 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		return prompterChain.current;
 	}, []);
 
-	const loadDevices = useCallback((initDefault = false) => {
+	/** 多声道的外接设备各听 0.8 秒：哪些声道有声音、左右是否一样。听不了的设备按系统声道数处理 */
+	const listenTo = useCallback(async (list: InputDevice[]) => {
+		const targets = list.filter((device) => device.channels > 1 && isExternalMic(device));
+		const results = await Promise.allSettled(targets.map((device) => api.probeInputChannels(device.name)));
+		const probes: Record<string, ChannelProbe[]> = {};
+		results.forEach((result, index) => {
+			if (result.status === "fulfilled") probes[targets[index].name] = result.value;
+		});
+		return probes;
+	}, []);
+	const warnMono = useCallback((probes: Record<string, ChannelProbe[]>) => {
+		for (const name of monoDevices(probes)) {
+			notify(`「${name}」左右声道一模一样：接收器在单声道模式，只配了一条音轨。两个人各录一条，请在接收器上把声道切到「立体声」，再点音源里的「刷新设备」。`);
+		}
+	}, []);
+
+	/** initDefault：按麦重新配音轨；fresh：不恢复上次的组合（「刷新设备」时重新听一遍） */
+	const loadDevices = useCallback((initDefault = false, fresh = false) => {
 		api
 			.listInputDevices()
 			.then((list) => {
 				setDevices(list);
 				if (initDefault) {
-					// 有几支麦就配几条音轨；无线麦接收器按发射器拆左右；上次的组合在设备都在时恢复
-					const auto = autoSources(list, stored<SourceSpec[] | null>("studio.sources", null));
-					if (auto.length > 0) setSources(auto);
-					else notify("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。", { kind: "error" });
+					// 有几支麦就配几条音轨：多声道设备先听一下，静音的跳过、左右一样的合成一条；上次的组合在设备都在且有声音时恢复
+					void listenTo(list).then((probes) => {
+						const auto = autoSources(list, fresh ? null : stored<SourceSpec[] | null>("studio.sources", null), probes);
+						if (auto.length > 0) setSources(auto);
+						else notify("没有找到麦克风。请检查系统设置里的输入设备和麦克风权限。", { kind: "error" });
+						warnMono(probes);
+					});
 				}
 			})
 			.catch((failure) => notify(errorText(failure), { kind: "error" }));
@@ -343,10 +364,13 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					const appeared = list.filter((device) => !known.has(device.name));
 					if (list.length !== devicesRef.current.length || appeared.length > 0) setDevices(list);
 					if (appeared.length === 0) return;
-					setSources((current) => {
-						const next = withNewDevices(current, appeared);
-						if (next !== current) notify(`检测到新麦克风「${appeared[0].name}」，已加 ${next.length - current.length} 条音轨`);
-						return next;
+					void listenTo(appeared).then((probes) => {
+						setSources((current) => {
+							const next = withNewDevices(current, appeared, probes);
+							if (next !== current) notify(`检测到新麦克风「${appeared[0].name}」，已加 ${next.length - current.length} 条音轨`);
+							return next;
+						});
+						warnMono(probes);
 					});
 				})
 				.catch(() => undefined);
@@ -1017,7 +1041,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 										playingSc={playingSc}
 										scSource={scSource}
 										scReport={scReport}
-										onRefreshDevices={() => loadDevices(false)}
+										onRefreshDevices={() => loadDevices(!recordingNow, true)}
 										onAddSource={addSource}
 										onSplitSource={splitSource}
 										sameSignal={sameSignal}
