@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/poster 的 wrapCjkText、chooseTitleSize、isDarkColor、resolveTheme、THEMES、COVER_LAYOUTS
- * [OUTPUT]: 播客封面排版算法、12 套版式与自定义配色对比度单元测试
- * [POS]: 验证中文避头点折行、自适应字号、12 套版式注册及自定义背景色自动反色策略
+ * [OUTPUT]: 播客封面排版算法、9 套现代版式与自定义配色对比度单元测试
+ * [POS]: 验证中文避头点折行、自适应字号、9 套精选版式注册及自定义背景色自动反色策略
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { describe, expect, it } from "vitest";
@@ -26,9 +26,20 @@ describe("poster layout helpers", () => {
 		expect(shortSize).toBeGreaterThan(withSub);
 	});
 
-	it("exposes all 8 palettes and 12 curated podcast cover layouts", () => {
+	it("exposes all 8 palettes and 9 curated modern podcast cover layouts", () => {
 		expect(Object.keys(THEMES)).toHaveLength(8);
-		expect(COVER_LAYOUTS).toHaveLength(12);
+		expect(COVER_LAYOUTS).toHaveLength(9);
+		expect(COVER_LAYOUTS.map((l) => l.id)).toEqual([
+			"editorial",
+			"minimal",
+			"signal",
+			"swiss",
+			"magazine",
+			"split",
+			"gallery",
+			"aurora",
+			"voiceprint",
+		]);
 		for (const id of ["paper", "slate", "obsidian", "celadon", "film", "vermilion", "cobalt", "forest"] as const) {
 			expect(THEMES[id].label.length).toBeGreaterThan(0);
 		}

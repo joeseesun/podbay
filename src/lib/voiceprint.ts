@@ -1,45 +1,85 @@
 /**
  * [INPUT]: 依赖 lib/api 的 api 与 VoiceprintFeatures 类型（由 Rust podcast_core::voiceprint 产出）
- * [OUTPUT]: 导出 VoiceprintStyle、VOICEPRINT_STYLES、DEFAULT_VOICEPRINT_STYLE、PaintOp、mulberry32、seedOf、paintOps、drawOps、renderVoiceprint、voiceprintPng、renderVoiceprintCover、voiceprintCoverPng、声纹缓存与风格持久化函数
+ * [OUTPUT]: 导出 VoiceprintStyle、VOICEPRINT_STYLES、DEFAULT_VOICEPRINT_STYLE、isVoiceprintDark、PaintOp、mulberry32、seedOf、paintOps、drawOps、renderVoiceprint、voiceprintPng、renderVoiceprintCover、voiceprintCoverPng、声纹缓存与风格持久化函数
  * [POS]: 声纹画（PRODUCT.md §8.2）的画师与前端缓存层。特征 → 绘制指令（纯函数，可测）→ Canvas 执行
+ *        提供三套现代极简声学画风：流光声浪（wave）、星环声纹（halo）、极简音律（spectrum）。
  *        确定性契约：同一特征、画风、尺寸 → 同一指令序列 → 同一像素。随机只来自以特征为种子的 mulberry32，禁用 Math.random
  *        纯画不含文字；当附带标题落款时，Canvas 绘制中文前必先按实际文本调用 document.fonts.load 加载「霞鹜文楷」
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { api, type VoiceprintFeatures } from "./api";
 
-/* ============================== 画风 ============================== */
+/* ============================== 画风定义 ============================== */
 
-export type VoiceprintStyle = "ink" | "contour" | "seal";
+export type VoiceprintStyle = "wave" | "halo" | "spectrum";
 
 export const VOICEPRINT_STYLES: Array<{ id: VoiceprintStyle; label: string }> = [
-	{ id: "ink", label: "水墨晕染" },
-	{ id: "contour", label: "等高线" },
-	{ id: "seal", label: "印章色块" },
+	{ id: "wave", label: "流光声浪" },
+	{ id: "halo", label: "星环声纹" },
+	{ id: "spectrum", label: "极简音律" },
 ];
 
-export const DEFAULT_VOICEPRINT_STYLE: VoiceprintStyle = "ink";
+export const DEFAULT_VOICEPRINT_STYLE: VoiceprintStyle = "wave";
 
 /** 与 Rust voiceprint::NOBODY 一致：此分箱无人说话 */
 const NOBODY = 255;
 
-/* 画的配色固定，不跟界面主题走：同一期节目在浅色、深色下导出的画必须一致。
- * 印章画风用赭石而非朱红：朱红在本产品只代表「正在录」 */
-const PALETTE: Record<VoiceprintStyle, { paper: string; inks: string[] }> = {
-	ink: { paper: "#f3eee3", inks: ["#1f1e1c", "#2d3b42", "#4a3d33", "#39412f"] },
-	contour: { paper: "#eef0ea", inks: ["#24403a", "#5a4632", "#2f4a63", "#5c5a2e"] },
-	seal: { paper: "#f1ebdf", inks: ["#9a4b32", "#2f5d73", "#c39a3c", "#3a3935", "#6c7e58"] },
+interface VoiceprintPalette {
+	dark: boolean;
+	bgTop: string;
+	bgBottom: string;
+	ink: string;
+	accents: string[];
+}
+
+/* 三套画风配色固定，不跟界面主题走：同一期节目在浅色、深色下导出的画保持一致 */
+const PALETTE: Record<VoiceprintStyle, VoiceprintPalette> = {
+	wave: {
+		dark: false,
+		bgTop: "#F7F5F0",
+		bgBottom: "#ECE8DF",
+		ink: "#1A1D21",
+		accents: ["#2B5D82", "#C86240", "#2F7D72", "#6A568C"],
+	},
+	halo: {
+		dark: true,
+		bgTop: "#0B0F17",
+		bgBottom: "#141B29",
+		ink: "#F4F6FA",
+		accents: ["#56B4F9", "#F5A642", "#3CD3A0", "#F07AA8"],
+	},
+	spectrum: {
+		dark: false,
+		bgTop: "#F6F4EF",
+		bgBottom: "#EEEAE2",
+		ink: "#191B1F",
+		accents: ["#1C1E22", "#C45533", "#316382", "#4B7359"],
+	},
 };
 
-/* ============================== 指令 ============================== */
+export function isVoiceprintDark(style: VoiceprintStyle): boolean {
+	return PALETTE[style]?.dark ?? false;
+}
+
+/* ============================== 绘制指令 ============================== */
 
 /** 绘制指令。坐标是 CSS 像素，已取两位小数，序列化后逐字节可比 */
 export type PaintOp =
-	| { kind: "fill"; color: string }
+	| { kind: "fill"; color: string; color2?: string }
 	| { kind: "wash"; x: number; y: number; r: number; color: string; alpha: number }
-	| { kind: "poly"; points: number[]; color: string; alpha: number; fill: boolean; width: number }
-	| { kind: "segments"; points: number[]; color: string; alpha: number; width: number }
-	| { kind: "rect"; x: number; y: number; w: number; h: number; angle: number; color: string; alpha: number; fill: boolean; width: number };
+	| {
+			kind: "curve";
+			points: number[];
+			color: string;
+			alpha: number;
+			fill: boolean;
+			fillToY?: number;
+			fillAlphaBottom?: number;
+			closed?: boolean;
+			width: number;
+	  }
+	| { kind: "ring"; x: number; y: number; r: number; color: string; alpha: number; width: number }
+	| { kind: "segments"; points: number[]; color: string; alpha: number; width: number };
 
 /* ============================== 随机与种子 ============================== */
 
@@ -74,272 +114,356 @@ export function seedOf(features: VoiceprintFeatures, style: VoiceprintStyle): nu
 	return hash >>> 0;
 }
 
-/* ============================== 工具 ============================== */
+/* ============================== 音频特征采样工具 ============================== */
 
 const r2 = (value: number) => Math.round(value * 100) / 100;
 
 function smooth(values: number[], radius: number): number[] {
 	return values.map((_, index) => {
 		let sum = 0;
-		let count = 0;
+		let weightSum = 0;
 		for (let k = index - radius; k <= index + radius; k++) {
 			if (k < 0 || k >= values.length) continue;
-			sum += values[k];
-			count++;
+			const w = radius + 1 - Math.abs(k - index);
+			sum += values[k] * w;
+			weightSum += w;
 		}
-		return count ? sum / count : 0;
+		return weightSum > 0 ? sum / weightSum : 0;
 	});
 }
 
-/** 第 speaker 位说话人的水平带中线（0..1） */
-function lane(speaker: number, speakers: number): number {
-	const count = Math.max(1, Math.min(4, speakers));
-	return (Math.min(speaker, count - 1) + 1) / (count + 1);
+function sampleSeries(values: number[], t: number): number {
+	if (values.length === 0) return 0;
+	if (values.length === 1) return values[0];
+	const clamped = Math.max(0, Math.min(1, t));
+	const pos = clamped * (values.length - 1);
+	const i0 = Math.floor(pos);
+	const i1 = Math.min(values.length - 1, i0 + 1);
+	const frac = pos - i0;
+	return values[i0] * (1 - frac) + values[i1] * frac;
 }
 
-/** 音高分布的离散程度 0..1（归一化熵）。声音越多变，形状越舒展 */
-function spread(pitch: number[]): number {
-	let entropy = 0;
-	for (const p of pitch) if (p > 0) entropy -= p * Math.log(p);
-	return pitch.length > 1 ? entropy / Math.log(pitch.length) : 0;
-}
-
-function peakIndex(values: number[]): number {
-	let best = 0;
-	for (let i = 1; i < values.length; i++) if (values[i] > values[best]) best = i;
-	return best;
-}
-
-/* ============================== 水墨晕染 ============================== */
-
-function paintInk(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
-	const { paper, inks } = PALETTE.ink;
-	const ops: PaintOp[] = [{ kind: "fill", color: paper }];
-	const unit = Math.min(w, h);
-	const bins = f.energy.length;
-
-	// 远山：音高分布决定山势，声音越高山越陡
-	const ridge = smooth(f.pitch, 2);
-	if (ridge.length > 0) {
-		const top = Math.max(1e-6, ...ridge);
-		for (const [layer, alpha] of [
-			[0, 0.07],
-			[1, 0.05],
-		] as const) {
-			const points: number[] = [0, h];
-			const steps = 48;
-			for (let s = 0; s <= steps; s++) {
-				const at = (s / steps) * (ridge.length - 1);
-				const value = ridge[Math.round(at)] / top;
-				const y = h * (0.66 + layer * 0.08 - 0.3 * value) + (rand() - 0.5) * h * 0.02;
-				points.push(r2((s / steps) * w), r2(y));
-			}
-			points.push(w, h);
-			ops.push({ kind: "poly", points, color: inks[1], alpha, fill: true, width: 0 });
-		}
+function pitchCentroid(pitch: number[]): number {
+	if (pitch.length === 0) return 0.5;
+	let num = 0;
+	let den = 0;
+	for (let i = 0; i < pitch.length; i++) {
+		num += (i / Math.max(1, pitch.length - 1)) * pitch[i];
+		den += pitch[i];
 	}
-
-	// 墨团：每个有声分箱一团，位置随时间走、随说话人分带，大小随能量
-	const flow: number[] = [];
-	for (let i = 0; i < bins; i++) {
-		const energy = f.energy[i];
-		const speaker = f.turns[i];
-		if (speaker === NOBODY || energy <= 0.08) continue;
-		const x = ((i + 0.5 + (rand() - 0.5) * 0.8) / bins) * w;
-		const y = lane(speaker, f.speakers) * h + (rand() - 0.5) * h * 0.12 + (0.5 - energy) * h * 0.08;
-		const r = (0.018 + energy * 0.085) * unit * (0.7 + rand() * 0.6);
-		const color = inks[speaker % inks.length];
-		ops.push({ kind: "wash", x: r2(x), y: r2(y), r: r2(r * 1.9), color, alpha: r2(0.04 + energy * 0.03) });
-		ops.push({ kind: "wash", x: r2(x), y: r2(y), r: r2(r), color, alpha: r2(0.06 + energy * 0.14) });
-		ops.push({ kind: "wash", x: r2(x + (rand() - 0.5) * r * 0.4), y: r2(y), r: r2(r * 0.42), color, alpha: r2(0.12 + energy * 0.26) });
-		flow.push(r2(x), r2(y));
-	}
-
-	// 一笔游丝：串起墨团，在说话人之间来回，就是对话的节奏
-	if (flow.length >= 4) ops.push({ kind: "poly", points: flow, color: inks[0], alpha: 0.28, fill: false, width: r2(unit * 0.004) });
-
-	// 飞白点：交替越频繁，点越多
-	const dots = Math.min(48, Math.round(f.switches / 4));
-	for (let d = 0; d < dots; d++) {
-		ops.push({ kind: "wash", x: r2(rand() * w), y: r2(rand() * h), r: r2(unit * (0.004 + rand() * 0.01)), color: inks[0], alpha: r2(0.18 + rand() * 0.2) });
-	}
-	return ops;
+	return den > 0 ? num / den : 0.5;
 }
 
-/* ============================== 等高线 ============================== */
+/* ============================== 1. 流光声浪（Wave · 丝绸谐波曲面） ============================== */
 
-function paintContour(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
-	const { paper, inks } = PALETTE.contour;
-	const ops: PaintOp[] = [{ kind: "fill", color: paper }];
+function paintWave(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
+	const { bgTop, bgBottom, accents } = PALETTE.wave;
+	const ops: PaintOp[] = [{ kind: "fill", color: bgTop, color2: bgBottom }];
 	const bins = f.energy.length;
 	if (bins === 0) return ops;
 
-	// 山峰：能量最高的若干分箱。排序以能量为主、序号为辅，结果稳定
-	const ranked = f.energy
-		.map((energy, index) => ({ energy, index }))
-		.filter((item) => f.turns[item.index] !== NOBODY && item.energy > 0.08)
-		.sort((a, b) => b.energy - a.energy || a.index - b.index)
-		.slice(0, 12);
-	const sigma = 0.07 + 0.12 * spread(f.pitch);
-	const peaks = ranked.map((item) => ({
-		x: (item.index + 0.5) / bins,
-		y: lane(f.turns[item.index], f.speakers) + (rand() - 0.5) * 0.25,
-		height: item.energy * (0.6 + rand() * 0.4),
-		sigma: sigma * (0.7 + rand() * 0.6),
-	}));
-	const base = smooth(f.energy, 4);
+	const unit = Math.min(w, h);
+	const env = smooth(smooth(f.energy, 3), 2);
+	const pSmooth = smooth(f.pitch.length > 0 ? f.pitch : [0.4, 0.7, 0.5], 2);
+	const pMax = Math.max(1e-5, ...pSmooth);
+	const centroid = pitchCentroid(f.pitch);
+	const speakerCount = Math.max(1, Math.min(3, f.speakers || 1));
 
-	const cols = 64;
-	const rows = Math.max(8, Math.round((cols * h) / w));
-	const field: number[] = new Array((cols + 1) * (rows + 1));
-	let low = Infinity;
-	let high = -Infinity;
-	for (let j = 0; j <= rows; j++) {
-		for (let i = 0; i <= cols; i++) {
-			const x = i / cols;
-			const y = j / rows;
-			let value = 0.18 * base[Math.min(bins - 1, Math.floor(x * bins))] * (1 - Math.abs(y - 0.5));
-			for (const peak of peaks) {
-				const dx = (x - peak.x) * (w / Math.max(w, h));
-				const dy = (y - peak.y) * (h / Math.max(w, h));
-				value += peak.height * Math.exp(-(dx * dx + dy * dy) / (2 * peak.sigma * peak.sigma));
+	// 柔和画廊环境光（两团大半径低饱和漫反射，干净不浑浊）
+	ops.push({
+		kind: "wash",
+		x: r2(w * (0.22 + centroid * 0.2)),
+		y: r2(h * 0.28),
+		r: r2(unit * 0.68),
+		color: accents[0],
+		alpha: 0.12,
+	});
+	ops.push({
+		kind: "wash",
+		x: r2(w * (0.76 - centroid * 0.14)),
+		y: r2(h * 0.72),
+		r: r2(unit * 0.64),
+		color: accents[1],
+		alpha: 0.11,
+	});
+
+	// 三层半透明渐变声浪丝带（由能量包络 + 音高谐波共同塑形）
+	const steps = 42;
+	const layers = Math.max(3, speakerCount + 1);
+	for (let layer = 0; layer < layers; layer++) {
+		const ratio = layer / Math.max(1, layers - 1);
+		const color = accents[layer % accents.length];
+		const baseY = h * (0.34 + ratio * 0.26);
+		const amp = h * (0.19 - ratio * 0.03);
+		const phase = rand() * Math.PI * 2;
+		const freq = 1.6 + ratio * 1.1 + centroid * 0.8;
+		const pts: number[] = [];
+
+		for (let s = 0; s <= steps; s++) {
+			const t = s / steps;
+			const x = -w * 0.03 + t * w * 1.06;
+			const e = sampleSeries(env, t);
+			const p = sampleSeries(pSmooth, (t * 0.85 + ratio * 0.15) % 1) / pMax;
+			const window = 0.35 + 0.65 * Math.sin(t * Math.PI);
+			const harmonic = Math.sin(t * Math.PI * freq + phase) * 0.45 + Math.cos(t * Math.PI * (freq * 1.5) - phase * 0.7) * 0.22;
+			const y = baseY - (e * 0.68 + p * 0.24) * amp * window + harmonic * amp * 0.36;
+			pts.push(r2(x), r2(y));
+		}
+
+		// 柔和垂直渐隐填充丝带
+		ops.push({
+			kind: "curve",
+			points: pts,
+			color,
+			alpha: r2(0.14 + (1 - ratio) * 0.06),
+			fill: true,
+			fillToY: r2(h),
+			fillAlphaBottom: 0.0,
+			width: 0,
+		});
+
+		// 精细谐波光丝（每层叠加 3 条相移游丝，呈现高端莫尔丝绸质感）
+		for (let fIdx = 0; fIdx < 3; fIdx++) {
+			const offset = (fIdx - 1) * unit * 0.016;
+			const linePts: number[] = [];
+			for (let k = 0; k < pts.length; k += 2) {
+				const t = k / Math.max(2, pts.length - 2);
+				const drift = Math.sin(t * Math.PI * 2 + fIdx * 1.3 + layer) * unit * 0.012;
+				linePts.push(pts[k], r2(pts[k + 1] + offset + drift));
 			}
-			field[j * (cols + 1) + i] = value;
-			low = Math.min(low, value);
-			high = Math.max(high, value);
+			ops.push({
+				kind: "curve",
+				points: linePts,
+				color,
+				alpha: r2(fIdx === 1 ? 0.46 : 0.2),
+				fill: false,
+				width: r2(unit * (fIdx === 1 ? 0.003 : 0.0014)),
+			});
 		}
 	}
-	if (!(high > low)) return ops;
 
-	const levels = 10;
-	for (let l = 1; l <= levels; l++) {
-		const iso = low + ((high - low) * l) / (levels + 1);
-		const points = marchingSquares(field, cols, rows, iso, w / cols, h / rows);
-		if (points.length === 0) continue;
-		const major = l % 3 === 0;
+	return ops;
+}
+
+/* ============================== 2. 星环声纹（Halo · 精密极坐标声环） ============================== */
+
+function paintHalo(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
+	const { bgTop, bgBottom, accents } = PALETTE.halo;
+	const ops: PaintOp[] = [{ kind: "fill", color: bgTop, color2: bgBottom }];
+	const bins = f.energy.length;
+	if (bins === 0) return ops;
+
+	const unit = Math.min(w, h);
+	const cx = w / 2;
+	const cy = h / 2;
+	const env = smooth(f.energy, 1);
+	const centroid = pitchCentroid(f.pitch);
+	const innerR = unit * 0.21;
+	const maxBar = unit * 0.19;
+
+	// 深空中心柔光
+	ops.push({
+		kind: "wash",
+		x: r2(cx - unit * 0.04),
+		y: r2(cy - unit * 0.04),
+		r: r2(unit * 0.56),
+		color: accents[0],
+		alpha: 0.2,
+	});
+	ops.push({
+		kind: "wash",
+		x: r2(cx + unit * 0.08),
+		y: r2(cy + unit * 0.06),
+		r: r2(unit * 0.42),
+		color: accents[1],
+		alpha: 0.12,
+	});
+
+	// 两条极细精密轨道参考环
+	ops.push({ kind: "ring", x: r2(cx), y: r2(cy), r: r2(innerR * 0.94), color: "#FFFFFF", alpha: 0.12, width: r2(unit * 0.0014) });
+	ops.push({ kind: "ring", x: r2(cx), y: r2(cy), r: r2(innerR + maxBar * 0.72), color: "#FFFFFF", alpha: 0.07, width: r2(unit * 0.0012) });
+
+	// 内圈音高封闭平滑谐波环
+	const pSmooth = smooth(f.pitch.length > 0 ? f.pitch : [0.5, 0.5, 0.5], 1);
+	const pMax = Math.max(1e-5, ...pSmooth);
+	const innerLoop: number[] = [];
+	const loopSteps = 36;
+	const loopPhase = rand() * Math.PI * 2;
+	for (let s = 0; s < loopSteps; s++) {
+		const angle = (s / loopSteps) * Math.PI * 2 - Math.PI / 2;
+		const pVal = sampleSeries(pSmooth, s / loopSteps) / pMax;
+		const r = innerR * (0.58 + pVal * 0.24 + Math.sin(angle * 3 + loopPhase) * 0.04);
+		innerLoop.push(r2(cx + Math.cos(angle) * r), r2(cy + Math.sin(angle) * r));
+	}
+	ops.push({
+		kind: "curve",
+		points: innerLoop,
+		color: accents[0],
+		alpha: 0.34,
+		fill: false,
+		closed: true,
+		width: r2(unit * 0.0022),
+	});
+
+	// 72 根极坐标胶囊声纹针（按说话人着色，能量映射长度与亮度）
+	const rays = 72;
+	const barWidth = r2(Math.max(1.2, unit * 0.0068));
+	const buckets = new Map<string, { color: string; alpha: number; points: number[] }>();
+
+	for (let i = 0; i < rays; i++) {
+		const t = i / rays;
+		const srcIdx = Math.min(bins - 1, Math.floor(t * bins));
+		const who = f.turns[srcIdx];
+		const energy = sampleSeries(env, t);
+		const active = who !== NOBODY && energy > 0.04;
+		const angle = t * Math.PI * 2 - Math.PI / 2;
+		const outLen = active ? unit * 0.022 + Math.pow(energy, 0.85) * maxBar : unit * 0.012;
+		const inLen = active ? unit * 0.012 + energy * unit * 0.024 : unit * 0.006;
+
+		const r0 = innerR - inLen;
+		const r1 = innerR + outLen;
+		const x0 = r2(cx + Math.cos(angle) * r0);
+		const y0 = r2(cy + Math.sin(angle) * r0);
+		const x1 = r2(cx + Math.cos(angle) * r1);
+		const y1 = r2(cy + Math.sin(angle) * r1);
+
+		const color = active ? accents[who % accents.length] : "#94A3B8";
+		const alphaTier = active ? (energy > 0.55 ? 0.92 : 0.64) : 0.22;
+		const key = `${color}@${alphaTier}`;
+		const bucket = buckets.get(key) ?? { color, alpha: alphaTier, points: [] };
+		bucket.points.push(x0, y0, x1, y1);
+		buckets.set(key, bucket);
+	}
+
+	for (const bucket of buckets.values()) {
 		ops.push({
 			kind: "segments",
-			points,
-			color: inks[(l + (major ? 1 : 0)) % 2 === 0 ? 0 : Math.min(inks.length - 1, Math.max(1, f.speakers - 1))],
-			alpha: major ? 0.85 : 0.5,
-			width: r2(Math.min(w, h) * (major ? 0.0045 : 0.0022)),
+			points: bucket.points,
+			color: bucket.color,
+			alpha: bucket.alpha,
+			width: barWidth,
 		});
 	}
+
+	// 音高质心小星点（克制单点呼应）
+	const starAngle = centroid * Math.PI * 2 - Math.PI / 2;
+	const starR = innerR + maxBar * 0.72;
+	ops.push({
+		kind: "wash",
+		x: r2(cx + Math.cos(starAngle) * starR),
+		y: r2(cy + Math.sin(starAngle) * starR),
+		r: r2(unit * 0.028),
+		color: accents[1],
+		alpha: 0.75,
+	});
+
 	return ops;
 }
 
-/** 标准 marching squares：返回扁平的线段端点 [x1,y1,x2,y2,...] */
-function marchingSquares(field: number[], cols: number, rows: number, iso: number, sx: number, sy: number): number[] {
-	const out: number[] = [];
-	const at = (i: number, j: number) => field[j * (cols + 1) + i];
-	const lerp = (a: number, b: number) => (a === b ? 0.5 : (iso - a) / (b - a));
-	for (let j = 0; j < rows; j++) {
-		for (let i = 0; i < cols; i++) {
-			const a = at(i, j);
-			const b = at(i + 1, j);
-			const c = at(i + 1, j + 1);
-			const d = at(i, j + 1);
-			const code = (a > iso ? 8 : 0) | (b > iso ? 4 : 0) | (c > iso ? 2 : 0) | (d > iso ? 1 : 0);
-			if (code === 0 || code === 15) continue;
-			const top = [i + lerp(a, b), j];
-			const right = [i + 1, j + lerp(b, c)];
-			const bottom = [i + lerp(d, c), j + 1];
-			const left = [i, j + lerp(a, d)];
-			const edges: Record<number, number[][]> = {
-				1: [left, bottom], 2: [bottom, right], 3: [left, right], 4: [top, right],
-				5: [left, top, bottom, right], 6: [top, bottom], 7: [left, top], 8: [left, top],
-				9: [top, bottom], 10: [left, bottom, top, right], 11: [top, right], 12: [left, right],
-				13: [bottom, right], 14: [left, bottom],
-			};
-			for (const [x, y] of edges[code]) out.push(r2(x * sx), r2(y * sy));
-		}
-	}
-	return out;
-}
+/* ============================== 3. 极简音律（Spectrum · 博朗极简胶囊频谱） ============================== */
 
-/* ============================== 印章色块 ============================== */
-
-function paintSeal(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
-	const { paper, inks } = PALETTE.seal;
-	const ops: PaintOp[] = [{ kind: "fill", color: paper }];
-	const unit = Math.min(w, h);
-	const margin = unit * 0.09;
-	const inner = { x: margin, y: margin, w: w - margin * 2, h: h - margin * 2 };
+function paintSpectrum(f: VoiceprintFeatures, w: number, h: number, rand: () => number): PaintOp[] {
+	const { bgTop, bgBottom, ink, accents } = PALETTE.spectrum;
+	const ops: PaintOp[] = [{ kind: "fill", color: bgTop, color2: bgBottom }];
 	const bins = f.energy.length;
-	const columns = 8;
-	const gap = unit * 0.012;
-	const colWidth = (inner.w - gap * (columns - 1)) / columns;
+	if (bins === 0) return ops;
 
-	// 每一列是一段时间；列内按各说话人的占比切成色块，静音留白
-	for (let c = 0; c < columns; c++) {
-		const from = Math.floor((c * bins) / columns);
-		const to = Math.floor(((c + 1) * bins) / columns);
-		const share = new Map<number, number>();
-		let loud = 0;
-		for (let i = from; i < to; i++) {
-			const who = f.turns[i];
-			loud += f.energy[i];
-			share.set(who, (share.get(who) ?? 0) + 1);
-		}
-		const mean = loud / Math.max(1, to - from);
-		const keys = [...share.keys()].sort((a, b) => a - b);
-		let y = inner.y;
-		for (const who of keys) {
-			const height = ((share.get(who) ?? 0) / Math.max(1, to - from)) * inner.h;
-			if (who !== NOBODY && height > gap) {
-				ops.push({
-					kind: "rect",
-					x: r2(inner.x + c * (colWidth + gap)),
-					y: r2(y + gap / 2),
-					w: r2(colWidth),
-					h: r2(height - gap),
-					angle: r2((rand() - 0.5) * 0.03),
-					color: inks[who % inks.length],
-					alpha: r2(0.5 + mean * 0.45),
-					fill: true,
-					width: 0,
-				});
-			}
-			y += height;
-		}
+	const unit = Math.min(w, h);
+	const env = smooth(f.energy, 1);
+	const padX = w * 0.11;
+	const usableW = w - padX * 2;
+	const midY = h * 0.5;
+
+	// 极淡暖光托底，让纸面具有层次感
+	ops.push({
+		kind: "wash",
+		x: r2(w * 0.5),
+		y: r2(midY),
+		r: r2(unit * 0.62),
+		color: accents[1],
+		alpha: 0.06,
+	});
+
+	// 精密中轴地平线
+	ops.push({
+		kind: "segments",
+		points: [r2(padX * 0.7), r2(midY), r2(w - padX * 0.7), r2(midY)],
+		color: ink,
+		alpha: 0.12,
+		width: r2(Math.max(1, unit * 0.0014)),
+	});
+
+	// 柔和音高包络线：在胶囊频谱背后优雅起伏
+	const pSmooth = smooth(f.pitch.length > 0 ? f.pitch : [0.3, 0.6, 0.3], 2);
+	const pMax = Math.max(1e-5, ...pSmooth);
+	const pitchPts: number[] = [];
+	const phase = rand() * Math.PI;
+	for (let s = 0; s <= 32; s++) {
+		const t = s / 32;
+		const x = padX + t * usableW;
+		const p = sampleSeries(pSmooth, t) / pMax;
+		const envFade = Math.sin(t * Math.PI);
+		const y = midY - (p - 0.38) * h * 0.32 * envFade + Math.sin(t * Math.PI * 2 + phase) * h * 0.025;
+		pitchPts.push(r2(x), r2(y));
+	}
+	ops.push({
+		kind: "curve",
+		points: pitchPts,
+		color: accents[2],
+		alpha: 0.28,
+		fill: false,
+		width: r2(Math.max(1, unit * 0.0022)),
+	});
+
+	// 44 根对称圆头胶囊声柱（左右自然收束，无杂乱锯齿）
+	const bars = 44;
+	const step = usableW / Math.max(1, bars - 1);
+	const barW = r2(Math.max(1.5, Math.min(step * 0.44, unit * 0.0115)));
+	const maxHalfH = h * 0.3;
+	const buckets = new Map<string, { color: string; alpha: number; points: number[] }>();
+
+	for (let i = 0; i < bars; i++) {
+		const t = bars > 1 ? i / (bars - 1) : 0.5;
+		const srcIdx = Math.min(bins - 1, Math.floor(t * bins));
+		const who = f.turns[srcIdx];
+		const energy = sampleSeries(env, t);
+		const active = who !== NOBODY && energy > 0.05;
+		// 柔和窗函数：两端微收，中段舒展
+		const taper = 0.42 + 0.58 * Math.sin(t * Math.PI);
+		const halfH = active ? Math.max(barW * 0.7, Math.pow(energy, 0.85) * maxHalfH * taper) : barW * 0.32;
+		const x = r2(padX + i * step);
+		const y0 = r2(midY - halfH);
+		const y1 = r2(midY + halfH);
+
+		const color = active ? accents[who % accents.length] : ink;
+		const alpha = active ? (energy > 0.55 ? 0.9 : 0.68) : 0.16;
+		const key = `${color}@${alpha}`;
+		const bucket = buckets.get(key) ?? { color, alpha, points: [] };
+		bucket.points.push(x, y0, x, y1);
+		buckets.set(key, bucket);
 	}
 
-	// 圆印：落在音高分布的峰值处，大小随音域宽度
-	if (f.pitch.some((value) => value > 0)) {
-		const cx = inner.x + ((peakIndex(f.pitch) + 0.5) / f.pitch.length) * inner.w;
-		const cy = inner.y + inner.h * (0.25 + rand() * 0.5);
-		const radius = unit * (0.07 + 0.08 * spread(f.pitch));
-		const ring: number[] = [];
-		for (let k = 0; k < 40; k++) {
-			const angle = (k / 40) * Math.PI * 2;
-			const wobble = 1 + (rand() - 0.5) * 0.06;
-			ring.push(r2(cx + Math.cos(angle) * radius * wobble), r2(cy + Math.sin(angle) * radius * wobble));
-		}
-		ops.push({ kind: "poly", points: ring, color: inks[3], alpha: 0.82, fill: true, width: 0 });
+	for (const bucket of buckets.values()) {
+		ops.push({
+			kind: "segments",
+			points: bucket.points,
+			color: bucket.color,
+			alpha: bucket.alpha,
+			width: barW,
+		});
 	}
 
-	// 边框与残破：印章的手感
-	ops.push({ kind: "rect", x: r2(margin * 0.55), y: r2(margin * 0.55), w: r2(w - margin * 1.1), h: r2(h - margin * 1.1), angle: 0, color: inks[0], alpha: 0.9, fill: false, width: r2(unit * 0.018) });
-	const nicks = 18 + (f.switches % 12);
-	for (let n = 0; n < nicks; n++) {
-		const side = Math.floor(rand() * 4);
-		const t = rand();
-		const x = side < 2 ? margin * 0.55 + t * (w - margin * 1.1) : side === 2 ? margin * 0.55 : w - margin * 0.55;
-		const y = side >= 2 ? margin * 0.55 + t * (h - margin * 1.1) : side === 0 ? margin * 0.55 : h - margin * 0.55;
-		const size = unit * (0.006 + rand() * 0.012);
-		ops.push({ kind: "rect", x: r2(x - size / 2), y: r2(y - size / 2), w: r2(size), h: r2(size), angle: r2(rand()), color: paper, alpha: 1, fill: true, width: 0 });
-	}
 	return ops;
 }
 
-/* ============================== 入口 ============================== */
+/* ============================== 入口与 Canvas 执行 ============================== */
 
 /** 特征 → 绘制指令。纯函数：同输入同输出 */
 export function paintOps(features: VoiceprintFeatures, style: VoiceprintStyle, width: number, height: number): PaintOp[] {
 	const rand = mulberry32(seedOf(features, style));
-	if (style === "contour") return paintContour(features, width, height, rand);
-	if (style === "seal") return paintSeal(features, width, height, rand);
-	return paintInk(features, width, height, rand);
+	if (style === "halo") return paintHalo(features, width, height, rand);
+	if (style === "spectrum") return paintSpectrum(features, width, height, rand);
+	return paintWave(features, width, height, rand);
 }
 
 function rgba(hex: string, alpha: number): string {
@@ -350,23 +474,78 @@ function rgba(hex: string, alpha: number): string {
 /** Canvas 执行所需的最小接口，便于单测用记录器替身 */
 export type PaintContext = Pick<
 	CanvasRenderingContext2D,
-	| "save" | "restore" | "fillRect" | "beginPath" | "moveTo" | "lineTo" | "closePath" | "fill" | "stroke"
-	| "arc" | "translate" | "rotate" | "createRadialGradient" | "fillStyle" | "strokeStyle" | "lineWidth"
-	| "globalAlpha" | "lineCap" | "lineJoin"
+	| "save"
+	| "restore"
+	| "fillRect"
+	| "beginPath"
+	| "moveTo"
+	| "lineTo"
+	| "quadraticCurveTo"
+	| "closePath"
+	| "fill"
+	| "stroke"
+	| "arc"
+	| "createLinearGradient"
+	| "createRadialGradient"
+	| "fillStyle"
+	| "strokeStyle"
+	| "lineWidth"
+	| "globalAlpha"
+	| "lineCap"
+	| "lineJoin"
 >;
+
+function traceSmoothCurve(ctx: PaintContext, points: number[], closed = false) {
+	if (points.length < 4) return;
+	if (closed && points.length >= 6) {
+		const n = points.length / 2;
+		const lastX = points[(n - 1) * 2];
+		const lastY = points[(n - 1) * 2 + 1];
+		const firstX = points[0];
+		const firstY = points[1];
+		ctx.moveTo((lastX + firstX) / 2, (lastY + firstY) / 2);
+		for (let i = 0; i < n; i++) {
+			const cx = points[i * 2];
+			const cy = points[i * 2 + 1];
+			const nx = points[((i + 1) % n) * 2];
+			const ny = points[((i + 1) % n) * 2 + 1];
+			ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
+		}
+		ctx.closePath();
+		return;
+	}
+	ctx.moveTo(points[0], points[1]);
+	if (points.length === 4) {
+		ctx.lineTo(points[2], points[3]);
+		return;
+	}
+	for (let i = 2; i < points.length - 2; i += 2) {
+		const mx = (points[i] + points[i + 2]) / 2;
+		const my = (points[i + 1] + points[i + 3]) / 2;
+		ctx.quadraticCurveTo(points[i], points[i + 1], mx, my);
+	}
+	ctx.lineTo(points[points.length - 2], points[points.length - 1]);
+}
 
 export function drawOps(ctx: PaintContext, ops: PaintOp[], width: number, height: number) {
 	for (const op of ops) {
 		ctx.save();
 		switch (op.kind) {
 			case "fill":
-				ctx.fillStyle = op.color;
+				if (op.color2) {
+					const grad = ctx.createLinearGradient(0, 0, 0, height);
+					grad.addColorStop(0, op.color);
+					grad.addColorStop(1, op.color2);
+					ctx.fillStyle = grad;
+				} else {
+					ctx.fillStyle = op.color;
+				}
 				ctx.fillRect(0, 0, width, height);
 				break;
 			case "wash": {
 				const gradient = ctx.createRadialGradient(op.x, op.y, 0, op.x, op.y, Math.max(0.01, op.r));
 				gradient.addColorStop(0, rgba(op.color, op.alpha));
-				gradient.addColorStop(0.6, rgba(op.color, op.alpha * 0.45));
+				gradient.addColorStop(0.55, rgba(op.color, op.alpha * 0.35));
 				gradient.addColorStop(1, rgba(op.color, 0));
 				ctx.fillStyle = gradient;
 				ctx.beginPath();
@@ -374,48 +553,57 @@ export function drawOps(ctx: PaintContext, ops: PaintOp[], width: number, height
 				ctx.fill();
 				break;
 			}
-			case "poly":
-			case "segments": {
+			case "ring":
 				ctx.globalAlpha = op.alpha;
+				ctx.strokeStyle = op.color;
+				ctx.lineWidth = Math.max(0.5, op.width);
+				ctx.beginPath();
+				ctx.arc(op.x, op.y, Math.max(0.5, op.r), 0, Math.PI * 2);
+				ctx.stroke();
+				break;
+			case "curve": {
+				if (op.points.length < 4) break;
 				ctx.lineCap = "round";
 				ctx.lineJoin = "round";
 				ctx.beginPath();
-				const pairs = op.kind === "segments";
-				for (let i = 0; i + 1 < op.points.length; i += 2) {
-					const isStart = pairs ? (i / 2) % 2 === 0 : i === 0;
-					if (isStart) ctx.moveTo(op.points[i], op.points[i + 1]);
-					else ctx.lineTo(op.points[i], op.points[i + 1]);
-				}
-				if (op.kind === "poly" && op.fill) {
-					ctx.closePath();
-					ctx.fillStyle = op.color;
+				traceSmoothCurve(ctx, op.points, op.closed);
+				if (op.fill) {
+					if (op.fillToY !== undefined) {
+						ctx.lineTo(op.points[op.points.length - 2], op.fillToY);
+						ctx.lineTo(op.points[0], op.fillToY);
+						ctx.closePath();
+						const minY = op.points.reduce((best, val, idx) => (idx % 2 === 1 ? Math.min(best, val) : best), op.fillToY);
+						const grad = ctx.createLinearGradient(0, minY, 0, op.fillToY);
+						grad.addColorStop(0, rgba(op.color, op.alpha));
+						grad.addColorStop(1, rgba(op.color, op.fillAlphaBottom ?? 0));
+						ctx.fillStyle = grad;
+					} else {
+						ctx.globalAlpha = op.alpha;
+						ctx.fillStyle = op.color;
+					}
 					ctx.fill();
 				} else {
+					ctx.globalAlpha = op.alpha;
 					ctx.strokeStyle = op.color;
 					ctx.lineWidth = Math.max(0.5, op.width);
 					ctx.stroke();
 				}
 				break;
 			}
-			case "rect":
+			case "segments": {
 				ctx.globalAlpha = op.alpha;
-				ctx.translate(op.x + op.w / 2, op.y + op.h / 2);
-				ctx.rotate(op.angle);
-				if (op.fill) {
-					ctx.fillStyle = op.color;
-					ctx.fillRect(-op.w / 2, -op.h / 2, op.w, op.h);
-				} else {
-					ctx.strokeStyle = op.color;
-					ctx.lineWidth = Math.max(0.5, op.width);
-					ctx.beginPath();
-					ctx.moveTo(-op.w / 2, -op.h / 2);
-					ctx.lineTo(op.w / 2, -op.h / 2);
-					ctx.lineTo(op.w / 2, op.h / 2);
-					ctx.lineTo(-op.w / 2, op.h / 2);
-					ctx.closePath();
-					ctx.stroke();
+				ctx.lineCap = "round";
+				ctx.lineJoin = "round";
+				ctx.beginPath();
+				for (let i = 0; i + 3 < op.points.length; i += 4) {
+					ctx.moveTo(op.points[i], op.points[i + 1]);
+					ctx.lineTo(op.points[i + 2], op.points[i + 3]);
 				}
+				ctx.strokeStyle = op.color;
+				ctx.lineWidth = Math.max(0.6, op.width);
+				ctx.stroke();
 				break;
+			}
 		}
 		ctx.restore();
 	}
@@ -472,20 +660,20 @@ export async function renderVoiceprintCover(
 	const ctx = canvas.getContext("2d");
 	if (!ctx) return;
 
-	const { paper, inks } = PALETTE[style];
-	const bandH = Math.round(height * 0.24);
+	const pal = PALETTE[style] ?? PALETTE.wave;
+	const bandH = Math.round(height * 0.25);
 	ctx.save();
 	ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 	const veil = ctx.createLinearGradient(0, height - bandH, 0, height);
-	veil.addColorStop(0, rgba(paper, 0));
-	veil.addColorStop(0.45, rgba(paper, 0.78));
-	veil.addColorStop(1, rgba(paper, 0.94));
+	veil.addColorStop(0, rgba(pal.bgBottom, 0));
+	veil.addColorStop(0.45, rgba(pal.bgBottom, 0.78));
+	veil.addColorStop(1, rgba(pal.bgBottom, 0.94));
 	ctx.fillStyle = veil;
 	ctx.fillRect(0, height - bandH, width, bandH);
 
 	const padX = Math.round(unit * 0.065);
 	const padY = Math.round(unit * 0.058);
-	ctx.fillStyle = inks[0];
+	ctx.fillStyle = pal.ink;
 	ctx.textBaseline = "bottom";
 	if (meta) {
 		ctx.globalAlpha = 0.72;
@@ -567,15 +755,18 @@ export function onVoiceprint(listener: () => void): () => void {
 }
 
 export function isVoiceprintStyle(value: unknown): value is VoiceprintStyle {
-	return value === "ink" || value === "contour" || value === "seal";
+	return value === "wave" || value === "halo" || value === "spectrum";
 }
 
 export function storedVoiceprintStyle(): VoiceprintStyle {
 	try {
 		const raw = localStorage.getItem(STYLE_KEY);
 		if (isVoiceprintStyle(raw)) return raw;
+		// 平滑迁移旧版声纹画风偏好
+		if (raw === "contour") return "halo";
+		if (raw === "seal") return "spectrum";
 	} catch {
-		// 存储不可用时回落到默认水墨
+		// 存储不可用时回落到默认流光声浪
 	}
 	return DEFAULT_VOICEPRINT_STYLE;
 }
