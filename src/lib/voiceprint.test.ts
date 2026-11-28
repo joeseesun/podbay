@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 vitest 与 lib/voiceprint
  * [OUTPUT]: 声纹画确定性单测与霞鹜文楷 WebFont 按实字加载校验
- * [POS]: 验证 PRODUCT.md §8.2 与 §11 契约：同一输入两次生成画完全一致、三种画风覆盖、无 NaN 及中文字体按实字加载
+ * [POS]: 验证 PRODUCT.md §8.2 与 §11 契约：同一输入两次生成画完全一致、三套现代画风（流光声浪/星环声纹/极简音律）覆盖、无 NaN 及中文字体按实字加载
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import type { VoiceprintFeatures } from "./api";
 import {
 	DEFAULT_VOICEPRINT_STYLE,
 	drawOps,
+	isVoiceprintDark,
 	mulberry32,
 	type PaintContext,
 	paintOps,
@@ -28,8 +29,11 @@ const sampleFeatures: VoiceprintFeatures = {
 
 function recorderContext() {
 	const log: unknown[] = [];
-	const gradient = {
-		addColorStop: (offset: number, color: string) => log.push(["stop", offset, color]),
+	const radial = {
+		addColorStop: (offset: number, color: string) => log.push(["rstop", offset, color]),
+	} as unknown as CanvasGradient;
+	const linear = {
+		addColorStop: (offset: number, color: string) => log.push(["lstop", offset, color]),
 	} as unknown as CanvasGradient;
 	const ctx: PaintContext = {
 		fillStyle: "",
@@ -40,28 +44,34 @@ function recorderContext() {
 		lineJoin: "miter",
 		save: () => log.push(["save"]),
 		restore: () => log.push(["restore"]),
-		fillRect: (x, y, w, h) => log.push(["fillRect", x, y, w, h, ctx.fillStyle, ctx.globalAlpha]),
+		fillRect: (x, y, w, h) => log.push(["fillRect", x, y, w, h, ctx.fillStyle === linear ? "<linearGradient>" : ctx.fillStyle, ctx.globalAlpha]),
 		beginPath: () => log.push(["beginPath"]),
 		moveTo: (x, y) => log.push(["moveTo", x, y]),
 		lineTo: (x, y) => log.push(["lineTo", x, y]),
+		quadraticCurveTo: (cpx, cpy, x, y) => log.push(["quad", cpx, cpy, x, y]),
 		closePath: () => log.push(["closePath"]),
-		fill: () => log.push(["fill", ctx.fillStyle === gradient ? "<radialGradient>" : ctx.fillStyle, ctx.globalAlpha]),
+		fill: () => log.push(["fill", ctx.fillStyle === radial ? "<radialGradient>" : ctx.fillStyle === linear ? "<linearGradient>" : ctx.fillStyle, ctx.globalAlpha]),
 		stroke: () => log.push(["stroke", ctx.strokeStyle, ctx.lineWidth, ctx.globalAlpha]),
 		arc: (x, y, r, a0, a1) => log.push(["arc", x, y, r, a0, a1]),
-		translate: (x, y) => log.push(["translate", x, y]),
-		rotate: (a) => log.push(["rotate", a]),
+		createLinearGradient: (x0, y0, x1, y1) => {
+			log.push(["lgrad", x0, y0, x1, y1]);
+			return linear;
+		},
 		createRadialGradient: (x0, y0, r0, x1, y1, r1) => {
-			log.push(["grad", x0, y0, r0, x1, y1, r1]);
-			return gradient;
+			log.push(["rgrad", x0, y0, r0, x1, y1, r1]);
+			return radial;
 		},
 	};
 	return { ctx, log };
 }
 
-describe("声纹画确定性与画风", () => {
-	it("默认画风为水墨晕染，且包含水墨/等高线/印章三种画风", () => {
-		expect(DEFAULT_VOICEPRINT_STYLE).toBe("ink");
-		expect(VOICEPRINT_STYLES.map((item) => item.id)).toEqual(["ink", "contour", "seal"]);
+describe("声纹画确定性与现代画风", () => {
+	it("默认画风为流光声浪，包含 wave / halo / spectrum 三套画风及明暗判定", () => {
+		expect(DEFAULT_VOICEPRINT_STYLE).toBe("wave");
+		expect(VOICEPRINT_STYLES.map((item) => item.id)).toEqual(["wave", "halo", "spectrum"]);
+		expect(isVoiceprintDark("wave")).toBe(false);
+		expect(isVoiceprintDark("halo")).toBe(true);
+		expect(isVoiceprintDark("spectrum")).toBe(false);
 	});
 
 	it("同输入同画风两次生成指令序列与 Canvas 绘制日志完全一致", () => {
@@ -74,7 +84,7 @@ describe("声纹画确定性与画风", () => {
 			const opsA = paintOps(sampleFeatures, style, 1600, 1600);
 			const opsB = paintOps(sampleFeatures, style, 1600, 1600);
 			expect(opsA).toEqual(opsB);
-			expect(opsA.length).toBeGreaterThan(1);
+			expect(opsA.length).toBeGreaterThan(2);
 
 			const recA = recorderContext();
 			const recB = recorderContext();
@@ -85,28 +95,28 @@ describe("声纹画确定性与画风", () => {
 	});
 
 	it("不同画风与不同音频特征产出不同的声纹画，且全部坐标有限", () => {
-		const ink = paintOps(sampleFeatures, "ink", 800, 800);
-		const contour = paintOps(sampleFeatures, "contour", 800, 800);
-		const seal = paintOps(sampleFeatures, "seal", 800, 800);
-		expect(ink).not.toEqual(contour);
-		expect(contour).not.toEqual(seal);
-		expect(ink).not.toEqual(seal);
+		const wave = paintOps(sampleFeatures, "wave", 800, 800);
+		const halo = paintOps(sampleFeatures, "halo", 800, 800);
+		const spectrum = paintOps(sampleFeatures, "spectrum", 800, 800);
+		expect(wave).not.toEqual(halo);
+		expect(halo).not.toEqual(spectrum);
+		expect(wave).not.toEqual(spectrum);
 
 		const modified: VoiceprintFeatures = { ...sampleFeatures, switches: 99 };
-		expect(paintOps(modified, "ink", 800, 800)).not.toEqual(ink);
+		expect(paintOps(modified, "wave", 800, 800)).not.toEqual(wave);
 
-		for (const op of [...ink, ...contour, ...seal]) {
-			if (op.kind === "poly" || op.kind === "segments") {
+		for (const op of [...wave, ...halo, ...spectrum]) {
+			if (op.kind === "curve" || op.kind === "segments") {
 				expect(op.points.every(Number.isFinite)).toBe(true);
 			} else if (op.kind === "wash") {
 				expect([op.x, op.y, op.r, op.alpha].every(Number.isFinite)).toBe(true);
-			} else if (op.kind === "rect") {
-				expect([op.x, op.y, op.w, op.h, op.angle, op.alpha].every(Number.isFinite)).toBe(true);
+			} else if (op.kind === "ring") {
+				expect([op.x, op.y, op.r, op.width, op.alpha].every(Number.isFinite)).toBe(true);
 			}
 		}
 	});
 
-	it("空特征下三种画风都能安全退回纸底而不产生 NaN", () => {
+	it("空特征下三种画风都能安全退回底色而不产生 NaN", () => {
 		const blank: VoiceprintFeatures = { duration: 0, energy: [], turns: [], pitch: [], speakers: 0, switches: 0 };
 		for (const { id: style } of VOICEPRINT_STYLES) {
 			const ops = paintOps(blank, style, 200, 200);
@@ -131,7 +141,6 @@ describe("声纹画确定性与画风", () => {
 			font: "",
 			textBaseline: "alphabetic",
 			setTransform: () => undefined,
-			createLinearGradient: () => ({ addColorStop: () => undefined }),
 			fillText: fillTextMock,
 		};
 		const fakeCanvas = {
@@ -143,7 +152,7 @@ describe("声纹画确定性与画风", () => {
 		const prevDoc = globalThis.document;
 		vi.stubGlobal("document", { fonts: { load: loadMock } });
 		try {
-			await renderVoiceprintCover(fakeCanvas, sampleFeatures, "ink", 1200, 1200, {
+			await renderVoiceprintCover(fakeCanvas, sampleFeatures, "halo", 1200, 1200, {
 				title: "和独立开发者聊出海",
 				meta: "46:50 · 2 位说话人",
 			});

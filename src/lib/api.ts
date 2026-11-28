@@ -164,18 +164,15 @@ export interface ProjectSummary {
 /** 封面风格与发布台海报工坊的主题 id 一致 */
 export type CoverStyle = "paper" | "obsidian" | "celadon" | "film" | "vermilion" | "cobalt" | "slate" | "forest";
 
-/** 封面版式：12 套主流播客视觉风格 */
+/** 封面版式：9 套克制现代播客视觉风格 */
 export type CoverLayout =
 	| "editorial"
 	| "minimal"
 	| "signal"
 	| "swiss"
-	| "bauhaus"
 	| "magazine"
-	| "vinyl"
 	| "split"
-	| "polaroid"
-	| "boldtype"
+	| "gallery"
 	| "aurora"
 	| "voiceprint";
 

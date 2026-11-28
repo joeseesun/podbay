@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons
  * [OUTPUT]: 导出 PosterStudio 播客封面与社媒海报工作室组件、CoverDraft 类型；转出 THEMES 保持兼容
- * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（12 套版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·声纹·本地图片底图与遮罩浓度 / 文案）
+ * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·声纹·本地图片底图与遮罩浓度 / 文案）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
@@ -68,7 +68,7 @@ function extractQuotes(project: Project): string[] {
 	return [...new Set(quotes)].slice(0, 6);
 }
 
-/** 12 套版式的迷你结构线框，让用户一眼看懂排版结构 */
+/** 9 套现代版式的迷你结构线框，让用户一眼看懂排版结构 */
 function LayoutThumb({ id }: { id: CoverLayout }) {
 	switch (id) {
 		case "editorial":
@@ -115,16 +115,6 @@ function LayoutThumb({ id }: { id: CoverLayout }) {
 					<rect x="6" y="27" width="19" height="4" rx="1" />
 				</svg>
 			);
-		case "bauhaus":
-			return (
-				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
-					<path d="M21 15 A7 7 0 0 1 35 15 Z" opacity="0.85" />
-					<circle cx="30" cy="19" r="3.5" opacity="0.6" />
-					<rect x="5" y="7" width="10" height="2.5" rx="1" opacity="0.45" />
-					<rect x="5" y="24" width="25" height="4" rx="1" />
-					<rect x="5" y="30" width="17" height="3.5" rx="1" />
-				</svg>
-			);
 		case "magazine":
 			return (
 				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
@@ -133,15 +123,6 @@ function LayoutThumb({ id }: { id: CoverLayout }) {
 					<rect x="8" y="17" width="24" height="4" rx="1" />
 					<rect x="12" y="23" width="16" height="3.5" rx="1" />
 					<line x1="5" y1="35" x2="35" y2="35" stroke="currentColor" strokeWidth="1" opacity="0.4" />
-				</svg>
-			);
-		case "vinyl":
-			return (
-				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
-					<circle cx="20" cy="15" r="9.5" opacity="0.85" />
-					<circle cx="20" cy="15" r="3.2" fill="var(--bg)" />
-					<rect x="9" y="28" width="22" height="3.5" rx="1" />
-					<rect x="13" y="33.5" width="14" height="2" rx="1" opacity="0.4" />
 				</svg>
 			);
 		case "split":
@@ -153,22 +134,13 @@ function LayoutThumb({ id }: { id: CoverLayout }) {
 					<rect x="5" y="27.5" width="18" height="3.8" rx="1" />
 				</svg>
 			);
-		case "polaroid":
+		case "gallery":
 			return (
 				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
-					<rect x="7" y="4" width="26" height="32" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.5" />
-					<rect x="10" y="7" width="20" height="17" rx="1" opacity="0.3" />
-					<rect x="10" y="27" width="15" height="2.8" rx="1" />
-					<rect x="10" y="31.5" width="10" height="1.8" rx="0.9" opacity="0.45" />
-				</svg>
-			);
-		case "boldtype":
-			return (
-				<svg viewBox="0 0 40 40" className="layout-thumb" aria-hidden>
-					<rect x="5" y="5" width="9" height="2" rx="1" opacity="0.85" />
-					<rect x="5" y="12" width="30" height="6.2" rx="1.2" opacity="0.9" />
-					<rect x="5" y="20.5" width="27" height="6.2" rx="1.2" />
-					<rect x="5" y="29" width="19" height="5.5" rx="1.2" />
+					<rect x="5" y="5" width="30" height="17" rx="1.6" opacity="0.25" stroke="currentColor" strokeWidth="0.9" />
+					<rect x="5" y="25.5" width="12" height="1.8" rx="0.9" opacity="0.45" />
+					<rect x="5" y="29" width="23" height="3.2" rx="1" />
+					<rect x="5" y="34" width="14" height="1.8" rx="0.9" opacity="0.4" />
 				</svg>
 			);
 		case "aurora":
@@ -524,7 +496,7 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 						</div>
 					)}
 
-					{showScrimSlider && draft.layout !== "polaroid" && (
+					{showScrimSlider && draft.layout !== "gallery" && (
 						<label className="poster-scrim-row">
 							<span>护字遮罩</span>
 							<input
