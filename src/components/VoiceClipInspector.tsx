@@ -1,8 +1,9 @@
 /**
- * [INPUT]: 依赖 lib/api 的 Project/Take/Track/VoiceClip/PartSource、lib/voiceClips 的 patchClip/clipLabel、lib/format 的 clock、lib/useProject 与 Icons
- * [OUTPUT]: 导出 VoiceClipInspector：选中人声片段的音量、淡入淡出、声音版本、拆分与删除
- * [POS]: 时间线工具栏的上下文检查器，在选中人声片段时出现，与音乐片段的 ClipInspector 同一套版式。
- *        改动经 patchClip 写回 Track.voiceClips，播放与导出都由 mixer.rs 按片段执行
+ * [INPUT]: 依赖 lib/api 的 Project/Take/Track/VoiceClip/PartSource、lib/voiceClips 的 patchClip/clipLabel、lib/format 的 clock、lib/useProject、
+ *          InspectorFields 的字段原语与 Icons
+ * [OUTPUT]: 导出 VoiceClipInspector：选中人声片段的标题（拆分、删除）、「基础」（音量、淡入、淡出）与「声音」（用哪一版）
+ * [POS]: 检查器「人声片段」页的上半部分，下半部分是 Inspector 装配的整行声音处理。
+ *        字段统一为「滑块 + 数值框」（参考剪映基础页）；淡入淡出上限取片段一半与 5 秒的较小值。改动经 patchClip 写回 Track.voiceClips
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { PartSource, Project, Take, Track, VoiceClip } from "../lib/api";
@@ -10,6 +11,7 @@ import { clock } from "../lib/format";
 import type { ProjectHandle } from "../lib/useProject";
 import { clipLabel, patchClip } from "../lib/voiceClips";
 import { IconScissors, IconTrash } from "./Icons";
+import { ChoiceField, InspectorTitle, Section, SliderField } from "./InspectorFields";
 
 interface Props {
 	project: Project;
@@ -34,69 +36,53 @@ export function VoiceClipInspector({ project, track, clip, take, commit, onSplit
 			{ coalesce: `vclip-${key}-${clip.id}` },
 		);
 	const length = clip.sourceOut - clip.sourceIn;
+	const fadeMax = Math.max(0.1, Math.min(5, length / 2));
 	return (
-		<div className="clip-inspector">
-			<strong title={`录音时间 ${clock(clip.start)}，长 ${clock(length)}`}>
-				{track.name} · {clipLabel(track, clip.id)}
-			</strong>
-			<label className="inline small-text" title="这一段大声或小声一点，双击归零">
-				音量
-				<input
-					type="range"
-					min={-18}
-					max={12}
-					step={0.5}
-					value={clip.gainDb}
-					onChange={(event) => change({ gainDb: Number(event.target.value) }, "gain")}
-					onDoubleClick={() => change({ gainDb: 0 }, "gain")}
-				/>
-				<span className="value">{clip.gainDb.toFixed(1)}</span>
-			</label>
-			<label className="inline small-text" title="开头渐强的秒数">
-				淡入
-				<input
-					type="number"
-					min={0}
-					max={length}
-					step={0.1}
-					value={clip.fadeIn}
-					onChange={(event) => change({ fadeIn: Math.min(length, Math.max(0, Number(event.target.value))) }, "fadein")}
-				/>
-			</label>
-			<label className="inline small-text" title="结尾渐弱的秒数">
-				淡出
-				<input
-					type="number"
-					min={0}
-					max={length}
-					step={0.1}
-					value={clip.fadeOut}
-					onChange={(event) => change({ fadeOut: Math.min(length, Math.max(0, Number(event.target.value))) }, "fadeout")}
-				/>
-			</label>
-			{take.enhancedAsset && (
-				<div className="segmented small" role="radiogroup" aria-label="这一段用哪版声音">
-					{SOURCES.map((item) => (
-						<button
-							key={item.id}
-							type="button"
-							role="radio"
-							aria-checked={clip.source === item.id}
-							title={item.title}
-							className={clip.source === item.id ? "active" : ""}
-							onClick={() => change({ source: item.id }, "source")}
-						>
-							{item.label}
+		<>
+			<InspectorTitle
+				title={`${track.name} · ${clipLabel(track, clip.id)}`}
+				subtitle={`${clock(clip.start)} 起 · 长 ${length.toFixed(1)} 秒`}
+				actions={
+					<>
+						<button type="button" className="ghost icon" onClick={onSplit} title="在播放头处拆成两段 (S)" aria-label="拆分">
+							<IconScissors size={15} />
 						</button>
-					))}
-				</div>
+						<button type="button" className="ghost icon danger" onClick={onDelete} title="删除这一段 (⌫)" aria-label="删除">
+							<IconTrash size={15} />
+						</button>
+					</>
+				}
+			/>
+			<Section title="基础">
+				<SliderField label="音量" value={clip.gainDb} min={-18} max={12} step={0.5} unit="dB" resetTo={0} onChange={(gainDb) => change({ gainDb }, "gain")} />
+				<SliderField
+					label="淡入"
+					value={clip.fadeIn}
+					min={0}
+					max={fadeMax}
+					step={0.1}
+					unit="s"
+					resetTo={0}
+					title="开头从无声渐强到正常的时长"
+					onChange={(fadeIn) => change({ fadeIn }, "fadein")}
+				/>
+				<SliderField
+					label="淡出"
+					value={clip.fadeOut}
+					min={0}
+					max={fadeMax}
+					step={0.1}
+					unit="s"
+					resetTo={0}
+					title="结尾从正常渐弱到无声的时长"
+					onChange={(fadeOut) => change({ fadeOut }, "fadeout")}
+				/>
+			</Section>
+			{take.enhancedAsset && (
+				<Section title="声音">
+					<ChoiceField label="用" value={clip.source} options={SOURCES} onChange={(source) => change({ source }, "source")} />
+				</Section>
 			)}
-			<button type="button" className="secondary small icon-btn" onClick={onSplit} title="在播放头处把这一段拆成两段 (S)">
-				<IconScissors size={13} /> 拆分 <kbd>S</kbd>
-			</button>
-			<button type="button" className="ghost small danger icon-btn" onClick={onDelete} title="删除这一段；没有别人说话时后面的内容自动往前补 (⌫)">
-				<IconTrash size={13} />
-			</button>
-		</div>
+		</>
 	);
 }

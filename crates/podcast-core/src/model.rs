@@ -3,7 +3,7 @@
  * [OUTPUT]: 导出 Project、Take、Track、TrackKind、VoiceClip、PartSource、Clip、Word、Span、PauseRule、Marker、Placement 等节目数据模型与 db_to_gain
  * [POS]: podcast-core 的节目文件（project.json）结构真相。三个概念各管一件事：
  *        Take = 一次录音或导入的人声文件，带文稿与降噪结果，原始录音永不改写；
- *        Track = 时间线上的一行（一位说话人或一条音乐轨），带名字、音量、静音与美化处方；
+ *        Track = 时间线上的一行，带名字、音量、静音与美化处方；任何一行都能同时放录音片段与音乐片段（TrackKind 只是新建时的默认用途）；
  *        VoiceClip = 一段 Take 放在某行上的位置。人声片段的 start 是录音时间（session 秒），剪辑表在它之上统一涟漪；
  *        音乐 Clip 的 start 是成片时间（output 秒）。两者不同，不要混用。
  *        人声可在同一行接着录：一行里按时间排着多个 VoiceClip
@@ -178,7 +178,7 @@ impl Clip {
     }
 }
 
-/// 时间线上的一行。人声行放 voice_clips，音乐行放 clips
+/// 时间线上的一行。录音片段放 voice_clips，音乐片段放 clips，两者可以同在一行
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Track {
@@ -317,11 +317,11 @@ impl Default for Project {
 }
 
 impl Project {
-    /// 有内容的人声行（空行不算：对齐、说话人数、流水线都只关心录了声音的行）
+    /// 有录音片段的行（空行和只有音乐的行不算：对齐、说话人数、流水线都只关心录了人声的行）
     pub fn voice_tracks(&self) -> impl Iterator<Item = &Track> {
         self.tracks
             .iter()
-            .filter(|track| track.kind == TrackKind::Voice && !track.voice_clips.is_empty())
+            .filter(|track| !track.voice_clips.is_empty())
     }
 
     pub fn take_index(&self, id: &str) -> Option<usize> {
@@ -337,7 +337,6 @@ impl Project {
         self.tracks
             .iter()
             .enumerate()
-            .filter(|(_, track)| track.kind == TrackKind::Voice)
             .flat_map(move |(track_index, track)| {
                 track.voice_clips.iter().filter_map(move |clip| {
                     let take_index = self.take_index(&clip.take)?;
@@ -389,12 +388,12 @@ impl Project {
             .and_then(|id| {
                 self.tracks
                     .iter()
-                    .position(|item| item.id == id && item.kind == TrackKind::Voice)
+                    .position(|item| item.id == id)
             })
             .or_else(|| {
                 self.tracks
                     .iter()
-                    .position(|item| item.kind == TrackKind::Voice && item.name == take.name)
+                    .position(|item| item.name == take.name)
             })
             .unwrap_or_else(|| {
                 let name = self.unique_track_name(&take.name);

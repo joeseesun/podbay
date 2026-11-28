@@ -117,8 +117,8 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [silentSeconds, setSilentSeconds] = useState<number[]>([]);
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
-	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.voiceClips.length > 0);
-	const targetTrack = project.tracks.find((track) => track.id === targetTrackId && track.kind === "voice") ?? null;
+	const hasVoice = project.tracks.some((track) => track.voiceClips.length > 0);
+	const targetTrack = project.tracks.find((track) => track.id === targetTrackId) ?? null;
 	const [position, setPosition] = useState<RecordPosition>(targetTrackId ? "playhead" : "append");
 	// 从音轨头点「录到这一行」进来：默认从播放头录
 	useEffect(() => {

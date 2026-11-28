@@ -72,8 +72,6 @@ function crumbs(context: InspectorContext): string[] {
 export function Inspector(props: Props) {
 	const { context, project, timeline, commit } = props;
 	const trail = crumbs(context);
-	const patchTrack = (track: Track, patch: Partial<Track>, coalesce?: string) =>
-		commit({ ...project, tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, ...patch } : item)) }, coalesce ? { coalesce } : undefined);
 
 	return (
 		<div className="inspector-pane">
@@ -105,33 +103,11 @@ export function Inspector(props: Props) {
 				)}
 
 				{context.kind === "music" && (
-					<div className="panel inspector-form">
-						<ClipInspector project={project} track={context.track} clip={context.clip} commit={commit} onSplit={props.onSplitClip} onDelete={props.onDeleteClip} />
-						<section className="voice-block">
-							<div className="voice-block-title">整条 · {context.track.name}</div>
-							<label className="inline">
-								<input type="checkbox" checked={context.track.duck} onChange={(event) => patchTrack(context.track, { duck: event.target.checked })} />
-								有人说话时自动压低音乐
-							</label>
-							<label className="slider-row">
-								<span>压低</span>
-								<input
-									type="range"
-									min={-30}
-									max={-3}
-									step={1}
-									value={context.track.duckDb}
-									disabled={!context.track.duck}
-									onChange={(event) => patchTrack(context.track, { duckDb: Number(event.target.value) }, `duck-${context.track.id}`)}
-								/>
-								<span className="value">{context.track.duckDb} dB</span>
-							</label>
-						</section>
-					</div>
+					<ClipInspector project={project} track={context.track} clip={context.clip} commit={commit} onSplit={props.onSplitClip} onDelete={props.onDeleteClip} />
 				)}
 
 				{context.kind === "voiceClip" && (
-					<div className="panel inspector-form">
+					<>
 						<VoiceClipInspector
 							project={project}
 							track={context.track}
@@ -141,22 +117,14 @@ export function Inspector(props: Props) {
 							onSplit={props.onSplitVoiceClip}
 							onDelete={props.onDeleteVoiceClip}
 						/>
-						<div className="inspector-divider">
-							<span>整行 · {context.track.name}</span>
-							<span className="muted small-text">降噪与音色对这位说话人的所有片段生效</span>
-						</div>
-						<VoiceCard project={project} track={context.track} commit={commit} onError={props.onError} />
-					</div>
+						<VoiceCard project={project} track={context.track} commit={commit} onError={props.onError} collapsible />
+					</>
 				)}
 
-				{context.kind === "row" && (
-					<div className="panel inspector-form">
-						<VoiceCard project={project} track={context.track} commit={commit} onError={props.onError} />
-					</div>
-				)}
+				{context.kind === "row" && <VoiceCard project={project} track={context.track} commit={commit} onError={props.onError} />}
 
 				{context.kind === "episode" && (
-					<div className="panel inspector-form">
+					<>
 						{props.transcribed ? (
 							<TrimSummary
 								project={project}
@@ -168,12 +136,12 @@ export function Inspector(props: Props) {
 								onStartReview={props.onStartReview}
 							/>
 						) : (
-							<p className="inspector-note">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>
+							<p className="inspector-note ins-pad">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>
 						)}
 						<VoiceCompare project={project} />
 						<VoiceRowsSummary project={project} onError={props.onError} onSelectRow={props.onSelectRow} />
 						<MusicSection project={project} commit={commit} onImportMusic={props.onImportMusic} onInfo={props.onInfo} onError={props.onError} />
-					</div>
+					</>
 				)}
 			</div>
 		</div>

@@ -15,6 +15,7 @@ import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconChevronDown, IconRefresh, IconSparkles } from "./Icons";
+import { Section } from "./InspectorFields";
 
 const PAD = 1.5;
 const LABEL = Object.fromEntries(SUGGESTION_KINDS.map((kind) => [kind.id, kind.label])) as Record<string, string>;
@@ -248,7 +249,8 @@ export function TrimSummary({ project, timeline, commit, reviewing, onAiReview, 
 	const kinds = SUGGESTION_KINDS.map((kind) => ({ ...kind, count: queue.filter((item) => item.kind === kind.id).length })).filter((kind) => kind.count > 0);
 
 	return (
-		<section className="panel review" aria-label="精简">
+		<Section title="精简">
+			<div className="panel review">
 			<div className="stat-row">
 				<div>
 					<div className="stat">{clock(timeline.voiceDuration)}</div>
@@ -327,6 +329,7 @@ export function TrimSummary({ project, timeline, commit, reviewing, onAiReview, 
 					</div>
 				)}
 			</div>
-		</section>
+			</div>
+		</Section>
 	);
 }

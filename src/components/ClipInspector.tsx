@@ -1,12 +1,14 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/useProject 与 Icons
- * [OUTPUT]: 导出 ClipInspector 组件，用于调节选中音乐片段的音量、淡入淡出、在播放头分割及删除
- * [POS]: TimelineCanvas 工具栏的上下文检查器，在选中音乐片段时出现
+ * [INPUT]: 依赖 lib/api 的 Clip/Project/Track、lib/format 的 clock、lib/useProject、InspectorFields 的字段原语与 Icons
+ * [OUTPUT]: 导出 ClipInspector：选中音乐片段的标题（拆分、删除）、「基础」（音量、淡入、淡出）与「所在音轨」（说话时压低）
+ * [POS]: 检查器「音乐片段」页，与 VoiceClipInspector 同一套字段版式。音乐片段的 start 是成片时间；淡入淡出上限取片段一半与 10 秒的较小值
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Clip, Project, Track } from "../lib/api";
+import { clock } from "../lib/format";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconScissors, IconTrash } from "./Icons";
+import { InspectorTitle, Section, SliderField, ToggleField } from "./InspectorFields";
 
 interface Props {
 	project: Project;
@@ -23,57 +25,51 @@ export function ClipInspector({ project, track, clip, commit, onSplit, onDelete 
 			{
 				...project,
 				tracks: project.tracks.map((item) =>
-					item.id === track.id
-						? { ...item, clips: item.clips.map((entry) => (entry.id === clip.id ? { ...entry, ...patch } : entry)) }
-						: item,
+					item.id === track.id ? { ...item, clips: item.clips.map((entry) => (entry.id === clip.id ? { ...entry, ...patch } : entry)) } : item,
 				),
 			},
 			{ coalesce: `clip-${key}-${clip.id}` },
 		);
+	const changeTrack = (patch: Partial<Track>, key: string) =>
+		commit({ ...project, tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, ...patch } : item)) }, { coalesce: `track-${key}-${track.id}` });
 	const length = clip.sourceOut - clip.sourceIn;
+	const fadeMax = Math.max(0.1, Math.min(10, length / 2));
 	return (
-		<div className="clip-inspector">
-			<strong title={clip.name}>{clip.name}</strong>
-			<label className="inline small-text">
-				音量
-				<input
-					type="range"
+		<>
+			<InspectorTitle
+				title={clip.name || "音乐片段"}
+				subtitle={`${clock(clip.start)} 起 · 长 ${length.toFixed(1)} 秒`}
+				actions={
+					<>
+						<button type="button" className="ghost icon" onClick={onSplit} title="在播放头处拆成两段 (S)" aria-label="拆分">
+							<IconScissors size={15} />
+						</button>
+						<button type="button" className="ghost icon danger" onClick={onDelete} title="删除这一段 (⌫)" aria-label="删除">
+							<IconTrash size={15} />
+						</button>
+					</>
+				}
+			/>
+			<Section title="基础">
+				<SliderField label="音量" value={clip.gainDb} min={-30} max={6} step={0.5} unit="dB" resetTo={0} onChange={(gainDb) => change({ gainDb }, "gain")} />
+				<SliderField label="淡入" value={clip.fadeIn} min={0} max={fadeMax} step={0.1} unit="s" resetTo={0} onChange={(fadeIn) => change({ fadeIn }, "fadein")} />
+				<SliderField label="淡出" value={clip.fadeOut} min={0} max={fadeMax} step={0.1} unit="s" resetTo={0} onChange={(fadeOut) => change({ fadeOut }, "fadeout")} />
+			</Section>
+			<Section title={`所在音轨 · ${track.name}`}>
+				<ToggleField label="有人说话时压低音乐" checked={track.duck} onChange={(duck) => changeTrack({ duck }, "duck")} />
+				<SliderField
+					label="压低"
+					value={track.duckDb}
 					min={-30}
-					max={6}
-					step={0.5}
-					value={clip.gainDb}
-					onChange={(event) => change({ gainDb: Number(event.target.value) }, "gain")}
+					max={-3}
+					step={1}
+					unit="dB"
+					digits={0}
+					resetTo={-14}
+					disabled={!track.duck}
+					onChange={(duckDb) => changeTrack({ duckDb }, "duckdb")}
 				/>
-				<span className="value">{clip.gainDb.toFixed(1)}</span>
-			</label>
-			<label className="inline small-text">
-				淡入
-				<input
-					type="number"
-					min={0}
-					max={length}
-					step={0.5}
-					value={clip.fadeIn}
-					onChange={(event) => change({ fadeIn: Math.max(0, Number(event.target.value)) }, "fadein")}
-				/>
-			</label>
-			<label className="inline small-text">
-				淡出
-				<input
-					type="number"
-					min={0}
-					max={length}
-					step={0.5}
-					value={clip.fadeOut}
-					onChange={(event) => change({ fadeOut: Math.max(0, Number(event.target.value)) }, "fadeout")}
-				/>
-			</label>
-			<button type="button" className="secondary small icon-btn" onClick={onSplit} title="在当前播放头处分割此音乐片段 (S)">
-				<IconScissors size={13} /> 分割
-			</button>
-			<button type="button" className="ghost small danger icon-btn" onClick={onDelete} title="删除片段">
-				<IconTrash size={13} />
-			</button>
-		</div>
+			</Section>
+		</>
 	);
 }

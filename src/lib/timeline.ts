@@ -68,8 +68,9 @@ export interface MergedWord {
 }
 
 /** 人声行（不论有没有内容） */
+/** 有录音片段的行（任何一行都能放录音，也能放音乐） */
 export function isVoice(track: Track): boolean {
-	return track.kind === "voice";
+	return track.voiceClips.length > 0;
 }
 
 export interface Placement {
@@ -85,7 +86,6 @@ export function placements(project: Project): Placement[] {
 	const byId = new Map(project.takes.map((take, index) => [take.id, index]));
 	const out: Placement[] = [];
 	project.tracks.forEach((track, trackIndex) => {
-		if (!isVoice(track)) return;
 		for (const clip of track.voiceClips) {
 			const takeIndex = byId.get(clip.take);
 			if (takeIndex === undefined) continue;

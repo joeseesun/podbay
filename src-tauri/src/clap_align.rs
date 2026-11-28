@@ -9,7 +9,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use podcast_core::clap::{MIN_CONFIDENCE, align_by_clap};
-use podcast_core::model::{Project, TrackKind};
+use podcast_core::model::Project;
 use podcast_core::wav::AudioAsset;
 use serde::Serialize;
 
@@ -95,7 +95,7 @@ pub fn align_tracks(
         .tracks
         .iter()
         .enumerate()
-        .filter(|(_, t)| t.kind == TrackKind::Voice && !t.voice_clips.is_empty())
+        .filter(|(_, t)| !t.voice_clips.is_empty())
         .map(|(i, _)| i)
         .collect();
     if voice_indices.len() < 2 {
@@ -187,14 +187,11 @@ pub fn align_tracks(
     let shift = if min_offset < 0.0 { -min_offset } else { 0.0 };
     if shift > 0.0 {
         for track in &mut project.tracks {
-            if track.kind == TrackKind::Voice {
-                for clip in &mut track.voice_clips {
-                    clip.start += shift;
-                }
-            } else {
-                for clip in &mut track.clips {
-                    clip.start += shift;
-                }
+            for clip in &mut track.voice_clips {
+                clip.start += shift;
+            }
+            for clip in &mut track.clips {
+                clip.start += shift;
             }
         }
         for cut in &mut project.manual_cuts {

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖 lib/api 的 EnhanceOptions、Project、Track、TrackKind 类型；依赖 lib/useClipEdits 的 newId
- * [OUTPUT]: 导出 DEFAULT_ENHANCE（与后端 EnhanceOptions::default 一致）、blankTrack（新建一行）
+ * [OUTPUT]: 导出 DEFAULT_ENHANCE（与后端 EnhanceOptions::default 一致）、blankTrack（新建一行，不分人声音乐）
  * [POS]: 前端新建音轨的唯一出处。音轨头的「+ 新建音轨」、测试夹具与 devMock 都从这里取空行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import type { EnhanceOptions, Project, Track, TrackKind } from "./api";
+import type { EnhanceOptions, Project, Track } from "./api";
 import { newId } from "./useClipEdits";
 
 export const DEFAULT_ENHANCE: EnhanceOptions = {
@@ -19,24 +19,24 @@ export const DEFAULT_ENHANCE: EnhanceOptions = {
 	timbre: "natural",
 };
 
-/** 新建一行：名字在节目里不重复（「人声」「人声 2」…） */
-export function blankTrack(project: Project, kind: TrackKind, id: string = newId()): Track {
-	const base = kind === "voice" ? "人声" : "音乐";
+/** 新建一行：名字在节目里不重复（「音轨 1」「音轨 2」…）。任何一行都能录音、放人声音频和音乐 */
+export function blankTrack(project: Project, id: string = newId()): Track {
 	const taken = new Set(project.tracks.map((track) => track.name));
-	let name = base;
-	for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+	let n = project.tracks.length + 1;
+	while (taken.has(`音轨 ${n}`)) n++;
 	return {
 		id,
-		name,
-		kind,
+		name: `音轨 ${n}`,
+		kind: "voice",
 		color: null,
-		gainDb: kind === "music" ? -6 : 0,
+		gainDb: 0,
 		muted: false,
 		enhance: { ...DEFAULT_ENHANCE },
 		useEnhanced: true,
 		voiceClips: [],
 		clips: [],
-		duck: kind === "music",
+		// 闪避只作用于这一行里的音乐片段
+		duck: true,
 		duckDb: -14,
 	};
 }

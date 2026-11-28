@@ -341,7 +341,7 @@ pub fn import_audio(app: AppHandle, request: ImportRequest) -> CmdResult<String>
                         project
                             .tracks
                             .iter_mut()
-                            .find(|track| &track.id == id && track.kind == TrackKind::Music)
+                            .find(|track| &track.id == id)
                     });
                     match existing {
                         Some(track) => {

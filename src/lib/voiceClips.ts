@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 lib/api 的 Project/Track/VoiceClip 类型；依赖 lib/timeline 的 clipEnd、mergeSpans
- * [OUTPUT]: 导出 ClipRef、clipAt、splitClip、patchClip、removeClip、clipLabel
+ * [OUTPUT]: 导出 ClipRef、clipAt、splitClip、patchClip、moveClip、snapStart、removeClip、clipLabel
  * [POS]: 人声片段的纯函数层。时间线画布（选中）、片段检查器（改属性）、快捷键 S / ⌫ 共用；
  *        后端 mixer.rs 只读 Track.voiceClips，拆分、改属性、删除都在这里完成后整体 commit。
  *        时间一律是录音时间（session 秒）：VoiceClip.start 与 splitClip 的拆分点都在这条轴上
@@ -59,6 +59,48 @@ export function removeClip(project: Project, trackId: string, clipId: string): P
 		tracks,
 		manualCuts: covered ? project.manualCuts : mergeSpans([...project.manualCuts, span]),
 	};
+}
+
+/**
+ * 把一段挪到 start（录音时间），可换到另一行人声。行内按起点重新排序。
+ * 不处理重叠：重叠的片段在混音时相加，由用户自己摆
+ */
+export function moveClip(project: Project, fromTrackId: string, toTrackId: string, clipId: string, start: number): Project {
+	const from = project.tracks.find((track) => track.id === fromTrackId);
+	const clip = from?.voiceClips.find((item) => item.id === clipId);
+	const to = project.tracks.find((track) => track.id === toTrackId);
+	if (!from || !clip || !to) return project;
+	const moved = { ...clip, start: Math.max(0, start) };
+	const byStart = (a: VoiceClip, b: VoiceClip) => a.start - b.start;
+	return {
+		...project,
+		tracks: project.tracks.map((track) => {
+			if (track.id === fromTrackId && track.id === toTrackId) {
+				return { ...track, voiceClips: track.voiceClips.map((item) => (item.id === clipId ? moved : item)).sort(byStart) };
+			}
+			if (track.id === fromTrackId) return { ...track, voiceClips: track.voiceClips.filter((item) => item.id !== clipId) };
+			if (track.id === toTrackId) return { ...track, voiceClips: [...track.voiceClips, moved].sort(byStart) };
+			return track;
+		}),
+	};
+}
+
+/**
+ * 拖动吸附：片段的起点或终点离某个吸附点（别的片段两端、播放头、0）不到 tolerance 秒时，贴上去。
+ * 返回吸附后的起点与吸到的点（画吸附线用）
+ */
+export function snapStart(start: number, length: number, points: number[], tolerance: number): { start: number; at: number | null } {
+	let best: { start: number; at: number; gap: number } | null = null;
+	for (const point of points) {
+		for (const [edge, offset] of [
+			[start, 0],
+			[start + length, length],
+		] as const) {
+			const gap = Math.abs(edge - point);
+			if (gap <= tolerance && (!best || gap < best.gap)) best = { start: point - offset, at: point, gap };
+		}
+	}
+	return best ? { start: Math.max(0, best.start), at: best.at } : { start: Math.max(0, start), at: null };
 }
 
 /** 「第 2 / 3 段」这样的人话编号 */

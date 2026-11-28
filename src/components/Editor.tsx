@@ -520,7 +520,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		say,
 		fail,
 	});
-	const recordRowId = voiceFocus ?? project.tracks.find((track) => track.kind === "voice")?.id ?? null;
+	const recordRowId = voiceFocus ?? (project.tracks.find((track) => track.voiceClips.length > 0) ?? project.tracks[0])?.id ?? null;
 
 	const alignClap = async () => {
 		try {
@@ -542,7 +542,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const busy = (kind: string) => running.some((task) => task.kind === kind);
 
 	const pending = useMemo(() => buildQueue(project).length, [project]);
-	const focusTrack = project.tracks.find((track) => track.id === voiceFocus && track.kind === "voice");
+	const focusTrack = project.tracks.find((track) => track.id === voiceFocus);
 	const inspectorContext: InspectorContext =
 		reviewing && transcribed
 			? { kind: "review" }
@@ -643,7 +643,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onRecorded={(view, options) => {
 						setTimelineOpen(true);
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
-						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
+						const addedIds = addedTracks.filter(isVoice).map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
 							say(`录好了 ${addedIds.length} 条音轨，正在自动整理：对齐、转写、精简…`);
 							pipeline.start();
@@ -824,7 +824,10 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				</>
 			)}
 
-			{stage !== "record" && project.tracks.length > 0 && <OverviewStrip project={project} timeline={timeline} onSeek={seek} />}
+			{/* 剪辑台展开时间线时，概览条与时间线重复，不显示；收起时间线或在发布台时它是唯一的定位手段 */}
+			{stage !== "record" && project.tracks.length > 0 && !(stage === "edit" && timelineOpen) && (
+				<OverviewStrip project={project} timeline={timeline} onSeek={seek} />
+			)}
 			{stage !== "record" && (
 			<TransportBar
 				status={status}

@@ -314,7 +314,7 @@ pub fn add_builtin_music(
                     project
                         .tracks
                         .iter_mut()
-                        .find(|track| &track.id == target_id && track.kind == TrackKind::Music)
+                        .find(|track| &track.id == target_id)
                 });
                 let added = match existing {
                     Some(track) => {

@@ -1,16 +1,16 @@
 /**
- * [INPUT]: 依赖 model::{Project, Take, Track, TrackKind, VoiceClip, PartSource, db_to_gain}、timeline::Timeline 与 wav::{AudioAsset, WavWriter}
+ * [INPUT]: 依赖 model::{Project, Take, Track, VoiceClip, PartSource, db_to_gain}、timeline::Timeline 与 wav::{AudioAsset, WavWriter}
  * [OUTPUT]: 导出 Mixer、MixState、Monitor、frames 与 render_to_wav
  * [POS]: podcast-core 的 48 kHz 多轨混音器。播放器与导出共用 render，所以试听即成片。
  *        Monitor 只影响试听：Product 听成片设置，Original 听原声，Removed 听原声减降噪结果（被拿掉的声音）。
  *        人声行的每个 VoiceClip 是一段：按录音时间放置，自选素材（跟随这一行/原声/处理后），带片段音量与淡入淡出。
- *        行只看静音与音量，没有独奏与声像。原声一律按 Take::original_trim_db 补偿到与处理后同响度，对比不骗耳朵（VOICE.md §8.3）。导出固定用 Product
+ *        每一行都可以同时放录音与音乐，TrackKind 不再决定混音方式。行只看静音与音量，没有独奏与声像。原声一律按 Take::original_trim_db 补偿到与处理后同响度，对比不骗耳朵（VOICE.md §8.3）。导出固定用 Product
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::model::{PartSource, Project, Track, TrackKind, db_to_gain};
+use crate::model::{PartSource, Project, Track, db_to_gain};
 use crate::timeline::Timeline;
 use crate::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
 
@@ -234,42 +234,38 @@ impl Mixer {
                 continue;
             }
             let gain = db_to_gain(track.gain_db) * master;
-            match track.kind {
-                TrackKind::Voice => {
-                    let parts = lane_parts(project, track, lookup, monitor);
-                    if parts.is_empty() {
-                        continue;
-                    }
-                    voices.push(VoiceLane {
-                        parts,
-                        left: gain,
-                        right: gain,
-                    });
-                }
-                TrackKind::Music => {
-                    let clips = track
-                        .clips
-                        .iter()
-                        .filter_map(|clip| {
-                            let asset = lookup(&clip.asset)?;
-                            Some(ClipLane {
-                                asset,
-                                out_start: frames(clip.start),
-                                src_in: frames(clip.source_in),
-                                len: frames(clip.length()),
-                                gain: db_to_gain(clip.gain_db),
-                                fade_in: frames(clip.fade_in.max(0.0)),
-                                fade_out: frames(clip.fade_out.max(0.0)),
-                            })
-                        })
-                        .collect();
-                    music.push(MusicLane {
-                        clips,
-                        left: gain,
-                        right: gain,
-                        ducked: track.duck.then(|| db_to_gain(track.duck_db.min(0.0))),
-                    });
-                }
+            // 每一行都可以同时有录音片段与音乐片段：录音进人声总线，音乐进音乐总线并按这一行的设置闪避
+            let parts = lane_parts(project, track, lookup, monitor);
+            if !parts.is_empty() {
+                voices.push(VoiceLane {
+                    parts,
+                    left: gain,
+                    right: gain,
+                });
+            }
+            let clips: Vec<ClipLane> = track
+                .clips
+                .iter()
+                .filter_map(|clip| {
+                    let asset = lookup(&clip.asset)?;
+                    Some(ClipLane {
+                        asset,
+                        out_start: frames(clip.start),
+                        src_in: frames(clip.source_in),
+                        len: frames(clip.length()),
+                        gain: db_to_gain(clip.gain_db),
+                        fade_in: frames(clip.fade_in.max(0.0)),
+                        fade_out: frames(clip.fade_out.max(0.0)),
+                    })
+                })
+                .collect();
+            if !clips.is_empty() {
+                music.push(MusicLane {
+                    clips,
+                    left: gain,
+                    right: gain,
+                    ducked: track.duck.then(|| db_to_gain(track.duck_db.min(0.0))),
+                });
             }
         }
         let session_end = timeline.session_duration - 1e-6;
@@ -470,7 +466,7 @@ pub fn render_to_wav(
 mod tests {
     use super::*;
     use crate::enhance::EnhanceReport;
-    use crate::model::{Clip, PartSource, Span, Take, Track, VoiceClip};
+    use crate::model::{Clip, PartSource, Span, Take, Track, TrackKind, VoiceClip};
     use crate::timeline;
     use crate::wav::write_wav;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Track, VoiceClip } from "./api";
-import { clipAt, removeClip, splitClip } from "./voiceClips";
+import { clipAt, moveClip, removeClip, snapStart, splitClip } from "./voiceClips";
 
 const clip = (id: string, start: number, length: number): VoiceClip => ({
 	id,
@@ -42,5 +42,27 @@ describe("voiceClips", () => {
 		const shared = removeClip(project, "host", "a");
 		expect(shared.manualCuts).toEqual([]);
 		expect(shared.tracks[0].voiceClips.map((item) => item.id)).toEqual(["b"]);
+	});
+
+	it("拖到另一行：从原行拿掉，按起点插入目标行", () => {
+		const project = {
+			takes: [],
+			manualCuts: [],
+			tracks: [row("host", [clip("a", 0, 10), clip("b", 10, 5)]), row("guest", [clip("g", 20, 4)])],
+		} as unknown as Project;
+		const moved = moveClip(project, "host", "guest", "b", 2);
+		expect(moved.tracks[0].voiceClips.map((item) => item.id)).toEqual(["a"]);
+		expect(moved.tracks[1].voiceClips.map((item) => [item.id, item.start])).toEqual([
+			["b", 2],
+			["g", 20],
+		]);
+		const same = moveClip(project, "host", "host", "a", 30);
+		expect(same.tracks[0].voiceClips.map((item) => item.id)).toEqual(["b", "a"]);
+	});
+
+	it("吸附到最近的点：起点或终点都可以", () => {
+		expect(snapStart(9.9, 5, [10], 0.2)).toEqual({ start: 10, at: 10 });
+		expect(snapStart(4.95, 5, [10], 0.2)).toEqual({ start: 5, at: 10 });
+		expect(snapStart(3, 5, [10], 0.2)).toEqual({ start: 3, at: null });
 	});
 });

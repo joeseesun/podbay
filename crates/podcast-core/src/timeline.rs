@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::cuts::{self, ONSET_GUARD, TAIL_GUARD, merge_ranges};
 use crate::energy::EnergyEnvelope;
-use crate::model::{PauseRule, Project, Span, TrackKind};
+use crate::model::{PauseRule, Project, Span};
 
 const MIN_CUT: f64 = 0.01;
 const MIN_KEEP: f64 = 0.03;
@@ -327,7 +327,6 @@ fn build(project: &Project, duration: f64, removed: Vec<Range<f64>>) -> Timeline
     let music_end = project
         .tracks
         .iter()
-        .filter(|track| track.kind == TrackKind::Music)
         .flat_map(|track| track.clips.iter())
         .map(|clip| clip.start + clip.length())
         .fold(0.0, f64::max);

@@ -12,6 +12,7 @@ import { clock } from "../lib/format";
 import { runningTask, tasks, useStore } from "../lib/stores";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconDownload, IconFolder } from "./Icons";
+import { Section } from "./InspectorFields";
 import { MusicLibrary } from "./MusicLibrary";
 
 export { NotesPanel } from "./NotesPanel";
@@ -35,10 +36,10 @@ export function MusicSection({
 			{ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, gainDb } : track)) },
 			{ coalesce: `gain-${trackId}` },
 		);
-	const music = project.tracks.filter((track) => track.kind === "music");
+	const music = project.tracks.filter((track) => track.clips.length > 0);
 
 	return (
-		<section className="music-studio-section" aria-label="背景配乐">
+		<Section title="背景配乐">
 				{music.length > 0 && (
 					<fieldset className="group">
 						<legend>当前节目音乐</legend>
@@ -107,7 +108,7 @@ export function MusicSection({
 					onAdded={(item) => onInfo(`已加入「${item.title}」，并开启说话时自动压低背景音乐`)}
 					onError={onError}
 				/>
-			</section>
+		</Section>
 	);
 }
 

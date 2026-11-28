@@ -36,13 +36,13 @@ lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章�
 lib/voiceprint.test.ts: 声纹画三种画风确定性单测与霞鹜文楷按实字加载校验
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
-lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、删除并在无人声时收拢、「第 n / m 段」）
+lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
 lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
 lib/voiceRows.ts: 一行人声的处理状态纯函数（用到哪些录音、最近的实测结果、是否待补处理），声音卡片与自动补处理共用
 lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么
 lib/useQuickRecord.ts: 剪辑台里随时录音：用上次的主麦从播放头录进一行，录完换上节目、选中新段、按需转写
 lib/nativeMenu.ts: 弹系统原生菜单的唯一入口（不被容器裁切），浏览器开发环境返回 false 由调用方退回 DOM 菜单
-lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建一行，名字不重复），新建音轨的唯一出处
+lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建「音轨 N」，不分人声音乐），新建音轨的唯一出处
 lib/fixtures.ts: 测试与 devMock 共用的节目样板（一行一段录音），与后端 src-tauri/src/fixtures.rs 同形
 lib/timeline.ts: 剪辑前后时间轴双向映射、人声片段落位（placements、takeShift、wordOf）、词级删除/恢复（字身份为 [录音序号, 字序号]）与范围剪辑纯函数
 lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿回退，跳过已删口头指令词）与一键清理纯函数
@@ -70,13 +70,14 @@ components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录�
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
 components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分、删除、● 录音、＋ 插入音频）、视图切换、选区动作与画布联动；片段属性在右侧检查器
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
-components/TimelineCanvas.tsx: Canvas 多轨波形引擎：人声片段画圆角块（未选细描边、悬停加深、选中 2px 强调色描边与两端裁剪手柄）；点片段选中、拖两端裁剪；光标随位置变（两端左右箭头、片段箭头、空白文本）；录音中画红色增长块；音乐片段拖动裁剪、标记旗帜、点击恢复剪辑
-components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨、色点、命名、● 从播放头录进这一行、静音图标、音量、几段与处理状态）；⋯ 与右键弹系统原生菜单（不被裁切），浏览器开发环境退回会往上翻的浮动菜单；点人声行空白处选中这位说话人
-components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
-components/VoiceClipInspector.tsx: 人声片段检查器（音量、淡入淡出、声音版本跟随整行/处理后/原声、拆分、删除），与 ClipInspector 同版式
+components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
+components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行、静音、音量、录音与音乐段数）；⋯ 与右键弹系统原生菜单（插入人声音频、插入音乐、转写、声音处理、闪避、对齐、排序、删除）；点行空白处选中这一行
+components/ClipInspector.tsx: 音乐片段检查器（标题带拆分、删除；基础：音量、淡入、淡出滑块 + 数值框；所在音轨：说话时压低）
+components/VoiceClipInspector.tsx: 人声片段检查器（标题带拆分、删除；基础：音量、淡入、淡出；声音：跟随整行/处理后/原声），与 ClipInspector 同一套字段
 components/Panels.tsx: MusicSection（检查器「本期」页的背景配乐：音乐轨音量与闪避、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
 components/VoicePanel.tsx: 检查器里声音相关的三块：VoiceCard（一位说话人的处理状态、实测结论、降噪/音色/音量、更多选项）、VoiceCompare（处理后/原声/去掉的杂音同响度试听）、VoiceRowsSummary（本期各说话人一行摘要，点进去）
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑、可点击时间戳预览与一键同步 AI 时间轴为节目章节
+components/InspectorFields.tsx: 检查器字段原语：标题（带图标动作）、分区（可折叠）、滑块 + 数值框、分段单选、开关、折叠区；左标签 56px，双击复位
 components/Inspector.tsx: 剪辑台右侧唯一的检查器：没有标签，按选中内容显示审阅卡 / 音乐片段 / 人声片段与整行处理 / 说话人 / 本期；顶部面包屑与 ×
 components/ReviewPanel.tsx: ReviewQueue（审阅时的当前建议卡片与 J/K/Enter/X/Space/O 键盘流、完成）与 TrimSummary（本期精简概览：三个数字、逐条审阅入口、按类全部剪掉、AI 精修、长停顿规则）
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
