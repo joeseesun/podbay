@@ -1,18 +1,21 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog 的 open、@tauri-apps/plugin-opener 的 revealItemInDir；依赖 SettingsControls 原语与 Icons
- * [OUTPUT]: 导出 SettingsEdit（剪辑：默认处理 + 口水词）、SettingsStorage（存储）、SettingsAbout（关于）三个分区
- * [POS]: 设置页的低频分区集合。三者都短小，合在一个文件里避免碎片化
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog 的 open、@tauri-apps/plugin-opener 的 revealItemInDir；依赖 lib/{api,ai,defaults,notify,stores}、SettingsControls 与 Icons
+ * [OUTPUT]: 导出 SettingsEdit（默认处理 + 口水词）与 SettingsStorage（存储 + FFmpeg 托管体检/一键安装更新）两个分区
+ * [POS]: 设置页「默认处理」与「存储 / 运行环境」分区。「关于」分区已独立至 SettingsAbout.tsx
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { useEffect, useState } from "react";
 import { llmReady } from "../lib/ai";
-import type { AppInfo, ProcessingDefaults, VoiceTimbre } from "../lib/api";
+import { api, errorText, type FfmpegStatus, type ProcessingDefaults, type VoiceTimbre } from "../lib/api";
 import { FALLBACK_DEFAULTS } from "../lib/defaults";
-import { IconFolder } from "./Icons";
+import { notify } from "../lib/notify";
+import { onTask, tasks, useStore } from "../lib/stores";
+import { IconDownload, IconFolder, IconRefresh, IconX } from "./Icons";
 import { Block, Check, ListField, OptionRow, type SectionProps } from "./SettingsControls";
 
-/* ============================== 剪辑 ============================== */
+/* ============================== 默认处理 ============================== */
 
 const TIMBRES: Array<[VoiceTimbre, string, string]> = [
 	["natural", "原味", "不改音色"],
@@ -104,33 +107,90 @@ export function SettingsEdit({ settings, save }: SectionProps) {
 							step={1}
 							value={defaults.duckDb}
 							style={{ "--pct": `${((defaults.duckDb + 24) / 18) * 100}%` } as React.CSSProperties}
-							onChange={(event) => set({ duckDb: Number(event.target.value) })} />
+							onChange={(event) => set({ duckDb: Number(event.target.value) })}
+						/>
 					</label>
 				)}
 			</Block>
 
 			<Block title="口水词" desc="转写后这些词会被标黄，在「精简」里可以一键删除。">
-			<ListField
-				label="词表"
-				value={settings.fillers}
-				joiner="、"
-				rows={5}
-				hint="用顿号、逗号或换行分隔。「然后、就是、那个」只有单独成句、重复或紧挨停顿时才会被标出；交给 AI 精修判断更准。"
-				onCommit={(fillers) => void save({ fillers })}
-			/>
+				<ListField
+					label="词表"
+					value={settings.fillers}
+					joiner="、"
+					rows={5}
+					hint="用顿号、逗号或换行分隔。「然后、就是、那个」只有单独成句、重复或紧挨停顿时才会被标出；交给 AI 精修判断更准。"
+					onCommit={(fillers) => void save({ fillers })}
+				/>
 			</Block>
 		</>
 	);
 }
 
-/* ============================== 存储 ============================== */
+/* ============================== 存储与运行环境 ============================== */
 
 export function SettingsStorage({ settings, save, info }: SectionProps) {
 	const dir = settings.projectsDir ?? info?.projectsDir ?? "";
-	const choose = async () => {
+	const [ffmpeg, setFfmpeg] = useState<FfmpegStatus | null>(info?.ffmpegInfo ?? null);
+	const [probing, setProbing] = useState(false);
+
+	const taskList = useStore(tasks);
+	const installing = taskList.find((t) => t.kind === "ffmpeg" && t.status === "running") ?? null;
+
+	useEffect(() => {
+		if (info?.ffmpegInfo) setFfmpeg(info.ffmpegInfo);
+	}, [info?.ffmpegInfo]);
+
+	useEffect(
+		() =>
+			onTask((task) => {
+				if (task.kind === "ffmpeg" && task.status !== "running") {
+					void api.ffmpegStatus().then(setFfmpeg).catch(() => undefined);
+				}
+			}),
+		[],
+	);
+
+	const rescanFfmpeg = async () => {
+		setProbing(true);
+		try {
+			setFfmpeg(await api.ffmpegStatus());
+		} catch (failure) {
+			notify(errorText(failure), { kind: "error" });
+		} finally {
+			setProbing(false);
+		}
+	};
+
+	const startInstall = async () => {
+		try {
+			await api.installFfmpeg();
+		} catch (failure) {
+			notify(errorText(failure), { kind: "error" });
+		}
+	};
+
+	const pickFfmpeg = async () => {
+		const picked = await open({ directory: false, multiple: false, title: "选择 ffmpeg 可执行文件" });
+		if (typeof picked === "string") {
+			await save({ ffmpegPath: picked });
+			await rescanFfmpeg();
+		}
+	};
+
+	const clearCustomFfmpeg = async () => {
+		await save({ ffmpegPath: null });
+		await rescanFfmpeg();
+	};
+
+	const chooseProjectsDir = async () => {
 		const picked = await open({ directory: true, multiple: false, defaultPath: dir || undefined });
 		if (typeof picked === "string") void save({ projectsDir: picked });
 	};
+
+	const ffStatus = ffmpeg?.status ?? (info?.ffmpeg ? "ok" : "missing");
+	const ffPath = ffmpeg?.path ?? info?.ffmpeg ?? null;
+
 	return (
 		<>
 			<Block title="节目保存位置" desc="每期节目是一个文件夹，含无损原始录音、工程文件与导出物。">
@@ -142,7 +202,7 @@ export function SettingsStorage({ settings, save, info }: SectionProps) {
 					{!settings.projectsDir && <span className="tag">默认</span>}
 				</div>
 				<div className="s-actions">
-					<button type="button" className="secondary small" onClick={() => void choose()}>
+					<button type="button" className="secondary small" onClick={() => void chooseProjectsDir()}>
 						选择文件夹…
 					</button>
 					{dir && (
@@ -157,49 +217,95 @@ export function SettingsStorage({ settings, save, info }: SectionProps) {
 					)}
 				</div>
 			</Block>
-			<Block title="运行环境">
-				<Facts info={info} />
+
+			<Block title="音频引擎（FFmpeg）" desc="用于导入音视频、响度标准化与导出 MP3 / M4A / 封面标签。优先复用泊声托管版、SubCast 或系统已有副本。">
+				<div className="ffmpeg-card">
+					<div className="ffmpeg-head">
+						<span className={`status-dot ${ffStatus === "ok" ? "ok" : "warn"}`} />
+						<strong className="ffmpeg-title">
+							{ffStatus === "missing"
+								? "未检测到 FFmpeg"
+								: ffStatus === "outdated"
+									? `FFmpeg ${ffmpeg?.version ?? ""}（建议更新）`
+									: `FFmpeg ${ffmpeg?.version ?? "已就绪"}`}
+						</strong>
+						{ffmpeg?.source && <span className="tag">{ffmpeg.source}</span>}
+					</div>
+
+					{ffPath && (
+						<p className="ffmpeg-path mono" title={ffPath}>
+							{ffPath}
+						</p>
+					)}
+					{ffmpeg?.hint && <p className="s-hint">{ffmpeg.hint}</p>}
+
+					{installing && (
+						<div className="ffmpeg-progress">
+							<div className="ffmpeg-progress-meta">
+								<span>{installing.message || "正在安装 FFmpeg…"}</span>
+								<span className="mono">{Math.round(installing.progress * 100)}%</span>
+							</div>
+							<div className="option-progress">
+								<div style={{ width: `${Math.max(4, Math.round(installing.progress * 100))}%` }} />
+							</div>
+						</div>
+					)}
+
+					<div className="s-actions">
+						{installing ? (
+							<button type="button" className="secondary small icon-btn" onClick={() => void api.cancelTask(installing.id)}>
+								<IconX size={12} /> 取消安装
+							</button>
+						) : (
+							(ffmpeg?.canInstall ?? true) && (
+								<button
+									type="button"
+									className={`${ffStatus === "ok" ? "secondary" : "primary"} small icon-btn`}
+									onClick={() => void startInstall()}
+								>
+									<IconDownload size={12} />
+									{ffStatus === "missing"
+										? "一键安装 FFmpeg（约 25 MB）"
+										: ffmpeg?.managed
+											? "更新泊声托管版"
+											: ffStatus === "outdated"
+												? "一键切换到最新托管版"
+												: "安装泊声托管版"}
+								</button>
+							)
+						)}
+						<button type="button" className="secondary small" disabled={Boolean(installing)} onClick={() => void pickFfmpeg()}>
+							手动选择…
+						</button>
+						<button type="button" className="ghost small icon-btn" disabled={probing || Boolean(installing)} onClick={() => void rescanFfmpeg()}>
+							<IconRefresh size={12} /> {probing ? "检测中…" : "重新检测"}
+						</button>
+						{settings.ffmpegPath && (
+							<button type="button" className="ghost small" onClick={() => void clearCustomFfmpeg()}>
+								恢复自动查找
+							</button>
+						)}
+					</div>
+				</div>
+				<p className="s-hint">
+					支持自动清除 macOS 隔离属性并校验版本。开发用户也可在终端通过 <code>brew install ffmpeg</code> 安装。
+				</p>
+			</Block>
+
+			<Block title="应用数据目录">
+				<dl className="facts">
+					<div>
+						<dt>数据目录</dt>
+						<dd>{info?.dataDir ?? "—"}</dd>
+					</div>
+					{info?.osArch && (
+						<div>
+							<dt>运行平台</dt>
+							<dd>{info.osArch}</dd>
+						</div>
+					)}
+				</dl>
 			</Block>
 		</>
-	);
-}
-
-function Facts({ info }: { info: AppInfo | null }) {
-	return (
-		<dl className="facts">
-			<div>
-				<dt>FFmpeg</dt>
-				<dd>
-					{info?.ffmpeg ? (
-						<>
-							<span className="status-dot ok" /> {info.ffmpeg}
-						</>
-					) : (
-						<>
-							<span className="status-dot warn" /> 未找到，在终端运行 <code>brew install ffmpeg</code>
-						</>
-					)}
-				</dd>
-			</div>
-			<div>
-				<dt>数据目录</dt>
-				<dd>{info?.dataDir ?? "—"}</dd>
-			</div>
-		</dl>
-	);
-}
-
-/* ============================== 关于 ============================== */
-
-export function SettingsAbout({ info }: { info: AppInfo | null }) {
-	return (
-		<section className="about">
-			<img src="/icon.png" alt="" width={72} height={72} className="about-icon" />
-			<h2>泊声</h2>
-			<p className="about-en">Podbay</p>
-			<p className="muted">版本 {info?.version ?? "—"}</p>
-			<p className="about-line">从录音、转写、文稿式精剪到母带与宣发，一台 Mac 上做完一期播客。</p>
-			<p className="about-line muted small-text">录音与模型都在本机处理；只有你启用云端转写或 AI 时，相应数据才会发送到对应服务。</p>
-		</section>
 	);
 }

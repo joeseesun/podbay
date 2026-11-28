@@ -106,7 +106,9 @@ impl AppState {
     }
 
     pub fn ffmpeg(&self) -> anyhow::Result<PathBuf> {
-        podcast_core::ffmpeg::find_ffmpeg().context("未找到 ffmpeg。请先安装：brew install ffmpeg")
+        let custom = self.settings().ffmpeg_path;
+        crate::ffmpeg_mgr::resolve(&self.data_dir, custom.as_deref())
+            .context("未找到 FFmpeg。请到「设置 › 存储」一键安装 FFmpeg")
     }
 
     pub fn asset(&self, path: &Path) -> anyhow::Result<Arc<AudioAsset>> {

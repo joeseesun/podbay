@@ -6,13 +6,14 @@
 
 Member list
 App.tsx: 顶层状态容器，切换节目库与工作台；设置页作为覆盖层叠在上方，不卸载工作台；注册「设置」命令
-main.tsx: 启动入口，依次加载 DEV mock（仅浏览器）、外观、事件桥、原生菜单，再渲染
+main.tsx: 启动入口，依次加载 DEV mock（仅浏览器）、屏蔽非输入区默认 WebView 右键菜单、外观、事件桥、原生菜单，再渲染
 fonts.ts: 本地打包字体的唯一来源（文楷、思源宋体/黑体、JetBrains Mono），断网不跳字
-styles.css: 样式入口，按 tokens / modals / home / workbench / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
+styles.css: 样式入口，按 tokens / modals / home / workbench / publish / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
 styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" 切碳黑（也可加在任意容器上局部强制深色）；data-accent 切强调色（墨色默认）；--rec 朱红只给录音与爆音；末尾「细节打磨」段：焦点环、选中色、等宽数字、卡片抬起、界面文字不可误选、减少动态（出处见 DESIGN.md 8.x）
 styles/modals.css: 弹窗骨架、预设行、右下角吐司（任务进度与 notify 结果）、快捷键速查与声纹画预览弹窗
-styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行；最近删除列表
-styles/workbench.css: 工作台标题栏（返回与节目名间轻分隔、居中三台切换、状态文字、唯一主动作）与发布台三栏版式
+styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 悬停管理菜单 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行；最近删除列表
+styles/workbench.css: 工作台标题栏（返回与节目名间轻分隔、居中三台切换、状态文字、唯一主动作）
+styles/publish.css: 发布台专属布局：左侧发布清单与单集摘要、成片与字幕规格卡片、Show Notes 排版与封面双栏工作室（大画布展台 + 55px 缩略图实测 + 右侧检查器）
 styles/workspace.css: 剪辑台：文稿 680px 版心、墨迹跟随高亮与滑动底色块（.ink-pill）、唯一空状态卡片、选区浮条与顶部切换检查器（308px，无竖轨）
 styles/edit-panels.css: 审阅队列卡片（琥珀虚下划线标出待剪字）、左侧目录与全片概览条
 styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平表，以及录制台骨架、录音态大号计时器与提词器墨迹样式
@@ -43,6 +44,8 @@ lib/inkFollow.ts: 墨迹跟随高亮状态机：二分查找、区间前沿、�
 lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 词 / 216,000 帧）性能压测
 lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章色块，确定性 mulberry32）、霞鹜文楷封面合成与并发缓存
 lib/voiceprint.test.ts: 声纹画三种画风确定性单测与霞鹜文楷按实字加载校验
+lib/poster.ts: 播客封面与宣发海报纯渲染引擎（12 种主流播客版式 × 8 套高对比色板 + 自定义背景/强调/文字色 × 纯色/声纹画/本地图片上传底图与蒙层调节 × 思源黑体/思源宋体/霞鹜文楷，中文避头点折行与自适应大字号）
+lib/poster.test.ts: 封面中文避头点折行、自适应字号、12 版式/8 色板契约与自定义配色对比度单测
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割、裁到播放头（Q/W，音乐不收拢时间）与删除；导出 newId
 lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、裁到播放头 trimClip（= 拆分再删一边，独占的时间随 removeClip 收拢）、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
@@ -61,7 +64,7 @@ lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
 lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
-components/Home.tsx: 节目库：侧栏切换当前播客（「新播客」只在侧栏问名字，回车即建并切过去）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（阶段：未录音 / 已录音·未转写 / 已转写，时长，修改时间；整行点进剪辑，悬停出重命名/删除/更多）与原生右键菜单；深夜问候放在标题下；环境问题只在异常时提示
+components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 声纹画缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
@@ -72,7 +75,9 @@ components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、�
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题；进来时按 autoSources 有几支麦配几条音轨（无线麦接收器按发射器拆左右，上次组合在设备都在时恢复），准备时每 3 秒查新插的麦；底部 RecordTracks 音轨区代替原来的波形细条
 components/RecordTracks.tsx: 录制台底部音轨区：左边音轨头（色点、名字、哪支麦哪个声道、电平），右边每条音轨滚动的实时波形、刻度与录音头；准备时也在走
-components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
+components/PublishStage.tsx: 发布台：左侧单集摘要、发布清单与「一键发布包」勾选导出；统一托管封面草稿与导出配置，使封面工作室、ID3 嵌入封面导出与一键发布包完全同步
+components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 12 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·声纹·上传图片底图与蒙层滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
+components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、期号前缀、简介定位、主播、默认封面视觉（8 套预览卡 + 12 种版式）、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套；自持 Show，不进 Settings
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词；「修改」按选区编辑：几个字一个输入框，长段落换成多行框，新文字落在首字、其余清空；paragraphs 把夹在同一人话中间的短插话（≤3 字词、≤1.5 秒）并进段落，用对方颜色加括号内联
 components/TranscriptView.test.ts: 分段单测：短插话不另起一段、真正换人仍分段
 components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、字数统计、显示删改/纯享终稿、Aa 所见即所得排版弹层、查找、加标记），仅在有文稿时出现
@@ -94,7 +99,6 @@ components/Inspector.tsx: 剪辑台右侧唯一的检查器：没有标签，按
 components/ReviewPanel.tsx: ReviewQueue（审阅时的当前建议卡片与 J/K/Enter/X/Space/O 键盘流、完成）与 TrimSummary（本期精简概览：三个数字、逐条审阅入口、按类全部剪掉、AI 精修、长停顿规则）
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
 components/OverviewStrip.tsx: 播控条上方 28px 全片概览：整期波形、已剪压暗、章节刻度、播放头；单击或拖动定位
-components/PosterStudio.tsx: 封面与金句海报工坊（自动联动当前播客名/主播/封面风格 + 声纹画底图 + 本地霞鹜文楷等字体 + 高清 PNG 导出），装在发布台；导出 THEMES
 components/LiveWaveformStage.tsx: 实时多轨滚动波形画布，去掉冗余参数条，按画布所在局部主题取色；compact 细条挂在提词/提纲舞台底部，录音时不切走稿子也能看到波形；lanes 形态供 RecordTracks：细刻度尺 + 每条音轨一道
 components/OutlineStage.tsx: 访谈提纲卡片舞台：准备态左栏「添加话题 / AI 补充」，卡片点一下原地改标题与要点、可删除，失焦经 serializeTopics 写回 Markdown；录音态只读，开启进度计数、话题计时与切话题自动打章节标记
 components/AiComposeDialog.tsx: 「AI 写稿 / AI 写提纲」弹窗：快捷提示（照 SubCast 问答）填进要求框 → ai_compose 生成 → Markdown 预览 → 插到末尾或替换全部
@@ -108,13 +112,13 @@ components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow（radio=false 时只是一行状态 + 动作）、Disclosure、Saved）
 components/SettingsSounds.tsx: 设置「音效」分区：10 格逐个改名、试听、换成自己的音频、恢复内置；数据存在数据目录 soundboard/，所有播客通用
-components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、主播、封面风格、口播模板、术语表，并从内置 20 首曲库直选与试听「声音标识」四件套；自持 Show，不进 Settings
 components/SettingsAppearance.tsx: 外观分区：主题卡（SVG 迷你工作台，固定色值表达那个主题，跟随系统沿对角线分浅深）与强调色
 components/SettingsAsr.tsx: 转写分区：本机 / 云端引擎卡；本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用来源，可下载）；云端服务单选，选中项展开 ServiceEditor；识别偏好
 components/SettingsAi.tsx: AI 分区（照 Capwise）：默认模型、云端服务商（已添加逐个展开编辑，按分组添加）、本机 AI 助手（自动连接、选模型、设为默认、断开、获取并连接）
 components/ServiceEditor.tsx: 一个云端服务的编辑面板（AI 与转写共用）：API Key 与获取链接、地址、模型（常用 + 获取模型列表可搜索）、测试、移除
 components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天
-components/SettingsGeneral.tsx: 默认处理（录完之后的自动动作、新音轨的声音、配乐压低、口水词）、存储（保存位置、运行环境）与关于
+components/SettingsGeneral.tsx: 默认处理（录完之后的自动动作、新音轨的声音、配乐压低、口水词）与存储/运行环境（保存位置、FFmpeg 托管体检、一键安装更新与手动路径选择）
+components/SettingsAbout.tsx: 关于分区（参照 SubCast）：版本与隐私声明、项目开源地址与乔木主页链接、软件内提 Bug/建议表单（自动附无密钥环境诊断）、关注公众号与打赏赞赏双二维码卡（点击放大）
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
 components/TaskToasts.tsx: 右下角统一反馈层：进行中的任务合成一张活动卡，完成与取消自动收起，失败单独成卡；notify 只留最新一条（可带撤销），错误全部保留；流水线步骤只在失败时出吐司
 

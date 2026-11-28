@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 podcast_core::ffmpeg、mixer、wav；依赖 crate::recorder::RawTake 与 store::new_id；依赖 base64 解码封面 PNG
+ * [OUTPUT]: 导出 import_voice、import_music、drift_effective_rate、finalize_take、ExportOptions、decode_png_base64、format_supports_cover、build_export_args 与 export_audio
+ * [POS]: 音频解码导入、多麦时钟漂移校准与两遍 EBU R128 母带导出层；导出 mp3 / m4a / flac 时自动写入标题、主播、播客专辑与内嵌 1:1 封面图
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -175,6 +181,11 @@ pub struct ExportOptions {
     pub stereo: bool,
     pub bitrate: u32,
     pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub comment: String,
+    /// 可选 1:1 封面 PNG（base64 或 data URL），导出 mp3 / m4a / flac 时自动嵌入音频标签
+    pub cover_png_base64: Option<String>,
 }
 
 impl Default for ExportOptions {
@@ -187,8 +198,96 @@ impl Default for ExportOptions {
             stereo: true,
             bitrate: 192,
             title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            comment: String::new(),
+            cover_png_base64: None,
         }
     }
+}
+
+/// 解码 base64 或 data:image/png;base64,... 为 PNG 原始字节
+pub fn decode_png_base64(raw: &str) -> anyhow::Result<Vec<u8>> {
+    use base64::Engine;
+    let clean = raw.strip_prefix("data:image/png;base64,").unwrap_or(raw).trim();
+    base64::engine::general_purpose::STANDARD
+        .decode(clean)
+        .context("封面图片编码无效")
+}
+
+/// 判断格式是否支持内嵌封面流（WAV 仅保留文本标签）
+pub fn format_supports_cover(format: &str) -> bool {
+    matches!(format, "mp3" | "m4a" | "flac")
+}
+
+/// 组装 FFmpeg 音频编码、元数据与封面嵌入参数（纯函数便于单测验证）
+pub fn build_export_args(
+    mix: &Path,
+    cover: Option<&Path>,
+    output: &Path,
+    filters: &[String],
+    channels: u16,
+    options: &ExportOptions,
+) -> Vec<String> {
+    let mut args: Vec<String> = vec![
+        "-v".into(),
+        "error".into(),
+        "-i".into(),
+        mix.to_string_lossy().into_owned(),
+    ];
+    let embed_cover = cover.filter(|_| format_supports_cover(options.format.as_str()));
+    if let Some(cover_path) = embed_cover {
+        args.extend(["-i".into(), cover_path.to_string_lossy().into_owned()]);
+        args.extend(["-map".into(), "0:a".into(), "-map".into(), "1:v".into()]);
+    }
+    if !filters.is_empty() {
+        args.push("-af".into());
+        args.push(filters.join(","));
+    }
+    args.extend([
+        "-ar".into(),
+        SAMPLE_RATE.to_string(),
+        "-ac".into(),
+        channels.to_string(),
+    ]);
+
+    for (key, value) in [
+        ("title", options.title.trim()),
+        ("artist", options.artist.trim()),
+        ("album", options.album.trim()),
+        ("comment", options.comment.trim()),
+    ] {
+        if !value.is_empty() {
+            args.push("-metadata".into());
+            args.push(format!("{key}={value}"));
+        }
+    }
+    args.push("-metadata".into());
+    args.push("genre=Podcast".into());
+
+    let bitrate = format!("{}k", options.bitrate.clamp(64, 320));
+    match options.format.as_str() {
+        "wav" => args.extend(["-c:a".into(), "pcm_s24le".into()]),
+        "flac" => args.extend(["-c:a".into(), "flac".into()]),
+        "m4a" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), bitrate]),
+        _ => args.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), bitrate]),
+    }
+
+    if embed_cover.is_some() {
+        args.extend(["-c:v".into(), "png".into(), "-disposition:v".into(), "attached_pic".into()]);
+        if options.format == "mp3" || !matches!(options.format.as_str(), "wav" | "flac" | "m4a") {
+            args.extend([
+                "-id3v2_version".into(),
+                "3".into(),
+                "-metadata:s:v".into(),
+                "title=Album cover".into(),
+                "-metadata:s:v".into(),
+                "comment=Cover (front)".into(),
+            ]);
+        }
+    }
+    args.push(output.to_string_lossy().into_owned());
+    args
 }
 
 fn loudnorm_stats(stderr: &str) -> Option<Value> {
@@ -259,6 +358,17 @@ pub fn export_audio(
     anyhow::ensure!(!options.path.trim().is_empty(), "请选择导出位置");
     std::fs::create_dir_all(cache)?;
     let mix = cache.join(format!("export-{}.wav", store::new_id()));
+    let cover_tmp = options
+        .cover_png_base64
+        .as_deref()
+        .filter(|raw| !raw.trim().is_empty() && format_supports_cover(options.format.as_str()))
+        .map(|raw| -> anyhow::Result<PathBuf> {
+            let bytes = decode_png_base64(raw)?;
+            let path = cache.join(format!("cover-{}.png", store::new_id()));
+            std::fs::write(&path, bytes)?;
+            Ok(path)
+        })
+        .transpose()?;
     let channels = if options.stereo { 2 } else { 1 };
     let result = (|| {
         render_to_wav(
@@ -276,44 +386,22 @@ pub fn export_audio(
             }
         }
         anyhow::ensure!(!cancel.load(Ordering::Relaxed), "已取消");
-        progress(0.8, "编码中");
-        let mut args: Vec<String> = vec![
-            "-v".into(),
-            "error".into(),
-            "-i".into(),
-            mix.to_string_lossy().into_owned(),
-        ];
-        if !filters.is_empty() {
-            args.push("-af".into());
-            args.push(filters.join(","));
-        }
-        args.extend([
-            "-ar".into(),
-            SAMPLE_RATE.to_string(),
-            "-ac".into(),
-            channels.to_string(),
-        ]);
-        if !options.title.trim().is_empty() {
-            args.push("-metadata".into());
-            args.push(format!("title={}", options.title.trim()));
-        }
-        let bitrate = format!("{}k", options.bitrate.clamp(64, 320));
-        match options.format.as_str() {
-            "wav" => args.extend(["-c:a".into(), "pcm_s24le".into()]),
-            "flac" => args.extend(["-c:a".into(), "flac".into()]),
-            "m4a" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), bitrate]),
-            _ => args.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), bitrate]),
-        }
-        args.push(output.to_string_lossy().into_owned());
+        progress(0.8, if cover_tmp.is_some() { "编码并写入封面" } else { "编码中" });
+        let args = build_export_args(&mix, cover_tmp.as_deref(), &output, &filters, channels, options);
         ffmpeg::run(ffmpeg_path, &args)?;
         Ok(output.clone())
     })();
     let _ = std::fs::remove_file(&mix);
+    if let Some(cover_path) = cover_tmp {
+        let _ = std::fs::remove_file(&cover_path);
+    }
     result
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     #[test]
     fn parses_second_pass_stats() {
         let stderr = "x\n{\n\"input_i\" : \"-24.10\",\n\"input_tp\" : \"-3.2\",\n\"input_lra\" : \"5.1\",\n\"input_thresh\" : \"-34.5\",\n\"target_offset\" : \"0.3\"\n}";
@@ -324,15 +412,38 @@ mod tests {
 
     #[test]
     fn detects_usb_clock_drift_within_bounds() {
-        // 1 hour recording where secondary USB mic drifted by 120 ms (~33 ppm)
         let ref_dur = 3600.0;
         let frames = ((3600.12) * 48_000.0) as u64;
         let (eff, drift_ms) = super::drift_effective_rate(frames, 48_000, ref_dur).unwrap();
         assert!((drift_ms - 120.0).abs() < 1.0);
         assert!(eff > 48_000.0 && eff < 48_010.0);
-        // Sub-2ms drift is ignored
         assert!(super::drift_effective_rate(48_000 * 60 + 20, 48_000, 60.0).is_none());
-        // Extreme 10% dropout is ignored
         assert!(super::drift_effective_rate(48_000 * 54, 48_000, 60.0).is_none());
+    }
+
+    #[test]
+    fn builds_id3_cover_and_metadata_args_for_mp3_and_skips_cover_for_wav() {
+        let mix = Path::new("/tmp/mix.wav");
+        let cover = Path::new("/tmp/cover.png");
+        let opts = super::ExportOptions {
+            path: "/tmp/ep.mp3".into(),
+            format: "mp3".into(),
+            title: "第一期".into(),
+            artist: "乔木".into(),
+            album: "乔木播客".into(),
+            comment: "聊产品与 AI".into(),
+            ..Default::default()
+        };
+        let mp3_args = super::build_export_args(mix, Some(cover), Path::new("/tmp/ep.mp3"), &[], 2, &opts);
+        assert!(mp3_args.contains(&"1:v".to_string()));
+        assert!(mp3_args.contains(&"attached_pic".to_string()));
+        assert!(mp3_args.contains(&"album=乔木播客".to_string()));
+        assert!(mp3_args.contains(&"artist=乔木".to_string()));
+        assert!(mp3_args.contains(&"genre=Podcast".to_string()));
+
+        let wav_opts = super::ExportOptions { format: "wav".into(), ..opts };
+        let wav_args = super::build_export_args(mix, Some(cover), Path::new("/tmp/ep.wav"), &[], 2, &wav_opts);
+        assert!(!wav_args.contains(&"1:v".to_string()));
+        assert!(wav_args.contains(&"album=乔木播客".to_string()));
     }
 }

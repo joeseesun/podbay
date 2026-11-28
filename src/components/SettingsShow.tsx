@@ -1,13 +1,13 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、BuiltinMusicTrack、Show、ShowLibrary、CoverStyle；依赖 SettingsControls 与 Icons；依赖 PosterStudio 的 THEMES
+ * [INPUT]: 依赖 lib/api 的 api、errorText、BuiltinMusicTrack、Show、ShowLibrary、CoverStyle、CoverLayout；依赖 lib/poster 的 THEMES 与 COVER_LAYOUTS；依赖 SettingsControls 与 Icons
  * [OUTPUT]: 导出 SettingsShow 分区组件
- * [POS]: 设置页「播客」分区：编辑当前这档节目（Show）的节目名、主播、封面风格、口播模板、术语表与「声音标识」（支持从内置 20 首曲库选片头/铺底/转场/片尾并原地试听）
+ * [POS]: 设置页「播客」分区：编辑当前播客（Show）的播客名、简介定位、主播、期号前缀、默认封面版式与配色卡、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type BuiltinMusicTrack, type CoverStyle, errorText, type Show, type ShowLibrary } from "../lib/api";
+import { api, type BuiltinMusicTrack, type CoverLayout, type CoverStyle, errorText, type Show, type ShowLibrary } from "../lib/api";
+import { COVER_LAYOUTS, THEMES } from "../lib/poster";
 import { IconPause, IconPlay } from "./Icons";
-import { THEMES } from "./PosterStudio";
 import { Block, ListField, OptionRow, TextField } from "./SettingsControls";
 
 const SOUND_SLOTS: Array<{ key: "intro" | "bed" | "transition" | "outro"; label: string; desc: string }> = [
@@ -118,18 +118,45 @@ export function SettingsShow({ onSaved, onError }: Props) {
 
 	if (!library || !show) return <p className="muted">加载中…</p>;
 
+	const activeLayout = (show.coverLayout as CoverLayout) || "editorial";
+
 	return (
 		<>
 			{library.shows.length > 1 && (
-				<Block title="正在设置" desc="新建的节目归入当前播客。在节目库侧栏也能切换。">
-					{library.shows.map((item) => (
-						<OptionRow key={item.id} on={item.id === show.id} title={item.name} onPick={() => void pick(item.id)} />
-					))}
+				<Block title="正在设置" desc="新建的节目归入当前播客。在节目库侧栏右键也能直接切换、改名或删除。">
+					<div className="show-switcher-pills">
+						{library.shows.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								className={`chip ${item.id === show.id ? "active" : ""}`}
+								onClick={() => void pick(item.id)}
+							>
+								{item.name}
+							</button>
+						))}
+					</div>
 				</Block>
 			)}
 
-			<Block title="播客" desc="每期都一样的信息放在这里，设置一次，每期自动套用。">
-				<TextField label="播客名" value={show.name} placeholder="例如：乔木播客" onCommit={(name) => name && void save({ name })} />
+			<Block title="播客信息" desc="每期都一样的信息放在这里，设置一次，每期封面、文案与 AI 写稿自动沿用。">
+				<div className="s-grid-2">
+					<TextField label="播客名" value={show.name} placeholder="例如：乔木播客" onCommit={(name) => name && void save({ name })} />
+					<TextField
+						label="期号前缀"
+						value={show.episodePrefix ?? "EP."}
+						placeholder="EP. 或 Vol."
+						mono
+						onCommit={(episodePrefix) => void save({ episodePrefix })}
+					/>
+				</div>
+				<TextField
+					label="一句话定位 / 简介"
+					rows={2}
+					value={show.description ?? ""}
+					placeholder="聊什么话题、面向谁听、什么风格（也会供发布台封面副标和 AI 文案参考）"
+					onCommit={(description) => void save({ description })}
+				/>
 				<ListField
 					label="主播"
 					value={show.hosts}
@@ -140,19 +167,66 @@ export function SettingsShow({ onSaved, onError }: Props) {
 				/>
 			</Block>
 
-			<Block title="封面风格" desc="发布台的封面与金句海报默认使用这套配色。">
-				{(Object.keys(THEMES) as CoverStyle[]).map((id) => (
-					<OptionRow
-						key={id}
-						on={show.coverStyle === id}
-						title={THEMES[id].label}
-						onPick={() => void save({ coverStyle: id })}
-						trailing={<span className="cover-swatch" style={{ background: `linear-gradient(135deg, ${THEMES[id].bg1}, ${THEMES[id].bg2})`, color: THEMES[id].accent }} aria-hidden />}
-					/>
-				))}
+			<Block title="默认封面视觉" desc="发布台生成单集封面与社媒海报时默认套用。">
+				<div className="cover-theme-grid">
+					{(Object.keys(THEMES) as CoverStyle[]).map((id) => {
+						const t = THEMES[id];
+						const active = show.coverStyle === id;
+						return (
+							<button
+								key={id}
+								type="button"
+								className={`cover-theme-card ${active ? "on" : ""}`}
+								onClick={() => void save({ coverStyle: id })}
+							>
+								<span
+									className="cover-theme-preview"
+									style={{ background: `linear-gradient(155deg, ${t.bg}, ${t.bg2})`, color: t.ink }}
+									aria-hidden
+								>
+									<span className="cover-theme-mini-top">
+										<span style={{ opacity: 0.65 }}>{show.name.slice(0, 6) || "播客"}</span>
+										<span className="cover-theme-mini-pill" style={{ background: t.accent, color: t.accentInk }}>
+											{show.episodePrefix || "EP."}01
+										</span>
+									</span>
+									<span className="cover-theme-mini-title">清晰极简</span>
+								</span>
+								<span className="cover-theme-name">{t.label}</span>
+							</button>
+						);
+					})}
+				</div>
+
+				<div className="s-field">
+					<span className="s-label">默认版式</span>
+					<div className="cover-layout-grid">
+						{COVER_LAYOUTS.map((item) => (
+							<button
+								key={item.id}
+								type="button"
+								className={`cover-layout-card ${activeLayout === item.id ? "on" : ""}`}
+								onClick={() => void save({ coverLayout: item.id })}
+							>
+								<strong>{item.label}</strong>
+								<span>{item.desc}</span>
+							</button>
+						))}
+					</div>
+				</div>
 			</Block>
 
-			<Block title="口播模板" desc="每期固定的开场白与结束语。录一次，之后每期自动接上。">
+			<Block title="固定 Show Notes 尾注" desc="每期发布时一键附在 Show Notes 末尾（听友群、商务邮箱、订阅引导）。">
+				<TextField
+					label="尾注文案"
+					rows={3}
+					value={show.footerCta ?? ""}
+					placeholder="欢迎在小宇宙、Apple Podcasts 订阅本节目。商务合作与听友群联系：..."
+					onCommit={(footerCta) => void save({ footerCta })}
+				/>
+			</Block>
+
+			<Block title="口播模板" desc="每期固定的开场白与结束语。">
 				<TextField
 					label="开场白"
 					rows={3}
@@ -176,6 +250,7 @@ export function SettingsShow({ onSaved, onError }: Props) {
 					return (
 						<OptionRow
 							key={slot.key}
+							radio={false}
 							on={Boolean(selectedId)}
 							title={slot.label}
 							meta={slot.desc}
@@ -218,7 +293,7 @@ export function SettingsShow({ onSaved, onError }: Props) {
 				})}
 			</Block>
 
-			<Block title="术语表" desc="嘉宾名、产品名、行业词，记下正确写法。">
+			<Block title="术语表" desc="嘉宾名、产品名、行业词，记下正确写法，转写与校对自动避错。">
 				<ListField
 					label="词条"
 					value={show.glossary.map((item) => item.term)}

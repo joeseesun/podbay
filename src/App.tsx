@@ -13,6 +13,7 @@ import { TaskToasts } from "./components/TaskToasts";
 import { type AppInfo, api, errorText, type ProjectView } from "./lib/api";
 import { useCommand } from "./lib/commands";
 import { notify } from "./lib/notify";
+import { onTask } from "./lib/stores";
 
 export default function App() {
 	const [view, setView] = useState<ProjectView | null>(null);
@@ -21,9 +22,27 @@ export default function App() {
 	const [settingsVersion, setSettingsVersion] = useState(0);
 	const [info, setInfo] = useState<AppInfo | null>(null);
 
-	useEffect(() => {
+	const refreshInfo = useCallback(() => {
 		api.appInfo().then(setInfo).catch((failure) => notify(errorText(failure), { kind: "error" }));
 	}, []);
+
+	useEffect(() => {
+		refreshInfo();
+	}, [refreshInfo, settingsVersion]);
+
+	useEffect(
+		() =>
+			onTask((task) => {
+				if (task.kind !== "ffmpeg") return;
+				if (task.status === "done") {
+					refreshInfo();
+					notify("FFmpeg 已安装并验证通过，可立即导入与导出音频。");
+				} else if (task.status === "error") {
+					notify(task.error ?? "FFmpeg 安装失败", { kind: "error" });
+				}
+			}),
+		[refreshInfo],
+	);
 
 	const open = useCallback(async (id: string) => {
 		try {

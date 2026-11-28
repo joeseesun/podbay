@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖 store 的 PROJECT_FILE、write_atomic、now；依赖 serde / serde_json
+ * [INPUT]: 依赖 store 的 PROJECT_FILE、write_atomic、now；依赖 trash::move_to_trash；依赖 serde / serde_json
  * [OUTPUT]: 导出 Show 及其子结构（SoundIdentity、ShowScripts、GlossaryTerm）、ShowLibrary、
- *           load/save/list/library/create/set_current 与旧数据迁移 migrate / adopt
+ *           load/save/list/library/create/rename/duplicate/delete/set_current/set_project_show_id 与旧数据迁移 migrate / adopt
  * [POS]: 节目（Show）在磁盘上的唯一读写层。一档节目下有多期（Project），每期用 project.json 的 showId 认领所属节目。
  *        存储：<根目录>/shows/<id>/show.json。每档节目一个目录，后续配乐包（P1-C/P1-D）与录好的口播放在它旁边。
  *        store.rs 的 list 只认含 project.json 的目录，shows/ 不会被当成一期
@@ -22,8 +22,10 @@ const DEFAULT_SHOW_NAME: &str = "默认节目";
 const NEW_SHOW_NAME: &str = "新播客";
 /// 记录当前节目 id 的纯文本文件，放在 shows/ 下
 const CURRENT_FILE: &str = "current.txt";
-/// 封面风格与发布台海报工坊的主题 id 一致（paper / obsidian / film / celadon）
+/// 封面风格与发布台海报工坊的主题 id 一致（paper / obsidian / film / celadon / vermilion / cobalt）
 const DEFAULT_COVER_STYLE: &str = "paper";
+/// 封面版式（editorial / minimal / signal / voiceprint）
+const DEFAULT_COVER_LAYOUT: &str = "editorial";
 
 /* ============================== 数据模型 ============================== */
 
@@ -34,10 +36,18 @@ const DEFAULT_COVER_STYLE: &str = "paper";
 pub struct Show {
     pub id: String,
     pub name: String,
+    /// 一句话定位或播客简介：供 AI 写稿、Show Notes 与封面副标参考
+    pub description: String,
     /// 主播署名，按出场顺序
     pub hosts: Vec<String>,
     /// 封面与海报的默认主题 id
     pub cover_style: String,
+    /// 封面与海报的默认版式 id（editorial / minimal / signal / voiceprint）
+    pub cover_layout: String,
+    /// 期号前缀，默认 "EP."
+    pub episode_prefix: String,
+    /// 固定 Show Notes 尾注（听友群、联系方式、订阅引导）
+    pub footer_cta: String,
     /// 声音标识：片头、铺底、转场、片尾。P1-C 曲库与 P1-D 原创配乐填写
     pub sound_identity: SoundIdentity,
     /// 口播模板：每期固定的开场白与结束语
@@ -171,6 +181,8 @@ pub fn create(root: &Path, name: &str) -> anyhow::Result<Show> {
         id: store::new_id(),
         name: if name.is_empty() { NEW_SHOW_NAME.into() } else { name.into() },
         cover_style: DEFAULT_COVER_STYLE.into(),
+        cover_layout: DEFAULT_COVER_LAYOUT.into(),
+        episode_prefix: "EP.".into(),
         created_at: now.clone(),
         updated_at: now,
         ..Show::default()
@@ -178,6 +190,97 @@ pub fn create(root: &Path, name: &str) -> anyhow::Result<Show> {
     save(root, &show)?;
     set_current(root, &show.id)?;
     Ok(show)
+}
+
+/// 轻量原地改名，不覆盖其他字段
+pub fn rename(root: &Path, id: &str, name: &str) -> anyhow::Result<Show> {
+    let name = name.trim();
+    anyhow::ensure!(!name.is_empty(), "播客名字不能为空");
+    let mut show = load(root, id)?;
+    show.name = name.to_string();
+    show.updated_at = store::now();
+    save(root, &show)?;
+    Ok(show)
+}
+
+/// 复制一档播客的设置模板（不复制单期音频），并设为当前播客
+pub fn duplicate(root: &Path, id: &str) -> anyhow::Result<Show> {
+    let source = load(root, id)?;
+    let now = store::now();
+    let copy = Show {
+        id: store::new_id(),
+        name: format!("{} 副本", source.name),
+        created_at: now.clone(),
+        updated_at: now,
+        ..source
+    };
+    save(root, &copy)?;
+    set_current(root, &copy.id)?;
+    Ok(copy)
+}
+
+/// 修改单期节目的归属播客（只改 project.json 的 showId，不碰其他字段与 updatedAt）
+pub fn set_project_show_id(root: &Path, dir: &Path, show_id: &str) -> anyhow::Result<()> {
+    check_id(show_id)?;
+    anyhow::ensure!(show_file(root, show_id).exists(), "目标播客不存在：{show_id}");
+    let path = dir.join(store::PROJECT_FILE);
+    let mut value: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    let object = value
+        .as_object_mut()
+        .ok_or_else(|| anyhow::anyhow!("project.json 不是对象"))?;
+    object.insert("showId".into(), Value::from(show_id));
+    store::write_atomic(&path, &serde_json::to_vec(&value)?)?;
+    Ok(())
+}
+
+/// 删除一档播客。默认节目与最后一档不可删；旗下节目按 trash_episodes 决定移入最近删除还是归回默认节目。
+/// 返回受影响的单期数量。
+pub fn delete(root: &Path, id: &str, trash_episodes: bool) -> anyhow::Result<usize> {
+    check_id(id)?;
+    anyhow::ensure!(id != DEFAULT_SHOW_ID, "默认节目不能删除");
+    anyhow::ensure!(show_file(root, id).exists(), "播客不存在：{id}");
+    let all = list(root);
+    anyhow::ensure!(all.len() > 1, "至少保留一档播客");
+    ensure_default(root)?;
+
+    let mut affected = 0;
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if !dir.join(store::PROJECT_FILE).is_file() {
+                continue;
+            }
+            let Ok(project) = store::load(&dir) else {
+                continue;
+            };
+            if project.show_id != id {
+                continue;
+            }
+            if trash_episodes {
+                if let Some(pid) = dir.file_name().and_then(|s| s.to_str()) {
+                    crate::trash::move_to_trash(root, pid)?;
+                    affected += 1;
+                }
+            } else {
+                set_project_show_id(root, &dir, DEFAULT_SHOW_ID)?;
+                affected += 1;
+            }
+        }
+    }
+
+    let dir = show_dir(root, id);
+    if dir.is_dir() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+
+    let stored = std::fs::read_to_string(current_file(root)).unwrap_or_default();
+    if stored.trim() == id {
+        let fallback = list(root)
+            .first()
+            .map_or_else(|| DEFAULT_SHOW_ID.to_string(), |s| s.id.clone());
+        let _ = set_current(root, &fallback);
+    }
+    Ok(affected)
 }
 
 /// 默认节目的 show.json 不存在才创建。已存在（哪怕读不出）一律不碰，避免覆盖用户的设置
@@ -192,6 +295,8 @@ fn ensure_default(root: &Path) -> anyhow::Result<bool> {
             id: DEFAULT_SHOW_ID.into(),
             name: DEFAULT_SHOW_NAME.into(),
             cover_style: DEFAULT_COVER_STYLE.into(),
+            cover_layout: DEFAULT_COVER_LAYOUT.into(),
+            episode_prefix: "EP.".into(),
             created_at: now.clone(),
             updated_at: now,
             ..Show::default()
@@ -455,6 +560,53 @@ mod tests {
             ..Show::default()
         };
         assert!(save(&root, &bad).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rename_duplicate_move_and_delete_show() {
+        let root = scratch("lifecycle");
+        library(&root).unwrap();
+        let created = create(&root, "深夜对谈").unwrap();
+        assert_eq!(created.episode_prefix, "EP.");
+
+        // 重命名
+        let renamed = rename(&root, &created.id, "  深夜科技  ").unwrap();
+        assert_eq!(renamed.name, "深夜科技");
+        assert!(rename(&root, &created.id, "   ").is_err());
+
+        // 复制设置
+        let mut rich = load(&root, &created.id).unwrap();
+        rich.hosts = vec!["乔木".into()];
+        rich.description = "聊 AI 与独立开发".into();
+        rich.footer_cta = "听友群：xxx".into();
+        save(&root, &rich).unwrap();
+        let copy = duplicate(&root, &created.id).unwrap();
+        assert_eq!(copy.name, "深夜科技 副本");
+        assert_eq!(copy.hosts, ["乔木"]);
+        assert_eq!(copy.description, "聊 AI 与独立开发");
+        assert_eq!(copy.footer_cta, "听友群：xxx");
+
+        // 移动节目归属
+        let (_, ep_dir) = store::create(&root, "第一期", &created.id).unwrap();
+        set_project_show_id(&root, &ep_dir, &copy.id).unwrap();
+        assert_eq!(store::load(&ep_dir).unwrap().show_id, copy.id);
+
+        // 默认节目不可删除
+        assert!(delete(&root, DEFAULT_SHOW_ID, false).is_err());
+
+        // 删除播客并将旗下节目移入默认节目
+        let moved = delete(&root, &copy.id, false).unwrap();
+        assert_eq!(moved, 1);
+        assert_eq!(store::load(&ep_dir).unwrap().show_id, DEFAULT_SHOW_ID);
+        assert_eq!(library(&root).unwrap().current_id, DEFAULT_SHOW_ID);
+
+        // 删除播客并将旗下节目移入最近删除
+        let (ep2, _) = store::create(&root, "第二期", &created.id).unwrap();
+        let trashed = delete(&root, &created.id, true).unwrap();
+        assert_eq!(trashed, 1);
+        assert!(crate::trash::list(&root).iter().any(|t| t.summary.id == ep2.id));
+
         std::fs::remove_dir_all(root).unwrap();
     }
 }

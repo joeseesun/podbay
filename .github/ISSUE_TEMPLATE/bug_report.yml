@@ -1,0 +1,41 @@
+name: Bug 反馈 / Bug Report
+description: 反馈泊声 Podbay 在录音、转写、剪辑、降噪、封面或导出中的异常问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！你也可以直接在应用内打开 **设置 → 关于 → 问题反馈与建议**，自动附带不含密钥的环境诊断信息并预填此表单。
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / What happened
+      description: 简洁描述遇到的问题和预期结果
+      placeholder: 例如：点击一键发布包导出时，MP3 封面未写入成功...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1. 打开节目...
+        2. 切换到「发布」台...
+        3. 点击...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      description: 可直接粘贴应用内「设置 → 关于」复制的诊断摘要（不含 API Key）
+      placeholder: |
+        - 应用版本：0.1.0
+        - macOS 版本与芯片：macOS 15 / Apple Silicon
+        - FFmpeg 来源与版本：托管安装 / Homebrew / 未安装
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息 / Additional context
+      description: 如有报错文案、截图或录屏说明可附在此处

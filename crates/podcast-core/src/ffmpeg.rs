@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 std::process 调用外部 ffmpeg；依赖 serde_json 解析 loudnorm JSON；依赖 crate::wav::SAMPLE_RATE
+ * [OUTPUT]: 导出 find_ffmpeg、run、decode_to_wav、decode_f32、measure_loudness、parse_version、probe_version
+ * [POS]: 纯 Rust 核心层的 FFmpeg 调用与版本探测边界。应用层的托管安装、多软件复用与缓存位于 src-tauri/src/ffmpeg_mgr.rs
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -5,6 +11,43 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, bail};
 
 use crate::wav::SAMPLE_RATE;
+
+/// 从 `ffmpeg -version` 首行解析版本号（如 `7.1.1`、`6.1`）与主版本号
+pub fn parse_version(output: &str) -> (Option<String>, Option<u32>) {
+    let Some(first) = output.lines().next() else {
+        return (None, None);
+    };
+    let rest = first
+        .strip_prefix("ffmpeg version ")
+        .unwrap_or(first)
+        .trim();
+    let token = rest.split_whitespace().next().unwrap_or("");
+    if token.is_empty() {
+        return (None, None);
+    }
+    let clean = token.trim_start_matches('n').trim_start_matches('v');
+    let major = clean
+        .split('.')
+        .next()
+        .and_then(|part| part.parse::<u32>().ok());
+    (Some(token.to_string()), major)
+}
+
+/// 探测给定 FFmpeg 可执行文件是否可正常运行及版本信息
+pub fn probe_version(ffmpeg: &Path) -> Option<(String, Option<u32>, bool)> {
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-version"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let (ver, major) = parse_version(&stdout);
+    let has_mp3 = stdout.contains("--enable-libmp3lame") || stdout.contains("libmp3lame");
+    Some((ver.unwrap_or_else(|| "未知".into()), major, has_mp3))
+}
 
 pub fn find_ffmpeg() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PODCAST_FFMPEG").map(PathBuf::from)
@@ -162,5 +205,21 @@ mod tests {
         let stderr = "[Parsed_loudnorm_0 @ 0x1]\n{\n\t\"input_i\" : \"-23.41\",\n\t\"input_tp\" : \"-5.0\"\n}\n";
         assert_eq!(super::parse_loudnorm(stderr), Some(-23.41));
         assert_eq!(super::parse_loudnorm("{\"input_i\" : \"-inf\"}"), None);
+    }
+
+    #[test]
+    fn parses_ffmpeg_version_header() {
+        assert_eq!(
+            super::parse_version("ffmpeg version 7.1.1 Copyright (c) 2000-2024"),
+            (Some("7.1.1".into()), Some(7))
+        );
+        assert_eq!(
+            super::parse_version("ffmpeg version n6.1.2-4-g12345"),
+            (Some("n6.1.2-4-g12345".into()), Some(6))
+        );
+        assert_eq!(
+            super::parse_version("ffmpeg version N-118200-gabcdef"),
+            (Some("N-118200-gabcdef".into()), None)
+        );
     }
 }

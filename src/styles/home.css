@@ -511,13 +511,55 @@
 	}
 }
 
+/* 侧栏播客行：悬停或聚焦时露出 ⋯ 按钮，不挤占名称与计数空间 */
+.sidebar-show-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+
+.sidebar-show-row .sidebar-nav-item {
+	padding-right: 26px;
+}
+
+.sidebar-show-more {
+	position: absolute;
+	right: 4px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 5px;
+	color: var(--muted);
+	opacity: 0;
+	transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.sidebar-show-row:hover .sidebar-show-more,
+.sidebar-show-row:focus-within .sidebar-show-more {
+	opacity: 1;
+}
+
+.sidebar-show-more:hover {
+	background: var(--raise-hover);
+	color: var(--text-strong);
+}
+
+.sidebar-show-row:hover .sidebar-count,
+.sidebar-show-row:focus-within .sidebar-count {
+	opacity: 0;
+}
+
 .sidebar-new-show {
+	width: 100%;
 	margin: 2px 0;
 	padding: 5px 8px;
 	border: 1px solid var(--accent-border);
 	border-radius: var(--radius-sm);
 	background: var(--field-bg);
-	color: var(--text);
+	color: var(--text-strong);
 	font: inherit;
 	font-size: 13px;
 	outline: none;

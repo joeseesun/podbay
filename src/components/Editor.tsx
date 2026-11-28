@@ -10,6 +10,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, type Settings, type Span, type TrackClapResult, type TrackKind } from "../lib/api";
 import { clock } from "../lib/format";
@@ -227,7 +228,15 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				} else if (task.kind === "enhance") {
 					say("声音处理完成。按住 A 可临时听原声（同响度），声音面板里还能听被拿掉的声音。");
 				} else if (task.kind === "export") {
-					say(`已导出到 ${result.path}`);
+					const path = typeof result.path === "string" ? result.path : "";
+					const files = Array.isArray(result.files) ? (result.files as string[]) : null;
+					const text =
+						result.bundle && files
+							? `发布包已导出（${files.length} 个文件）：${path}`
+							: `已导出到 ${path}`;
+					notify(text, {
+						action: path ? { label: "在访达中显示", run: () => void revealItemInDir(path).catch(fail) } : undefined,
+					});
 				} else if (task.kind === "notes") {
 					setStage("publish");
 					setPublishItem("notes");
