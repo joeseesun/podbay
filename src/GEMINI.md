@@ -44,10 +44,10 @@ lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除�
 lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
 lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
 lib/voiceRows.ts: 一行人声的处理状态纯函数（用到哪些录音、最近的实测结果、是否待补处理），声音卡片与自动补处理共用
-lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么
-lib/useQuickRecord.ts: 剪辑台里随时录音：用上次的主麦从播放头录进一行，录完换上节目、选中新段、按需转写
+lib/useAutoEnhance.ts: 剪辑台层的自动补处理：处理过的行接着录了新段或改了处方，稍等片刻补处理；不依赖检查器显示什么；默认处理开着自动降噪时，从没处理过、用处理后声音的行也自动处理
+lib/useQuickRecord.ts: 剪辑台里随时录音：用上次的主麦从播放头录进一行，录完换上节目、选中新段、按需转写；录完是否转写由默认处理的自动整理开关决定
 lib/nativeMenu.ts: 弹系统原生菜单的唯一入口（不被容器裁切），传入按钮矩形时按条目数估高、放得下就向上弹；浏览器开发环境返回 false 由调用方退回 DOM 菜单
-lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建「音轨 N」，不分人声音乐），新建音轨的唯一出处
+lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建「音轨 N」，不分人声音乐），新建音轨的唯一出处；新行的处方、原声/处理后与闪避取默认处理（DEFAULT_ENHANCE 实际定义在 defaults.ts）
 lib/fixtures.ts: 测试与 devMock 共用的节目样板（一行一段录音），与后端 src-tauri/src/fixtures.rs 同形
 lib/timeline.ts: 剪辑前后时间轴双向映射、人声片段落位（placements、takeShift、wordOf）、词级删除/恢复（字身份为 [录音序号, 字序号]）与范围剪辑纯函数
 lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿回退，跳过已删口头指令词）与一键清理纯函数
