@@ -751,6 +751,23 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 							timeline={timeline}
 							commit={commit}
 							transcribed={transcribed}
+							textSelection={
+								wordSel && wordSelInfo
+									? {
+											count: wordSelInfo.keys.length,
+											snippet: wordSelInfo.snippet,
+											allDeleted: wordSelInfo.allDeleted,
+											onToggle: toggleWords,
+											onPlay: playWordSelection,
+											onEdit: () => setEditTrigger((n) => n + 1),
+											onHighlight: () => {
+												addMarker("highlight", wordSelInfo.snippet.slice(0, 18), wordSelInfo.startSession);
+												setWordSel(null);
+											},
+										}
+									: null
+							}
+							pending={pending}
 							onBack={inspectorBack}
 							onSelectRow={enhanceOne}
 							reviewActive={reviewing && sideOpen && !search.open}

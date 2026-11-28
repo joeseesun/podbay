@@ -475,7 +475,7 @@
 .inspector-head {
 	display: flex;
 	align-items: center;
-	height: 40px;
+	height: 34px;
 	flex: none;
 	padding: 0 12px;
 	border-bottom: 1px solid var(--line);
@@ -1412,4 +1412,63 @@ input[type="range"].ins-range {
 	flex-direction: column;
 	gap: 4px;
 	padding: 4px 0 2px 18px;
+}
+
+/* 检查器三标签：剪辑 / 声音 / 音乐，等宽铺满，选中项是浮起的底块 */
+.inspector-tabs {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 2px;
+	flex: none;
+	margin: 8px 12px;
+	padding: 2px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg-deep);
+}
+
+.inspector-tabs button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	padding: 4px 0;
+	border-radius: 6px;
+	color: var(--muted);
+	font-size: 12.5px;
+	font-weight: 500;
+}
+
+.inspector-tabs button:hover:not(.active) {
+	color: var(--text);
+}
+
+.inspector-tabs button.active {
+	background: var(--panel-2);
+	color: var(--text-strong);
+	box-shadow: var(--shadow-sm);
+}
+
+.tab-count {
+	min-width: 16px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: var(--amber-soft);
+	color: var(--amber);
+	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
+	line-height: 16px;
+}
+
+.ins-quote {
+	margin: 0 0 10px;
+	color: var(--text-strong);
+	font-size: 13.5px;
+	line-height: 1.6;
+}
+
+.ins-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
 }
