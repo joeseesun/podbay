@@ -4,12 +4,13 @@
  * [OUTPUT]: 导出 VoicePanel（声音面板：试听对比 + 每位说话人一张卡）
  * [POS]: 剪辑台右侧「声音」页的人声部分（VOICE.md §8.2–8.4 的 V0 形态），由 Panels.tsx 的 EnhancePanel 装配。
  *        卡片分两段：「已自动完成」列结论，「可以调整」只有降噪、音色、音量。在时间线选中人声轨时，对应卡片高亮并滚到眼前。
- *        处方存在 Track.enhance，随节目保存；改动后与 enhanceReport.options 不一致即自动重算，没有「重新应用」按钮。
+ *        一张卡 = 一行（一位说话人），聚合这一行用到的所有录音。处方存在 Track.enhance；
+ *        处理过的行改了设置、或接着录了新的一段，自动按同一处方补处理，没有「重新应用」按钮。
  *        卡片里的每行结论都来自 EnhanceReport 的实测数值，不写测不到的东西
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
-import { api, type EnhanceOptions, type EnhanceReport, type MonitorMode, type Project, type Track, type VoiceTimbre } from "../lib/api";
+import { api, type EnhanceOptions, type EnhanceReport, type MonitorMode, type Project, type Take, type Track, type VoiceTimbre } from "../lib/api";
 import { monitor, setMonitorMode } from "../lib/monitor";
 import { runningTask, tasks, useStore } from "../lib/stores";
 import { isVoice } from "../lib/timeline";
@@ -30,6 +31,12 @@ const TIMBRES: Array<{ id: VoiceTimbre; label: string; hint: string }> = [
 	{ id: "warm", label: "温暖", hint: "厚一点、闷声少一点" },
 	{ id: "clear", label: "通透", hint: "咬字更靠前" },
 ];
+
+/** 这一行用到的录音文件（去重，按出现顺序） */
+function rowTakes(project: Project, track: Track): Take[] {
+	const ids = [...new Set(track.voiceClips.map((clip) => clip.take))];
+	return ids.map((id) => project.takes.find((take) => take.id === id)).filter((take): take is Take => Boolean(take));
+}
 
 const sameOptions = (a: EnhanceOptions, b: EnhanceOptions) => JSON.stringify(a) === JSON.stringify(b);
 const db = (value: number) => `${Math.round(value)}`;
@@ -82,9 +89,16 @@ function VoiceCard({ project, track, commit, onError, focused = false }: CardPro
 	const task = runningTask(project.id, "enhance", track.id);
 	// 流水线「声音修复」也在处理这条轨：同样算忙，避免并发重算
 	const busy = Boolean(task || runningTask(project.id, "pipeline"));
-	const report = track.enhanceReport;
-	const dirty = Boolean(report && track.enhancedAsset && !sameOptions(report.options, track.enhance));
-	const signature = JSON.stringify(track.enhance);
+	const takes = rowTakes(project, track);
+	const reports = takes.map((take) => take.enhanceReport).filter((item): item is EnhanceReport => Boolean(item));
+	// 卡片上的结论取这一行最近一段录音的实测结果
+	const report = reports[reports.length - 1] ?? null;
+	const processedCount = takes.filter((take) => take.enhancedAsset).length;
+	// 待重算：处理过之后改了设置，或者又接着录了新的一段（新段自动按同一处方处理）
+	const dirty =
+		processedCount > 0 &&
+		(processedCount < takes.length || reports.some((item) => !sameOptions(item.options, track.enhance)));
+	const signature = `${JSON.stringify(track.enhance)}|${takes.map((take) => take.id).join(",")}`;
 
 	// 处方变了且没有任务在跑：稍等片刻自动重算
 	useEffect(() => {
@@ -111,13 +125,13 @@ function VoiceCard({ project, track, commit, onError, focused = false }: CardPro
 		: dirty
 			? attempted.current === signature
 				? "上次重算没成功，再改一下设置会重试"
-				: "设置已改，马上按新设置重算"
-			: report
-				? track.useEnhanced
-					? "已处理，成片用处理后的声音"
-					: "成片用原声（没用处理结果）"
-				: track.enhancedAsset
-					? "旧版处理结果，重新处理可看到明细"
+				: processedCount < takes.length
+					? "有新录的段落，马上处理"
+					: "设置已改，马上按新设置重算"
+			: takes.length === 0
+				? "这一行还没有录音"
+				: report
+					? `${takes.length > 1 ? `${takes.length} 段录音都已处理，` : "已处理，"}${track.useEnhanced ? "成片用处理后的声音" : "成片用原声"}`
 					: "还没处理";
 
 	return (
@@ -131,15 +145,15 @@ function VoiceCard({ project, track, commit, onError, focused = false }: CardPro
 					<button
 						type="button"
 						className="primary small"
-						disabled={busy || !track.asset}
+						disabled={busy || takes.length === 0}
 						onClick={() => void api.enhanceTrack(project.id, track.id, options).catch(onError)}
 					>
-						{track.enhancedAsset ? "重新处理" : "处理"}
+						处理
 					</button>
 				)}
 			</div>
 
-			{!report && !task && (
+			{!report && !task && takes.length > 0 && (
 				<p className="muted small-text voice-intro">点「处理」会自动去杂音、拉平忽大忽小的音量、调到播客标准响度。原始录音不会被改动。</p>
 			)}
 
@@ -221,7 +235,7 @@ function VoiceCard({ project, track, commit, onError, focused = false }: CardPro
 			</button>
 			{detail && (
 				<fieldset className="group">
-					{track.enhancedAsset && (
+					{processedCount > 0 && (
 						<label className="inline">
 							<input type="checkbox" checked={!track.useEnhanced} onChange={(event) => patchTrack({ useEnhanced: !event.target.checked })} />
 							这位说话人在成片里用原声（不用处理结果）
@@ -265,12 +279,16 @@ export function VoicePanel({ project, commit, onError, focusTrackId = null }: Om
 	useStore(tasks);
 	const { mode, held } = useStore(monitor);
 	const voices = project.tracks.filter(isVoice);
-	const processed = voices.some((track) => Boolean(track.enhancedAsset));
+	const processed = project.takes.some((take) => Boolean(take.enhancedAsset));
 	const pipelineBusy = Boolean(runningTask(project.id, "pipeline"));
+	// 一段都没处理过的行（处理过的行有新段时由卡片自己补处理）
 	const pending = pipelineBusy
 		? []
-		: voices.filter((track) => track.asset && !track.enhancedAsset && !runningTask(project.id, "enhance", track.id));
-	const unrepaired = voices.some((track) => track.enhancedAsset && !track.repairedAsset);
+		: voices.filter((track) => {
+				const takes = rowTakes(project, track);
+				return takes.length > 0 && takes.every((take) => !take.enhancedAsset) && !runningTask(project.id, "enhance", track.id);
+			});
+	const unrepaired = project.takes.some((take) => take.enhancedAsset && !take.repairedAsset);
 	const shown: MonitorMode = held ? "original" : mode;
 	const hint = MONITOR_OPTIONS.find((item) => item.id === shown)?.hint;
 

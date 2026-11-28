@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, Word } from "./api";
+import { oneTakeProject } from "./fixtures";
 import { applyAllRetakeCuts, detectRetakes } from "./retakes";
 
 function makeWord(text: string, start: number, end: number): Word {
@@ -7,46 +8,7 @@ function makeWord(text: string, start: number, end: number): Word {
 }
 
 function makeProject(words: Word[], markerTime: number): Project {
-	return {
-		version: 1,
-		id: "p1",
-		name: "test",
-		createdAt: "",
-		updatedAt: "",
-		manualCuts: [],
-		pauseRule: { enabled: false, longerThan: 1, keep: 0.5 },
-		masterGainDb: 0,
-		showNotes: null,
-		script: "",
-		markers: [{ id: "m1", time: markerTime, label: "口误重录 1", kind: "todo" }],
-		showId: "",
-		tracks: [
-			{
-				id: "t1",
-				name: "主持人",
-				kind: "voice",
-				color: null,
-				gainDb: 0,
-				pan: 0,
-				muted: false,
-				solo: false,
-				asset: "a.wav",
-				enhancedAsset: null,
-			repairedAsset: null,
-			enhanceReport: null,
-			enhance: { denoise: true, strength: 0.5, highpass: true, deess: false, compress: true, leveler: true, normalize: true, targetLufs: -16, timbre: "natural" },
-				useEnhanced: false,
-				offset: 0,
-				duration: 20,
-				words,
-				language: "zh",
-				clips: [],
-				parts: [],
-				duck: false,
-				duckDb: -14,
-			},
-		],
-	};
+	return oneTakeProject(words, { markers: [{ id: "m1", time: markerTime, label: "口误重录 1", kind: "todo" }] });
 }
 
 describe("detectRetakes", () => {
@@ -75,7 +37,7 @@ describe("detectRetakes", () => {
 		]);
 
 		const cleaned = applyAllRetakeCuts(project, found);
-		expect(cleaned.tracks[0].words.map((w) => w.deleted)).toEqual([
+		expect(cleaned.takes[0].words.map((w) => w.deleted)).toEqual([
 			false,
 			false,
 			true,

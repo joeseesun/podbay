@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type CoverStyle, type Project, type Timeline, type VoiceprintFeatures } from "../lib/api";
 import { clock } from "../lib/format";
 import { peaksFor } from "../lib/peaks";
-import { isVoice } from "../lib/timeline";
+import { isVoice, placements } from "../lib/timeline";
 import { DEFAULT_VOICEPRINT_STYLE, drawOps, paintOps, VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
 import { IconDownload, IconFolder, IconImage } from "./Icons";
 
@@ -304,8 +304,8 @@ export function PosterStudio({ project, timeline, onInfo, onError }: Props) {
 		const waveH = Math.round(h * 0.068);
 		const bars = 68;
 		const barGap = innerW / bars;
-		const firstVoice = project.tracks.find(isVoice);
-		const asset = firstVoice ? (firstVoice.useEnhanced && firstVoice.enhancedAsset ? firstVoice.enhancedAsset : firstVoice.asset) : null;
+		const first = placements(project)[0];
+		const asset = first ? (first.track.useEnhanced && first.take.enhancedAsset ? first.take.enhancedAsset : first.take.asset) : null;
 		const peaks = asset ? peaksFor(project.id, asset) : undefined;
 
 		ctx.fillStyle = theme.accent;

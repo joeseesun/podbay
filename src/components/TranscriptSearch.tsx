@@ -38,7 +38,7 @@ export function useTranscriptSearch({ project, timeline, merged, seek, commit, s
 		for (let i = 0; i < merged.length; i++) {
 			let joined = "";
 			for (let j = i; j < merged.length && joined.length < q.length + 12; j++) {
-				joined += project.tracks[merged[j].track].words[merged[j].index].text.toLowerCase();
+				joined += project.takes[merged[j].take].words[merged[j].index].text.toLowerCase();
 				if (joined.includes(q)) {
 					spans.push([i, j]);
 					for (let k = i; k <= j; k++) set.add(k);
@@ -71,28 +71,28 @@ export function useTranscriptSearch({ project, timeline, merged, seek, commit, s
 			const q = query.trim();
 			if (!q || searchMatches.spans.length === 0) return;
 			const targets = all ? searchMatches.spans : [searchMatches.spans[Math.max(0, safeHitCursor)]];
-			const nextTracks = project.tracks.map((track) => ({ ...track, words: [...track.words] }));
+			const nextTakes = project.takes.map((take) => ({ ...take, words: [...take.words] }));
 			let replaced = 0;
 			for (const [from, to] of targets) {
 				const first = merged[from];
 				const fullText = merged
 					.slice(from, to + 1)
-					.map((m) => nextTracks[m.track].words[m.index].text)
+					.map((m) => nextTakes[m.take].words[m.index].text)
 					.join("");
 				const idx = fullText.toLowerCase().indexOf(q.toLowerCase());
 				if (idx < 0) continue;
-				nextTracks[first.track].words[first.index] = {
-					...nextTracks[first.track].words[first.index],
+				nextTakes[first.take].words[first.index] = {
+					...nextTakes[first.take].words[first.index],
 					text: fullText.slice(0, idx) + replaceText + fullText.slice(idx + q.length),
 				};
 				for (let k = from + 1; k <= to; k++) {
 					const item = merged[k];
-					nextTracks[item.track].words[item.index] = { ...nextTracks[item.track].words[item.index], text: "" };
+					nextTakes[item.take].words[item.index] = { ...nextTakes[item.take].words[item.index], text: "" };
 				}
 				replaced++;
 			}
 			if (replaced > 0) {
-				commit({ ...project, tracks: nextTracks });
+				commit({ ...project, takes: nextTakes });
 				say(`已替换 ${replaced} 处「${q}」→「${replaceText}」。`);
 			}
 		},

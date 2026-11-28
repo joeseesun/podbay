@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、VoicePart、PartSource、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
+ * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、Take、VoiceClip、PartSource、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -29,43 +29,54 @@ export interface Clip {
 	fadeOut: number;
 }
 
+/** 时间线上的一行：人声行放 voiceClips，音乐行放 clips */
 export interface Track {
 	id: string;
 	name: string;
 	kind: TrackKind;
 	color: string | null;
 	gainDb: number;
-	pan: number;
 	muted: boolean;
-	solo: boolean;
-	asset: string | null;
-	enhancedAsset: string | null;
-	useEnhanced: boolean;
-	/** 降噪后、整形前的中间结果；原声减去它 = 被拿掉的声音 */
-	repairedAsset: string | null;
-	/** 这条人声的美化处方，随节目保存 */
+	/** 这位说话人的美化处方，这一行的所有录音共用 */
 	enhance: EnhanceOptions;
-	/** 最近一次美化的实测结果 */
-	enhanceReport: EnhanceReport | null;
-	offset: number;
-	duration: number;
-	words: Word[];
-	language: string | null;
+	/** 成片默认用处理后的声音；单个片段可用 PartSource 改 */
+	useEnhanced: boolean;
+	voiceClips: VoiceClip[];
 	clips: Clip[];
-	/** 人声片段：按 start 排序、首尾相接覆盖整段素材；为空 = 整轨一段 */
-	parts: VoicePart[];
 	duck: boolean;
 	duckDb: number;
 }
 
-/** 人声片段用哪一版声音："auto" 跟随整轨设置 */
+/** 一次录音或导入的人声文件。文稿与降噪结果跟着文件走 */
+export interface Take {
+	id: string;
+	/** 录音时的音源名 */
+	name: string;
+	asset: string;
+	enhancedAsset: string | null;
+	/** 降噪后、整形前的中间结果；原声减去它 = 被拿掉的声音 */
+	repairedAsset: string | null;
+	enhanceReport: EnhanceReport | null;
+	duration: number;
+	/** 逐字文稿，时间是文件内秒数 */
+	words: Word[];
+	language: string | null;
+}
+
+/** 人声片段用哪一版声音："auto" 跟随这一行的设置 */
 export type PartSource = "auto" | "original" | "enhanced";
 
-/** 人声轨上拆分点之间的一段。时间是素材内秒数（不含 track.offset） */
-export interface VoicePart {
+/**
+ * 一段录音放在某一行上。
+ * start 是录音时间（session 秒，剪辑表在它之上涟漪）；音乐 Clip.start 是成片时间，两者不同。
+ * sourceIn/sourceOut 是文件内秒数
+ */
+export interface VoiceClip {
 	id: string;
+	take: string;
 	start: number;
-	end: number;
+	sourceIn: number;
+	sourceOut: number;
 	gainDb: number;
 	fadeIn: number;
 	fadeOut: number;
@@ -100,6 +111,8 @@ export interface Project {
 	name: string;
 	createdAt: string;
 	updatedAt: string;
+	/** 所有人声录音文件；位置由 Track.voiceClips 决定 */
+	takes: Take[];
 	tracks: Track[];
 	manualCuts: Span[];
 	pauseRule: PauseRule;
@@ -247,7 +260,7 @@ export type EditConfidence = "certain" | "likely" | "judgment";
 export type EditKind = "hesitation" | "repetition" | "falseStart" | "discourse" | "ai" | "retake" | "longPause";
 
 export type EditTarget =
-	| { type: "words"; words: Array<{ trackId: string; index: number; text: string }> }
+	| { type: "words"; words: Array<{ takeId: string; index: number; text: string }> }
 	| { type: "cut"; span: Span };
 
 /** 流水线的一处修改或建议，审阅队列与成片报告读它 */
@@ -501,6 +514,8 @@ export const api = {
 		monitor: boolean;
 		promptSource: number;
 		includeRetro?: boolean;
+		/** 录进哪一行；不给 = 按音源名放到同名行 */
+		trackId?: string | null;
 	}) => invoke<number>("start_recording", { request }),
 	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>

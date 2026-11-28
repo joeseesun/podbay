@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useVoicePartEdits,useProject}、usePipeline 与工作台各子组件
+ * [INPUT]: 依赖 Tauri 事件/拖拽/对话框、lib/{api,commands,format,monitor,notify,stores,timeline,useClipEdits,useVoiceClipEdits,useProject}、usePipeline 与工作台各子组件
  * [OUTPUT]: 导出 Editor 工作台组件（打开一期节目时的唯一容器）
  * [POS]: 工作台外壳（DESIGN.md §2）：持有节目、当前台与剪辑视图状态；默认收起左侧章节栏；有音轨就展开底部时间线（录完、导入后同样展开）；未转写也保留右侧 348px「声音工作室」；
  *        选中人声轨（voiceFocus）= 打开声音页并定位到该说话人，不直接开跑处理；标题栏状态由 deriveBar 推导，动作经 useCommand 注册给原生菜单
@@ -26,11 +26,12 @@ import {
 	restoreRange,
 	sessionToOutput,
 	setWordsDeleted,
+	wordOf,
 } from "../lib/timeline";
 import { newId, useClipEdits } from "../lib/useClipEdits";
 import { useProject } from "../lib/useProject";
-import { useVoicePartEdits } from "../lib/useVoicePartEdits";
-import type { PartRef } from "../lib/voiceParts";
+import { useVoiceClipEdits } from "../lib/useVoiceClipEdits";
+import type { ClipRef } from "../lib/voiceClips";
 import { EditEmptyState } from "./EditEmptyState";
 import { EditorTimeline } from "./EditorTimeline";
 import { IconUpload } from "./Icons";
@@ -76,11 +77,13 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const [selection, setSelection] = useState<Span | null>(null);
 	const [selectedClip, setSelectedClip] = useState<string | null>(null);
 	/** 选中的人声片段（与音乐片段互斥） */
-	const [selectedPart, setSelectedPart] = useState<PartRef | null>(null);
+	const [selectedVoiceClip, setSelectedVoiceClip] = useState<ClipRef | null>(null);
+	/** 音轨头「在播放头录到这一行」选中的行，录制台据此录进去 */
+	const [recordTarget, setRecordTarget] = useState<string | null>(null);
 	const [wordSel, setWordSel] = useState<WordSelection | null>(null);
 	const [editTrigger, setEditTrigger] = useState(0);
 	const [reviewSignal, setReviewSignal] = useState(0);
-	const hasInitialWords = initial.project.tracks.some((t) => t.words.length > 0);
+	const hasInitialWords = initial.project.takes.some((take) => take.words.length > 0);
 	const [tab, setTab] = useState<Tab>(() => (hasInitialWords ? "clean" : "enhance"));
 	const [sideOpen, setSideOpen] = useState(true);
 	const [outlineOpen, setOutlineOpen] = useState(false);
@@ -290,14 +293,14 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	const wordSelInfo = useMemo(() => {
 		if (!wordSel) return null;
 		const keys = selectionKeys(project, wordSel);
-		const allDeleted = keys.length > 0 && keys.every(([t, i]) => project.tracks[t].words[i].deleted);
+		const allDeleted = keys.length > 0 && keys.every(([t, i]) => project.takes[t].words[i].deleted);
 		const from = Math.min(wordSel.anchor, wordSel.focus);
 		const to = Math.max(wordSel.anchor, wordSel.focus);
 		const startSession = merged[from]?.start ?? 0;
 		const endSession = merged[to]?.end ?? startSession;
 		const snippet = merged
 			.slice(from, Math.min(to + 1, from + 14))
-			.map((m) => project.tracks[m.track].words[m.index].text)
+			.map((m) => wordOf(project, m).text)
 			.join("");
 		return { keys, allDeleted, startSession, endSession, snippet };
 	}, [merged, project, wordSel]);
@@ -331,12 +334,12 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 	);
 
 	const { clipInfo, splitSelectedClip, deleteClip } = useClipEdits({ project, commit, selectedClip, setSelectedClip, say });
-	const { partInfo, splitSelectedPart, cutSelectedPart } = useVoicePartEdits({
+	const { voiceClipInfo, splitSelectedVoiceClip, deleteSelectedVoiceClip } = useVoiceClipEdits({
 		project,
 		timeline,
 		commit,
-		selectedPart,
-		setSelectedPart,
+		selectedVoiceClip,
+		setSelectedVoiceClip,
 		say,
 	});
 
@@ -376,10 +379,10 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		cutSelection,
 		selectedClip,
 		setSelectedClip,
-		selectedPart,
-		setSelectedPart,
-		splitSelectedPart,
-		cutSelectedPart,
+		selectedVoiceClip,
+		setSelectedVoiceClip,
+		splitSelectedVoiceClip,
+		deleteSelectedVoiceClip,
 		deleteClip,
 		splitSelectedClip,
 		addMarker,
@@ -413,30 +416,34 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 		const paths = Array.isArray(picked) ? picked : [picked];
 		if (paths.length === 0) return;
 		if (kind === "voice") setStage("edit");
-		api.importAudio({ projectId: project.id, paths, kind, trackId, at: kind === "music" ? playback.get().time : 0, splitChannels }).catch(fail);
+		// 音乐、以及插入到指定人声行的音频，都放在播放头处；未指定行的人声从头开始（多机位素材靠拍手对齐）
+		const atPlayhead = kind === "music" || trackId !== null;
+		api.importAudio({ projectId: project.id, paths, kind, trackId, at: atPlayhead ? playback.get().time : 0, splitChannels }).catch(fail);
 	};
 
 	const voiceTracks = project.tracks.filter(isVoice);
-	const transcribed = voiceTracks.some((track) => track.words.length > 0);
+	const transcribed = project.takes.some((take) => take.words.length > 0);
 
 	const chapterCount = useMemo(() => (project.markers ?? []).filter((m) => m.kind === "chapter").length, [project.markers]);
 
 	const transcriptStats = useMemo(() => {
 		let chars = 0;
-		for (const track of voiceTracks) {
-			for (const word of track.words) {
+		for (const take of project.takes) {
+			for (const word of take.words) {
 				if (!word.deleted) chars += word.text.replace(/\s+/g, "").length;
 			}
 		}
 		const mins = timeline.voiceDuration / 60;
 		return { chars, cpm: mins > 0.05 ? Math.round(chars / mins) : 0 };
-	}, [timeline.voiceDuration, voiceTracks]);
+	}, [timeline.voiceDuration, project.takes]);
 
 	const transcribe = async (trackIds: string[] = []) => {
 		const targets = trackIds.length > 0 ? voiceTracks.filter((track) => trackIds.includes(track.id)) : voiceTracks;
 		if (targets.length === 0) return say("先录音或导入人声，再转写。", "error");
 		if (pipeline.facts?.state === "running") return say("一键整理正在进行，转写会自动完成。要重来请先在标题栏取消。", "error");
-		if (targets.some((track) => track.words.length > 0)) {
+		const hasWords = (track: (typeof targets)[number]) =>
+			track.voiceClips.some((clip) => project.takes.some((take) => take.id === clip.take && take.words.length > 0));
+		if (targets.some(hasWords)) {
 			const confirmed = await ask("重新转写会替换现有逐字稿，已删除的字也会恢复。继续吗？", { title: "重新转写", kind: "warning" });
 			if (!confirmed) return;
 		}
@@ -578,8 +585,11 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					onPhase={onPhase}
 					onSettings={() => onSettings("asr")}
 					onClose={() => setStage("edit")}
+					targetTrackId={recordTarget}
+					onClearTarget={() => setRecordTarget(null)}
 					onRecorded={(view, options) => {
 						setTimelineOpen(true);
+						setRecordTarget(null);
 						const addedTracks = view.project.tracks.slice(project.tracks.length);
 						const addedIds = addedTracks.filter((t) => t.kind === "voice").map((t) => t.id);
 						if (options.autoTranscribe && addedIds.length > 0) {
@@ -744,11 +754,16 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					follow={follow}
 					selection={selection}
 					selectedClip={selectedClip}
-					selectedPart={selectedPart}
-					partInfo={partInfo}
-					onSelectedPart={setSelectedPart}
-					onSplitPart={splitSelectedPart}
-					onCutPart={cutSelectedPart}
+					selectedVoiceClip={selectedVoiceClip}
+					voiceClipInfo={voiceClipInfo}
+					onSelectedVoiceClip={setSelectedVoiceClip}
+					onSplitVoiceClip={splitSelectedVoiceClip}
+					onDeleteVoiceClip={deleteSelectedVoiceClip}
+					onRecordInto={(trackId) => {
+						setRecordTarget(trackId);
+						setStage("record");
+					}}
+					onInsertAudio={(trackId) => void importFiles("voice", false, trackId)}
 					clipInfo={clipInfo}
 					commit={commit}
 					onStartResize={startResize}

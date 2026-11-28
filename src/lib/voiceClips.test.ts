@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import type { Project, Track, VoiceClip } from "./api";
+import { clipAt, removeClip, splitClip } from "./voiceClips";
+
+const clip = (id: string, start: number, length: number): VoiceClip => ({
+	id,
+	take: `k-${id}`,
+	start,
+	sourceIn: 0,
+	sourceOut: length,
+	gainDb: 0,
+	fadeIn: 0,
+	fadeOut: 0,
+	source: "auto",
+});
+
+const row = (id: string, clips: VoiceClip[]) => ({ id, kind: "voice", voiceClips: clips, clips: [] }) as unknown as Track;
+
+let seq = 0;
+const newId = () => `n${++seq}`;
+
+describe("voiceClips", () => {
+	it("拆分后两段首尾相接，素材时间连续", () => {
+		const track = row("r", [{ ...clip("a", 2, 10), fadeIn: 1, fadeOut: 2 }]);
+		const result = splitClip(track, "a", 5, newId);
+		expect(result).not.toBeNull();
+		const [left, right] = result!.track.voiceClips;
+		expect(left).toMatchObject({ start: 2, sourceIn: 0, sourceOut: 3, fadeIn: 1, fadeOut: 0 });
+		expect(right).toMatchObject({ start: 5, sourceIn: 3, sourceOut: 10, fadeIn: 0, fadeOut: 2 });
+		expect(clipAt(result!.track, 6)?.id).toBe(right.id);
+		expect(splitClip(track, "a", 2.05, newId)).toBeNull();
+	});
+
+	it("删除独占的一段会剪掉那段时间；别的行还有声音就只删片段", () => {
+		const project = {
+			takes: [],
+			manualCuts: [],
+			tracks: [row("host", [clip("a", 0, 10), clip("b", 10, 5)]), row("guest", [clip("g", 0, 4)])],
+		} as unknown as Project;
+		const alone = removeClip(project, "host", "b");
+		expect(alone.manualCuts).toEqual([{ start: 10, end: 15 }]);
+		const shared = removeClip(project, "host", "a");
+		expect(shared.manualCuts).toEqual([]);
+		expect(shared.tracks[0].voiceClips.map((item) => item.id)).toEqual(["b"]);
+	});
+});

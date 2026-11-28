@@ -5,11 +5,11 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Marker, Project, Timeline, Track } from "../lib/api";
+import type { Marker, Project, Take, Timeline, Track } from "../lib/api";
 import { clock, isCjk } from "../lib/format";
 import { buildInkIndex, extrapolate, InkFollower, type InkMode, type InkSurface } from "../lib/inkFollow";
 import { playback } from "../lib/stores";
-import { type MergedWord, mergedWords, outputToSession, sessionToOutput } from "../lib/timeline";
+import { type MergedWord, mergedWords, outputToSession, sessionToOutput, wordOf } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconBookmark } from "./Icons";
 import { trackColor } from "./TimelineCanvas";
@@ -31,8 +31,8 @@ function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] {
 	let chars = 0;
 	merged.forEach((word, index) => {
 		const previous = merged[index - 1];
-		const text = project.tracks[word.track].words[word.index].text;
-		const previousText = previous ? project.tracks[previous.track].words[previous.index].text : "";
+		const text = wordOf(project, word).text;
+		const previousText = previous ? wordOf(project, previous).text : "";
 		const breaks =
 			!current ||
 			word.track !== current.track ||
@@ -55,6 +55,8 @@ interface ParagraphProps {
 	pIndex: number;
 	paragraph: Paragraph;
 	merged: MergedWord[];
+	/** 字从录音里取：merged[m] 的 [take, index] */
+	takes: Take[];
 	track: Track;
 	color: string;
 	start: number;
@@ -75,6 +77,7 @@ const ParagraphView = memo(function ParagraphView({
 	pIndex,
 	paragraph,
 	merged,
+	takes,
 	track,
 	color,
 	start,
@@ -94,7 +97,7 @@ const ParagraphView = memo(function ParagraphView({
 	let previous = "";
 	let visibleWords = 0;
 	for (let m = paragraph.from; m < paragraph.to; m++) {
-		const word = track.words[merged[m].index];
+		const word = takes[merged[m].take].words[merged[m].index];
 		if (hideDeleted && word.deleted && m !== editing) continue;
 		visibleWords++;
 		const text = word.text;
@@ -186,7 +189,7 @@ export function selectionKeys(project: Project, selection: WordSelection): Array
 	const merged = mergedWords(project);
 	const from = Math.min(selection.anchor, selection.focus);
 	const to = Math.max(selection.anchor, selection.focus);
-	return merged.slice(from, to + 1).map((word) => [word.track, word.index]);
+	return merged.slice(from, to + 1).map((word) => [word.take, word.index]);
 }
 
 export function TranscriptView({
@@ -213,11 +216,11 @@ export function TranscriptView({
 				merged.map((m) => ({
 					start: m.start,
 					end: m.end,
-					deleted: project.tracks[m.track].words[m.index].deleted,
+					deleted: wordOf(project, m).deleted,
 				})),
 				groups,
 			),
-		[groups, merged, project.tracks],
+		[groups, merged, project],
 	);
 	const [editing, setEditing] = useState(-1);
 	const container = useRef<HTMLDivElement>(null);
@@ -463,12 +466,11 @@ export function TranscriptView({
 		const word = merged[index];
 		if (!word || text === null) return;
 		const value = text.trim();
-		const track = project.tracks[word.track];
-		if (!value || value === track.words[word.index].text) return;
+		if (!value || value === wordOf(project, word).text) return;
 		commit({
 			...project,
-			tracks: project.tracks.map((item, trackIndex) =>
-				trackIndex === word.track
+			takes: project.takes.map((item, takeIndex) =>
+				takeIndex === word.take
 					? { ...item, words: item.words.map((w, i) => (i === word.index ? { ...w, text: value } : w)) }
 					: item,
 			),
@@ -528,10 +530,11 @@ export function TranscriptView({
 				const inside = selTo >= paragraph.from && selFrom < paragraph.to;
 				return (
 					<ParagraphView
-						key={`${paragraph.track}-${merged[paragraph.from].index}`}
+						key={`${paragraph.track}-${merged[paragraph.from].take}-${merged[paragraph.from].index}`}
 						pIndex={pIndex}
 						paragraph={paragraph}
 						merged={merged}
+						takes={project.takes}
 						track={track}
 						color={trackColor(project, track)}
 						start={sessionToOutput(timeline, merged[paragraph.from].start)}

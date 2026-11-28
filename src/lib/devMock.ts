@@ -8,6 +8,8 @@
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { AppInfo, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
+import { take, voiceTrack } from "./fixtures";
+import { DEFAULT_ENHANCE } from "./tracks";
 import { mulberry32 } from "./voiceprint";
 
 const BUILTIN_MUSIC_MOCK: BuiltinMusicTrack[] = [
@@ -62,7 +64,7 @@ function mockWavBuffer(): ArrayBuffer {
 
 /* ============================== 样例数据 ============================== */
 
-const MOCK_ENHANCE = { denoise: true, strength: 0.5, highpass: true, deess: false, compress: true, leveler: true, normalize: true, targetLufs: -16, timbre: "natural" as const };
+const MOCK_ENHANCE = DEFAULT_ENHANCE;
 
 /** 第一位说话人带一份已处理的实测结果，便于无后端预览声音面板 */
 const MOCK_REPORT = { engine: "deepfilternet3", floorBeforeDb: -41.6, floorAfterDb: -68.2, lufsOriginal: -27.4, lufsEnhanced: -16.1, originalTrimDb: 11.3, leveled: true, spreadBeforeDb: 12.8, repaired: true, options: MOCK_ENHANCE };
@@ -145,6 +147,10 @@ function words(text: string, offset: number): Word[] {
 	}));
 }
 
+function mockClip(id: string, takeId: string, start: number, length: number) {
+	return { id, take: takeId, start, sourceIn: 0, sourceOut: length, gainDb: 0, fadeIn: 0, fadeOut: 0, source: "auto" as const };
+}
+
 function project(id: string): ProjectView {
 	const summary = projects.find((item) => item.id === id) ?? projects[0];
 	// 样例节目按摘要呈现三种阶段：空白（无音轨）、已录未转写、已转写
@@ -155,10 +161,22 @@ function project(id: string): ProjectView {
 		name: summary.name,
 		createdAt: summary.createdAt,
 		updatedAt: summary.updatedAt,
-		tracks: summary.duration === 0 ? [] : [
-			{ id: "t1", name: "乔木", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a1.wav", enhancedAsset: "a1.wav", useEnhanced: true, repairedAsset: "a1.wav", enhance: { ...MOCK_ENHANCE }, enhanceReport: MOCK_REPORT, offset: 0, duration: 60, words: voice, language: "zh", clips: [], parts: [], duck: false, duckDb: -12 },
-			{ id: "t2", name: "嘉宾", kind: "voice", color: null, gainDb: 0, pan: 0, muted: false, solo: false, asset: "a2.wav", enhancedAsset: null, useEnhanced: false, repairedAsset: null, enhance: { ...MOCK_ENHANCE }, enhanceReport: null, offset: 0, duration: 60, words: [], language: "zh", clips: [], parts: [], duck: false, duckDb: -12 },
-		],
+		// 乔木录了两次（接着录，同一行两段）；嘉宾一段
+		takes:
+			summary.duration === 0
+				? []
+				: [
+						{ ...take("k1", voice, 34), asset: "a1.wav", enhancedAsset: "a1.wav", repairedAsset: "a1.wav", enhanceReport: MOCK_REPORT },
+						{ ...take("k2", [], 26), asset: "a2.wav" },
+						{ ...take("k3", [], 60), name: "嘉宾", asset: "a3.wav" },
+					],
+		tracks:
+			summary.duration === 0
+				? []
+				: [
+						voiceTrack("t1", "乔木", [mockClip("c1", "k1", 0, 34), mockClip("c2", "k2", 34, 26)]),
+						voiceTrack("t2", "嘉宾", [mockClip("c3", "k3", 0, 60)]),
+					],
 		manualCuts: [],
 		pauseRule: { enabled: false, longerThan: 1.2, keep: 0.5 },
 		masterGainDb: 0,

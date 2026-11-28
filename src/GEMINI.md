@@ -36,9 +36,11 @@ lib/voiceprint.ts: 声纹画绘制指令生成（水墨晕染/等高线/印章�
 lib/voiceprint.test.ts: 声纹画三种画风确定性单测与霞鹜文楷按实字加载校验
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割与删除；导出 newId
-lib/voiceParts.ts: 人声片段纯函数（片段视图、按时间找段、拆分、改属性、「第 n / m 段」），时间为素材内秒数
-lib/useVoicePartEdits.ts: 选中人声片段的信息、在播放头拆分、剪掉这一段（多轨一起剪；未拆分的整条不剪）
-lib/timeline.ts: 剪辑前后时间轴双向映射、词级删除/恢复与范围剪辑纯函数
+lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、改属性、删除并在无人声时收拢、「第 n / m 段」）
+lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、删除这一段
+lib/tracks.ts: DEFAULT_ENHANCE 与 blankTrack（新建一行，名字不重复），新建音轨的唯一出处
+lib/fixtures.ts: 测试与 devMock 共用的节目样板（一行一段录音），与后端 src-tauri/src/fixtures.rs 同形
+lib/timeline.ts: 剪辑前后时间轴双向映射、人声片段落位（placements、takeShift、wordOf）、词级删除/恢复（字身份为 [录音序号, 字序号]）与范围剪辑纯函数
 lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿回退，跳过已删口头指令词）与一键清理纯函数
 lib/retakes.test.ts: 口误重录识别（含口头指令标记）与批量清理单测
 lib/review.ts: 审阅队列数据层：把口水词标注与口误重录统一成待审建议；接受即剪、拒绝即去标注，都进撤销历史
@@ -55,7 +57,7 @@ components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪�
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
-components/RecordStudio.tsx: 录制台：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题
+components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题
 components/PublishStage.tsx: 发布台：左侧发布清单，中间是成片与字幕、Show Notes、封面海报的全尺寸工作区
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词
 components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、字数统计、显示删改/纯享终稿、Aa 所见即所得排版弹层、查找、加标记），仅在有文稿时出现
@@ -65,11 +67,11 @@ components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听�
 components/EditorTimeline.tsx: 底部可拖拽高度时间线面板，封装视图切换、选区/片段检查器与画布联动，向音轨头转交选中的人声轨
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎，按当前令牌取色，支持标记旗帜、点击恢复与音乐片段裁剪；点人声波形选中所在片段，画分界、选中描边与淡入淡出
-components/TrackHeaders.tsx: 音轨控制头（色点、命名、静音图标、音量、人声处理状态、对齐偏移、按拍手自动对齐、加音乐轨）；点人声轨空白处选中它并打开声音卡片；不提供独奏与声像
+components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨、色点、命名、静音图标、音量、几段与处理状态）；人声行「⋯」可录到这一行、插入音频、转写、声音处理、整行对齐微调；点人声行空白处选中它并打开声音卡片；不提供独奏与声像
 components/ClipInspector.tsx: 音乐片段检查器（音量、淡入淡出、分割、删除）
-components/VoicePartInspector.tsx: 人声片段检查器（音量、淡入淡出、声音版本跟随整条/处理后/原声、拆分、剪掉），与 ClipInspector 同版式
+components/VoiceClipInspector.tsx: 人声片段检查器（音量、淡入淡出、声音版本跟随整行/处理后/原声、拆分、删除），与 ClipInspector 同版式
 components/Panels.tsx: EnhancePanel（右侧 348px「声音工作室」：装配 VoicePanel 与背景配乐、内置曲库）与 ExportPanel（发布台），并转出 NotesPanel
-components/VoicePanel.tsx: 声音面板：试听对比（处理后/原声/去掉的杂音，带一句随选择变化的说明）+ 每位说话人一张卡（「已自动完成」结论、「可以调整」降噪/音色/音量、更多选项）；处方存进 Track.enhance，改动后自动重算；选中轨的卡片高亮并滚到眼前
+components/VoicePanel.tsx: 声音面板（一张卡 = 一行，聚合它用到的所有录音；接着录的新段自动补处理）：试听对比（处理后/原声/去掉的杂音，带一句随选择变化的说明）+ 每位说话人一张卡（「已自动完成」结论、「可以调整」降噪/音色/音量、更多选项）；处方存进 Track.enhance，改动后自动重算；选中轨的卡片高亮并滚到眼前
 components/NotesPanel.tsx: 发布台多风格 Show Notes 生成、编辑、可点击时间戳预览与一键同步 AI 时间轴为节目章节
 components/ReviewPanel.tsx: 检查器「审阅」：当前建议卡片（响应开始审阅信号立即聚焦试听）、J/K/Enter/X/Space/O 键盘流、按类批量剪掉（吐司可撤销）、长停顿规则
 components/OutlinePane.tsx: 剪辑台左侧 220px 目录：章节大纲（当前章节用底色）、金句与待修折叠组、复制章节时间轴；⌘⇧\ 收起
@@ -81,7 +83,7 @@ components/OutlineStage.test.ts: 访谈提纲 Markdown 解析与准备态/录音
 components/Prompter.tsx: 跟读/匀速/手动提词器渲染核心（沿用 §8.1 墨色跟随高亮语言）
 components/Prompter.test.ts: 提词器分句单测
 components/StudioMeter.tsx: 广电级黄金区电平表（按真实 dB 百分比对齐刻度、5 秒无声告警）与去套框 4 秒试音体检回放卡
-components/StudioSourcesPane.tsx: 录制台准备态音源面板：设备、单轨静音、-24~+18 dB 录音音量、多轨试音选择、折叠「录制选项」（录完自动整理/补录对齐）
+components/StudioSourcesPane.tsx: 录制台准备态音源面板：设备、单轨静音、-24~+18 dB 录音音量、多轨试音选择、折叠「录制选项」（录完自动整理、接着录 / 从播放头录）
 components/SoundboardBar.tsx: 录制台 6 键音效垫，支持按需展开（收起时快捷键 1–6 仍可用）
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
 components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库

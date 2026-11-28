@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖 react 的 useEffect、useRef；依赖 lib/stores 的 playback
  * [OUTPUT]: 导出 useEditorShortcuts 钩子与 EditorShortcuts 上下文类型
- * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、⌫ 剪掉选中的已拆分人声片段）。从 Editor 抽出；
+ * [POS]: 工作台的全局键盘快捷键（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、⌫ 删除选中的人声片段）。从 Editor 抽出；
  *        监听只绑定一次，通过 ref 读取最新上下文。审阅面板在捕获阶段先接管 J/K/Enter/X/Space/O
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { type Dispatch, type SetStateAction, useEffect, useRef } from "react";
 import type { MarkerKind, Span } from "../lib/api";
-import type { PartRef } from "../lib/voiceParts";
+import type { ClipRef } from "../lib/voiceClips";
 import { playback } from "../lib/stores";
 import type { TranscriptSearch } from "./TranscriptSearch";
 import type { WordSelection } from "./TranscriptView";
@@ -42,10 +42,10 @@ export interface EditorShortcuts {
 	setSelectedClip: (id: string | null) => void;
 	deleteClip: () => void;
 	splitSelectedClip: () => void;
-	selectedPart: PartRef | null;
-	setSelectedPart: (part: PartRef | null) => void;
-	splitSelectedPart: () => void;
-	cutSelectedPart: () => void;
+	selectedVoiceClip: ClipRef | null;
+	setSelectedVoiceClip: (clip: ClipRef | null) => void;
+	splitSelectedVoiceClip: () => void;
+	deleteSelectedVoiceClip: () => void;
 	addMarker: (kind?: MarkerKind) => void;
 	/** 按住 A 临时听原声，松开回到原来的试听模式 */
 	holdOriginal: (held: boolean) => void;
@@ -116,7 +116,7 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 				if (k.wordSel) k.toggleWords();
 				else if (k.selection) k.cutSelection();
 				else if (k.selectedClip) k.deleteClip();
-				else if (k.selectedPart) k.cutSelectedPart();
+				else if (k.selectedVoiceClip) k.deleteSelectedVoiceClip();
 			} else if (key === "c" && k.wordSel) {
 				event.preventDefault();
 				k.setEditTrigger((n) => n + 1);
@@ -126,9 +126,9 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 			} else if (key === "s" && !meta && k.selectedClip) {
 				event.preventDefault();
 				k.splitSelectedClip();
-			} else if (key === "s" && !meta && k.selectedPart) {
+			} else if (key === "s" && !meta && k.selectedVoiceClip) {
 				event.preventDefault();
-				k.splitSelectedPart();
+				k.splitSelectedVoiceClip();
 			} else if (event.shiftKey && key === "j") {
 				event.preventDefault();
 				k.setSpeed(Math.max(0.75, (playback.get().speed || 1) - 0.25));
@@ -147,7 +147,7 @@ export function useEditorShortcuts(context: EditorShortcuts) {
 			} else if (event.key === "Escape") {
 				k.setWordSel(null);
 				k.setSelection(null);
-				k.setSelectedPart(null);
+				k.setSelectedVoiceClip(null);
 				k.setSelectedClip(null);
 				k.search.hide();
 				k.setShortcutsOpen(false);

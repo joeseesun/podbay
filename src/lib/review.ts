@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 Project、Span 类型；依赖 lib/timeline 的 isVoice、setWordsDeleted；依赖 lib/retakes 的识别与剪切
+ * [INPUT]: 依赖 lib/api 的 Project、Span 类型；依赖 lib/timeline 的 setWordsDeleted、takeShift；依赖 lib/retakes 的识别与剪切
  * [OUTPUT]: 导出 SuggestionKind、Suggestion、SUGGESTION_KINDS，以及 buildQueue、acceptSuggestion、rejectSuggestion、acceptKind 纯函数
  * [POS]: 审阅队列的数据层（DESIGN.md §4.3）。把口水词标注与口误重录统一成按时间排序的「待审建议」；
  *        接受 = 剪掉，拒绝 = 去掉标注（或删掉重录标记），两者都改 Project，因此天然进入撤销历史。ReviewPanel 只负责呈现与键盘
@@ -7,7 +7,7 @@
  */
 import type { Project, Span } from "./api";
 import { applyRetakeCut, detectRetakes, type RetakeCandidate } from "./retakes";
-import { isVoice, setWordsDeleted } from "./timeline";
+import { setWordsDeleted, takeShift } from "./timeline";
 
 export type SuggestionKind = "hesitation" | "repetition" | "falseStart" | "discourse" | "ai" | "retake";
 
@@ -28,7 +28,7 @@ export interface Suggestion {
 	span: Span;
 	/** 前文、待剪、后文 */
 	context: [string, string, string];
-	/** 被这条建议覆盖的字词 [音轨序号, 字序号] */
+	/** 被这条建议覆盖的字词 [录音序号, 字序号] */
 	keys: Array<[number, number]>;
 	retake?: RetakeCandidate;
 }
@@ -38,9 +38,10 @@ const CONTEXT = 8;
 /** 只列出未处理的建议：标注了口水词且未删除的字，以及尚未剪掉的口误重录 */
 export function buildQueue(project: Project): Suggestion[] {
 	const out: Suggestion[] = [];
-	project.tracks.forEach((track, trackIndex) => {
-		if (!isVoice(track)) return;
-		const words = track.words;
+	project.takes.forEach((take, takeIndex) => {
+		const shift = takeShift(project, take.id);
+		if (shift === null) return;
+		const words = take.words;
 		let index = 0;
 		while (index < words.length) {
 			const kind = words[index].filler;
@@ -57,11 +58,11 @@ export function buildQueue(project: Project): Suggestion[] {
 					.map((word) => word.text)
 					.join("");
 			out.push({
-				id: `${track.id}:${start}`,
+				id: `${take.id}:${start}`,
 				kind: (SUGGESTION_KINDS.some((item) => item.id === kind) ? kind : "hesitation") as SuggestionKind,
-				span: { start: track.offset + words[start].start, end: track.offset + words[index - 1].end },
+				span: { start: shift + words[start].start, end: shift + words[index - 1].end },
 				context: [visible(start - CONTEXT, start), visible(start, index), visible(index, index + CONTEXT)],
-				keys: Array.from({ length: index - start }, (_, offset) => [trackIndex, start + offset] as [number, number]),
+				keys: Array.from({ length: index - start }, (_, offset) => [takeIndex, start + offset] as [number, number]),
 			});
 		}
 	});
@@ -90,17 +91,17 @@ export function rejectSuggestion(project: Project, suggestion: Suggestion): Proj
 		const id = suggestion.retake.marker.id;
 		return { ...project, markers: (project.markers ?? []).filter((marker) => marker.id !== id) };
 	}
-	const byTrack = new Map<number, Set<number>>();
-	for (const [track, index] of suggestion.keys) {
-		if (!byTrack.has(track)) byTrack.set(track, new Set());
-		byTrack.get(track)?.add(index);
+	const byTake = new Map<number, Set<number>>();
+	for (const [take, index] of suggestion.keys) {
+		if (!byTake.has(take)) byTake.set(take, new Set());
+		byTake.get(take)?.add(index);
 	}
 	return {
 		...project,
-		tracks: project.tracks.map((track, trackIndex) => {
-			const hit = byTrack.get(trackIndex);
-			if (!hit) return track;
-			return { ...track, words: track.words.map((word, index) => (hit.has(index) ? { ...word, filler: null } : word)) };
+		takes: project.takes.map((take, takeIndex) => {
+			const hit = byTake.get(takeIndex);
+			if (!hit) return take;
+			return { ...take, words: take.words.map((word, index) => (hit.has(index) ? { ...word, filler: null } : word)) };
 		}),
 	};
 }

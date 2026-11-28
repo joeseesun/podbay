@@ -9,6 +9,7 @@ import type { InputDevice, SoundcheckReport, SourceSpec, Timeline } from "../lib
 import { clock } from "../lib/format";
 import { playback } from "../lib/stores";
 import { IconRefresh, IconX } from "./Icons";
+import type { RecordPosition } from "./RecordStudio";
 import type { PrompterMode } from "./Prompter";
 import { SoundcheckCard, StudioMeter } from "./StudioMeter";
 
@@ -28,7 +29,7 @@ interface Props {
 	hasVoice: boolean;
 	hasScript: boolean;
 	timeline: Timeline;
-	position: "start" | "playhead";
+	position: RecordPosition;
 	playAlong: boolean;
 	preroll: boolean;
 	autoTranscribe: boolean;
@@ -51,7 +52,7 @@ interface Props {
 	onSelectSoundcheckSource: (index: number) => void;
 	onRunSoundcheck: () => void;
 	onPlaySoundcheck: () => void;
-	onPosition: (pos: "start" | "playhead") => void;
+	onPosition: (pos: RecordPosition) => void;
 	onPlayAlong: (v: boolean) => void;
 	onPreroll: (v: boolean) => void;
 	onAutoTranscribe: (v: boolean) => void;
@@ -276,12 +277,12 @@ export function StudioSourcesPane(props: Props) {
 							{hasVoice && (
 								<>
 									<label className="inline small-text">
-										<input type="radio" checked={position === "playhead"} onChange={() => props.onPosition("playhead")} />
-										从播放头（{clock(playback.get().time)}）补录新轨
+										<input type="radio" checked={position === "append"} onChange={() => props.onPosition("append")} />
+										接着录（接在已有内容后面，同一个人排在同一行）
 									</label>
 									<label className="inline small-text">
-										<input type="radio" checked={position === "start"} onChange={() => props.onPosition("start")} />
-										从头开始新录
+										<input type="radio" checked={position === "playhead"} onChange={() => props.onPosition("playhead")} />
+										从播放头（{clock(playback.get().time)}）开始录
 									</label>
 									<label className="inline small-text">
 										<input type="checkbox" checked={playAlong} onChange={(event) => props.onPlayAlong(event.target.checked)} />

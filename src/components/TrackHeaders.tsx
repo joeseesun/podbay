@@ -1,14 +1,15 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/useProject、Icons 与 TimelineCanvas 布局常量
- * [OUTPUT]: 导出 TrackHeaders 组件，管理每条音轨的命名、静音、音量、声音处理入口与对齐偏移
+ * [OUTPUT]: 导出 TrackHeaders 组件：新建音轨、每行的命名、静音、音量、录到这一行、插入音频、声音处理入口与整行对齐微调
  * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口。
  *        点人声轨的空白处 = 选中这条轨，右侧「声音」页定位到这位说话人的卡片（先选中、再处理）。不提供独奏与声像
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
-import type { Project, Track } from "../lib/api";
+import type { Project, Take, Track, TrackKind } from "../lib/api";
+import { blankTrack } from "../lib/tracks";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconMore, IconMusic, IconVolume, IconVolumeOff } from "./Icons";
+import { IconMic, IconMore, IconMusic, IconPlus, IconVolume, IconVolumeOff } from "./Icons";
 import { laneHeight, RULER, trackColor } from "./TimelineCanvas";
 
 interface Props {
@@ -18,6 +19,10 @@ interface Props {
 	/** 选中一条人声轨：右侧打开「声音」页并定位到它 */
 	onEnhance: (trackId: string) => void;
 	selectedTrackId?: string | null;
+	/** 切到录制台，在播放头处录进这一行 */
+	onRecordInto: (trackId: string) => void;
+	/** 选音频文件，放进这一行的播放头处 */
+	onInsertAudio: (trackId: string) => void;
 	onImportMusic: (trackId?: string) => void;
 	onAlignClap?: () => void;
 }
@@ -59,19 +64,44 @@ function Menu({
 	);
 }
 
-/** 人声轨第二行的状态：处理结果与对齐偏移，用人话说 */
-function voiceStatus(track: Track): string {
-	const parts: string[] = [];
-	if (track.enhancedAsset) parts.push(track.useEnhanced ? "已处理" : "成片用原声");
+/** 人声行第二行的状态：几段、处理与转写进度，用人话说 */
+function voiceStatus(project: Project, track: Track): string {
+	if (track.voiceClips.length === 0) return "空行";
+	const takes = track.voiceClips
+		.map((clip) => project.takes.find((take) => take.id === clip.take))
+		.filter((take): take is Take => Boolean(take));
+	const parts = [`${track.voiceClips.length} 段`];
+	if (takes.every((take) => take.enhancedAsset)) parts.push(track.useEnhanced ? "已处理" : "成片用原声");
 	else parts.push("未处理");
-	if (track.words.length > 0) parts.push("已转写");
-	if (track.offset > 0.001) parts.push(`偏移 +${track.offset.toFixed(2)}s`);
+	if (takes.some((take) => take.words.length > 0)) parts.push("已转写");
 	return parts.join(" · ");
 }
 
-export function TrackHeaders({ project, commit, onTranscribe, onEnhance, selectedTrackId, onImportMusic, onAlignClap }: Props) {
+/** 整行人声片段一起挪（多轨对齐微调） */
+function shiftRow(track: Track, delta: number): Track {
+	const earliest = Math.min(...track.voiceClips.map((clip) => clip.start));
+	const by = Math.max(-earliest, delta);
+	return { ...track, voiceClips: track.voiceClips.map((clip) => ({ ...clip, start: clip.start + by })) };
+}
+
+export function TrackHeaders({
+	project,
+	commit,
+	onTranscribe,
+	onEnhance,
+	selectedTrackId,
+	onImportMusic,
+	onAlignClap,
+	onRecordInto,
+	onInsertAudio,
+}: Props) {
 	const [menu, setMenu] = useState<string | null>(null);
-	const multiVoice = project.tracks.filter((track) => track.kind === "voice" && track.asset).length >= 2;
+	const [adding, setAdding] = useState(false);
+	const multiVoice = project.tracks.filter((track) => track.kind === "voice" && track.voiceClips.length > 0).length >= 2;
+	const addTrack = (kind: TrackKind) => {
+		setAdding(false);
+		commit({ ...project, tracks: [...project.tracks, blankTrack(project, kind)] });
+	};
 	const change = (trackId: string, patch: Partial<Track>, coalesce?: string) =>
 		commit(
 			{ ...project, tracks: project.tracks.map((track) => (track.id === trackId ? { ...track, ...patch } : track)) },
@@ -92,36 +122,54 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, selecte
 		<div className="track-headers">
 			<div className="ruler-corner" style={{ height: RULER }}>
 				<span>音轨 ({project.tracks.length})</span>
-				<button
-					type="button"
-					className="ghost small icon-btn"
-					style={{ padding: "1px 6px" }}
-					title="导入背景音乐或音效"
-					onClick={() => onImportMusic()}
-				>
-					<IconMusic size={12} />+ 音乐
-				</button>
+				<div className="menu-anchor">
+					<button
+						type="button"
+						className="ghost small icon-btn"
+						style={{ padding: "1px 6px" }}
+						aria-expanded={adding}
+						title="新建一行人声或音乐"
+						onClick={() => setAdding((value) => !value)}
+					>
+						<IconPlus size={12} /> 新建音轨
+					</button>
+					{adding && (
+						<div className="menu" role="menu" aria-label="新建音轨">
+							<button type="button" role="menuitem" onClick={() => addTrack("voice")}>
+								<IconMic size={12} /> 人声轨（可在里面录音）
+							</button>
+							<button type="button" role="menuitem" onClick={() => addTrack("music")}>
+								<IconMusic size={12} /> 音乐轨
+							</button>
+						</div>
+					)}
+				</div>
 			</div>
 			{project.tracks.map((track) => {
 				const color = trackColor(project, track);
 				const voice = track.kind === "voice";
 				const actions: Array<[string, () => void, boolean?]> = voice
 					? [
-							["转写此轨", () => onTranscribe(track.id)],
+							["在播放头录到这一行", () => onRecordInto(track.id)],
+							["插入音频到这一行…", () => onInsertAudio(track.id)],
+							["转写这一行", () => onTranscribe(track.id)],
 							["声音处理…", () => onEnhance(track.id)],
 							...(multiVoice && onAlignClap ? ([["按拍手自动对齐（多轨同步）", onAlignClap]] as Array<[string, () => void]>) : []),
-							["提前 0.05 秒（多轨对齐）", () => change(track.id, { offset: Math.max(0, track.offset - 0.05) })],
-							["延后 0.05 秒（多轨对齐）", () => change(track.id, { offset: track.offset + 0.05 })],
-							...(track.offset > 0.001 ? ([["对齐偏移归零", () => change(track.id, { offset: 0 })]] as Array<[string, () => void]>) : []),
+							...(track.voiceClips.length > 0
+								? ([
+										["整行提前 0.05 秒（多轨对齐）", () => change(track.id, shiftRow(track, -0.05))],
+										["整行延后 0.05 秒（多轨对齐）", () => change(track.id, shiftRow(track, 0.05))],
+									] as Array<[string, () => void]>)
+								: []),
 						]
 					: [
-							["导入音乐到此轨", () => onImportMusic(track.id)],
+							["插入音乐到这一行…", () => onImportMusic(track.id)],
 							[track.duck ? "关闭人声闪避" : "开启人声闪避", () => change(track.id, { duck: !track.duck })],
 						];
 				actions.push(
-					["上移音轨", () => move(track.id, -1)],
-					["下移音轨", () => move(track.id, 1)],
-					["删除音轨", () => remove(track.id), true],
+					["上移", () => move(track.id, -1)],
+					["下移", () => move(track.id, 1)],
+					["删除这一行", () => remove(track.id), true],
 				);
 				return (
 					<div
@@ -182,7 +230,7 @@ export function TrackHeaders({ project, commit, onTranscribe, onEnhance, selecte
 								{track.gainDb.toFixed(1)}
 							</span>
 						</label>
-						{voice && <div className="th-row th-status muted">{voiceStatus(track)}</div>}
+						{voice && <div className="th-row th-status muted">{voiceStatus(project, track)}</div>}
 					</div>
 				);
 			})}

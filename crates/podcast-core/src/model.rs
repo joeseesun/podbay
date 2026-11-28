@@ -317,11 +317,11 @@ impl Default for Project {
 }
 
 impl Project {
-    /// 人声行（不管有没有内容）
+    /// 有内容的人声行（空行不算：对齐、说话人数、流水线都只关心录了声音的行）
     pub fn voice_tracks(&self) -> impl Iterator<Item = &Track> {
         self.tracks
             .iter()
-            .filter(|track| track.kind == TrackKind::Voice)
+            .filter(|track| track.kind == TrackKind::Voice && !track.voice_clips.is_empty())
     }
 
     pub fn take_index(&self, id: &str) -> Option<usize> {

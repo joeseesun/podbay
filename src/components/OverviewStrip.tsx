@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/peaks 的峰值缓存；依赖 lib/stores 的 playback；依赖 lib/timeline 的 isVoice、sessionToOutput、outputToSession；依赖 lib/theme 的 cssVar 与外观订阅
+ * [INPUT]: 依赖 lib/peaks 的峰值缓存；依赖 lib/stores 的 playback；依赖 lib/timeline 的 placements、clipShift、sessionToOutput、outputToSession；依赖 lib/theme 的 cssVar 与外观订阅
  * [OUTPUT]: 导出 OverviewStrip 全片概览条
  * [POS]: 播控条上方 28px 的整期缩略（DESIGN.md §3.2），剪辑台与发布台常驻。横轴是录音原始时间：已剪区段压暗，章节画刻度，
  *        单击跳转、按住拖动连续定位。时间线收起时，它是唯一的空间定位手段
@@ -10,7 +10,7 @@ import type { Project, Timeline } from "../lib/api";
 import { onPeaks, PEAKS_PER_SECOND, peaksFor } from "../lib/peaks";
 import { playback } from "../lib/stores";
 import { cssVar, useAppearance, useTheme } from "../lib/theme";
-import { isVoice, outputToSession, sessionToOutput } from "../lib/timeline";
+import { clipShift, outputToSession, placements, sessionToOutput } from "../lib/timeline";
 
 const HEIGHT = 28;
 
@@ -23,16 +23,19 @@ interface Props {
 /** 每像素一列：所有人声轨在该时间段内的最大振幅（0–1） */
 function columns(project: Project, total: number, width: number): Float32Array {
 	const out = new Float32Array(width);
-	for (const track of project.tracks.filter(isVoice)) {
-		const asset = track.useEnhanced && track.enhancedAsset ? track.enhancedAsset : track.asset;
-		const peaks = asset ? peaksFor(project.id, asset) : undefined;
+	for (const { track, clip, take } of placements(project)) {
+		const asset = track.useEnhanced && take.enhancedAsset ? take.enhancedAsset : take.asset;
+		const peaks = peaksFor(project.id, asset);
 		if (!peaks || peaks.length === 0) continue;
 		const buckets = peaks.length / 2;
+		const shift = clipShift(clip);
+		const fromBucket = Math.floor(clip.sourceIn * PEAKS_PER_SECOND);
+		const toBucket = Math.min(buckets, Math.ceil(clip.sourceOut * PEAKS_PER_SECOND));
 		for (let x = 0; x < width; x++) {
-			const from = Math.floor(((x / width) * total - track.offset) * PEAKS_PER_SECOND);
-			const to = Math.floor((((x + 1) / width) * total - track.offset) * PEAKS_PER_SECOND);
+			const from = Math.floor(((x / width) * total - shift) * PEAKS_PER_SECOND);
+			const to = Math.floor((((x + 1) / width) * total - shift) * PEAKS_PER_SECOND);
 			let max = 0;
-			for (let b = Math.max(0, from); b < Math.min(buckets, Math.max(from + 1, to)); b++) {
+			for (let b = Math.max(fromBucket, from); b < Math.min(toBucket, Math.max(from + 1, to)); b++) {
 				max = Math.max(max, Math.abs(peaks[b * 2]), Math.abs(peaks[b * 2 + 1]));
 			}
 			out[x] = Math.max(out[x], max / 127);

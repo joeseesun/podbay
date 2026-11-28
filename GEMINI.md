@@ -4,7 +4,7 @@ Tauri 2 + Rust (Edition 2024, cpal, whisper-rs, DeepFilterNet3 0.5.6 via tract, 
 <directory>
 src/ - React 前端：节目库 + 三台工作台（录制/剪辑/发布）、浅色默认的可换主题设计系统、SubCast 风格设置页（3 个子目录：components, lib, styles）
 src-tauri/ - Tauri 桌面宿主、IPC 命令、实时录音/播放引擎、ASR 与 LLM 调度层（1 个子目录：src）
-crates/podcast-core/ - 纯 Rust 音频核心库：非破坏性时间线、混音与试听模式、闪避、变速不变调、去口水词、内置 DeepFilterNet3 降噪、真峰值限幅与字幕导出
+crates/podcast-core/ - 纯 Rust 音频核心库：Take/Track/VoiceClip 片段式节目模型、非破坏性时间线、混音与试听模式、闪避、变速不变调、去口水词、内置 DeepFilterNet3 降噪、真峰值限幅与字幕导出
 design/icon/ - 应用图标的源图与再生成脚本（AI 原图 → 数学 squircle 切边 → macOS 1024 规格）
 crates/rnnoise/ - 嵌入式 RNNoise C/Rust 绑定，为人声降噪提供零外部依赖能力
 </directory>

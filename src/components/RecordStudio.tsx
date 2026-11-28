@@ -27,7 +27,8 @@ import {
 import { clock, db, duration, studioGreeting } from "../lib/format";
 import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
-import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop, IconVolume } from "./Icons";
+import { sessionToOutput } from "../lib/timeline";
+import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconStop, IconVolume, IconX } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
@@ -47,7 +48,13 @@ interface Props {
 	onRecorded: (view: ProjectView, options: RecordedOptions) => void;
 	onSettings: () => void;
 	onPhase?: (phase: RecordPhase) => void;
+	/** 录进哪一行（音轨头「在播放头录到这一行」）；null = 按音源名放到同名行 */
+	targetTrackId?: string | null;
+	onClearTarget?: () => void;
 }
+
+/** 录在哪：接在已有人声之后（默认），或从播放头开始 */
+export type RecordPosition = "append" | "playhead";
 
 export type RecordPhase = "setup" | "recording" | "stopping";
 type Phase = RecordPhase;
@@ -93,7 +100,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 	return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
 }
 
-export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onPhase }: Props) {
+export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onPhase, targetTrackId = null, onClearTarget }: Props) {
 	const script = project.script ?? "";
 	const hasScript = script.trim().length > 0;
 	const [stageTab, setStageTab] = useState<StageTab>(() => initialStageFor(script));
@@ -108,8 +115,13 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const [silentSeconds, setSilentSeconds] = useState<number[]>([]);
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
-	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.asset);
-	const [position, setPosition] = useState<"start" | "playhead">("start");
+	const hasVoice = project.tracks.some((track) => track.kind === "voice" && track.voiceClips.length > 0);
+	const targetTrack = project.tracks.find((track) => track.id === targetTrackId && track.kind === "voice") ?? null;
+	const [position, setPosition] = useState<RecordPosition>(targetTrackId ? "playhead" : "append");
+	// 从音轨头点「录到这一行」进来：默认从播放头录
+	useEffect(() => {
+		if (targetTrackId) setPosition("playhead");
+	}, [targetTrackId]);
 	const [playAlong, setPlayAlong] = useState(false);
 	const [preroll, setPreroll] = useState(false);
 	const [autoTranscribe, setAutoTranscribeState] = useState<boolean>(() => stored("studio.autoTranscribe", true));
@@ -465,8 +477,10 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						return null;
 					});
 				}
-				const at = position === "playhead" ? playback.get().time : 0;
-				const useRetro = includeRetro && (!hasVoice || position === "start") && buffered >= 1;
+				// 接着录：接在目标行（没指定就是全部人声）的末尾
+				const rowEnd = targetTrack ? Math.max(0, ...targetTrack.voiceClips.map((clip) => clip.start + clip.sourceOut - clip.sourceIn)) : null;
+				const at = position === "playhead" ? playback.get().time : rowEnd !== null ? sessionToOutput(timeline, rowEnd) : timeline.voiceDuration;
+				const useRetro = includeRetro && (!hasVoice || position === "append") && buffered >= 1;
 				const retroSecs = useRetro ? Math.min(60, buffered) : 0;
 				const offset = await api.startRecording({
 					projectId: project.id,
@@ -476,6 +490,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					monitor: false,
 					promptSource: promptSourceRef.current,
 					includeRetro: useRetro,
+					trackId: targetTrack?.id ?? null,
 				});
 				recordOffsetRef.current = offset;
 				if (useRetro && retroSecs > 0) {
@@ -501,7 +516,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				setRehearsing(false);
 				setPhase("recording");
 			}),
-		[buffered, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id],
+		[buffered, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id, targetTrack, timeline],
 	);
 
 	useEffect(() => {
@@ -1004,6 +1019,14 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							</button>
 						</div>
 					)}
+					{!recordingNow && targetTrack && (
+						<span className="chip active record-target" title="录完放进这一行">
+							录到「{targetTrack.name}」
+							<button type="button" className="ghost icon" aria-label="不指定行" onClick={onClearTarget}>
+								<IconX size={11} />
+							</button>
+						</span>
+					)}
 					{!recordingNow && sources.length > 0 && (
 						<label
 							className="mic-gain-inline"
@@ -1112,7 +1135,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					{phase === "stopping" && <span className="muted">正在写入并对齐音轨…</span>}
 				</div>
 				<div className="studio-foot-right">
-					{phase === "setup" && buffered >= 10 && (!hasVoice || position === "start") ? (
+					{phase === "setup" && buffered >= 10 && (!hasVoice || position === "append") ? (
 						<label
 							className={`retro-switch small-text ${includeRetro ? "active" : ""}`}
 							title="试音监听时内存已自动缓存最近 60 秒；开启后开录会把这段写到录音开头并保持多轨对齐"

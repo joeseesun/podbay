@@ -1,8 +1,8 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceParts；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
+ * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceClips；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
  * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
  * [POS]: 多轨波形画布，支持剪辑后/原始双视图、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪；
- *        点人声波形选中所在片段（同时照常定位播放头），画片段分界、选中描边与淡入淡出斜线
+ *        人声行按 VoiceClip 一块块画：底色、窗口内波形、分界、选中描边、淡入淡出斜线；点人声波形选中所在片段（同时照常定位播放头）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,7 +12,7 @@ import { onPeaks, PEAKS_PER_SECOND, peaksFor } from "../lib/peaks";
 import { playback } from "../lib/stores";
 import { cssVar, useAppearance, useTheme } from "../lib/theme";
 import { contentEnd, outputToSession, sessionToOutput } from "../lib/timeline";
-import { type PartRef, partAt, voiceParts } from "../lib/voiceParts";
+import { type ClipRef, clipAt } from "../lib/voiceClips";
 import type { ProjectHandle } from "../lib/useProject";
 
 export const RULER = 28;
@@ -50,8 +50,8 @@ interface Props {
 	selectedClip: string | null;
 	setSelectedClip: (id: string | null) => void;
 	/** 选中的人声片段；点人声波形即选中所在那一段 */
-	selectedPart: PartRef | null;
-	setSelectedPart: (part: PartRef | null) => void;
+	selectedVoiceClip: ClipRef | null;
+	setSelectedVoiceClip: (clip: ClipRef | null) => void;
 	onSeek: (output: number) => void;
 	commit: ProjectHandle["commit"];
 	follow: boolean;
@@ -130,7 +130,7 @@ export function TimelineCanvas(props: Props) {
 		if (!canvas) return;
 		const context = canvas.getContext("2d");
 		if (!context) return;
-		const { project, timeline, mode, pps, selectedClip, selectedPart } = latest.current;
+		const { project, timeline, mode, pps, selectedClip, selectedVoiceClip } = latest.current;
 		const { width, scroll } = size.current;
 		const height = RULER + project.tracks.reduce((sum, track) => sum + laneHeight(track), 0);
 		const ratio = window.devicePixelRatio || 1;
@@ -189,99 +189,105 @@ export function TimelineCanvas(props: Props) {
 			const alpha = audible ? 0.92 : 0.28;
 			if (track.kind === "voice") {
 				voiceBottom = top + lane;
-				const asset = track.useEnhanced && track.enhancedAsset ? track.enhancedAsset : track.asset;
-				const peaks = asset ? peaksFor(project.id, asset) : undefined;
 				const middle = top + lane / 2;
 				const amplitude = lane / 2 - 8;
-				for (const word of track.words) {
-					if (!word.filler || (word.deleted && mode === "edited")) continue;
-					const x0 = sessionToView(track.offset + word.start) * pps - scroll;
-					const x1 = sessionToView(track.offset + word.end) * pps - scroll;
-					if (x1 < 0 || x0 > width) continue;
-					context.fillStyle = word.deleted ? "rgba(248,113,113,0.2)" : "rgba(251,191,36,0.18)";
+				const span = 1 / pps;
+				if (track.voiceClips.length === 0) {
+					context.fillStyle = light ? "#8b8a85" : "#6b6b76";
+					context.fillText("空行：点「⋯」录音或插入音频", 10, middle - 6);
+				}
+				// 每个片段一块：底色、窗口内波形、口水词高亮、分界、选中描边、淡入淡出斜线、字
+				for (const clip of track.voiceClips) {
+					const take = project.takes.find((item) => item.id === clip.take);
+					const shift = clip.start - clip.sourceIn;
+					const end = clip.start + (clip.sourceOut - clip.sourceIn);
+					const x0 = sessionToView(clip.start) * pps - scroll;
+					const x1 = sessionToView(end) * pps - scroll;
+					if (x1 < 0 || x0 > width || !take) continue;
+					const chosen = selectedVoiceClip?.trackId === track.id && selectedVoiceClip.clipId === clip.id;
+					context.fillStyle = hexAlpha(color, chosen ? 0.16 : audible ? 0.07 : 0.03);
 					context.fillRect(x0, top + 2, Math.max(2, x1 - x0), lane - 4);
-				}
-				if (peaks && peaks.length > 0) {
-					const buckets = peaks.length / 2;
-					const grad = context.createLinearGradient(0, top + 6, 0, top + lane - 6);
-					grad.addColorStop(0, hexAlpha(color, alpha * 0.72));
-					grad.addColorStop(0.5, hexAlpha(color, alpha));
-					grad.addColorStop(1, hexAlpha(color, alpha * 0.72));
-					context.fillStyle = grad;
-					const span = 1 / pps;
-					for (let x = 0; x < width; x++) {
-						const view = (scroll + x) / pps;
-						if (mode === "edited" && view >= timeline.voiceDuration) break;
-						const local = viewToSession(view) - track.offset;
-						if (local < 0 || local >= track.duration) continue;
-						const first = Math.floor(local * PEAKS_PER_SECOND);
-						const last = Math.min(buckets, Math.max(first + 1, Math.floor((local + span) * PEAKS_PER_SECOND)));
-						let low = 0;
-						let high = 0;
-						for (let index = first; index < last; index++) {
-							const a = peaks[index * 2];
-							const b = peaks[index * 2 + 1];
-							if (a < low) low = a;
-							if (b > high) high = b;
-						}
-						const y0 = middle - (high / 127) * amplitude;
-						const y1 = middle - (low / 127) * amplitude;
-						context.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+					for (const word of take.words) {
+						if (!word.filler || (word.deleted && mode === "edited")) continue;
+						if (word.start < clip.sourceIn || word.start >= clip.sourceOut) continue;
+						const w0 = sessionToView(shift + word.start) * pps - scroll;
+						const w1 = sessionToView(shift + word.end) * pps - scroll;
+						context.fillStyle = word.deleted ? "rgba(248,113,113,0.2)" : "rgba(251,191,36,0.18)";
+						context.fillRect(w0, top + 2, Math.max(2, w1 - w0), lane - 4);
 					}
-				} else {
-					context.fillStyle = "#5b6b84";
-					context.fillText(asset ? "加载波形…" : "无音频", 10, middle - 6);
-				}
-				// 人声片段：选中段铺底色描边，分界画竖线，淡入淡出画斜线
-				const parts = voiceParts(track);
-				for (const part of parts) {
-					const x0 = sessionToView(track.offset + part.start) * pps - scroll;
-					const x1 = sessionToView(track.offset + part.end) * pps - scroll;
-					if (x1 < 0 || x0 > width) continue;
-					const chosen = selectedPart?.trackId === track.id && selectedPart.partId === part.id;
+					const asset = track.useEnhanced && take.enhancedAsset ? take.enhancedAsset : take.asset;
+					const peaks = peaksFor(project.id, asset);
+					if (peaks && peaks.length > 0) {
+						const buckets = peaks.length / 2;
+						const grad = context.createLinearGradient(0, top + 6, 0, top + lane - 6);
+						grad.addColorStop(0, hexAlpha(color, alpha * 0.72));
+						grad.addColorStop(0.5, hexAlpha(color, alpha));
+						grad.addColorStop(1, hexAlpha(color, alpha * 0.72));
+						context.fillStyle = grad;
+						for (let x = Math.max(0, Math.floor(x0)); x < Math.min(width, Math.ceil(x1)); x++) {
+							const view = (scroll + x) / pps;
+							if (mode === "edited" && view >= timeline.voiceDuration) break;
+							const local = viewToSession(view) - shift;
+							if (local < clip.sourceIn || local >= clip.sourceOut) continue;
+							const first = Math.floor(local * PEAKS_PER_SECOND);
+							const last = Math.min(buckets, Math.max(first + 1, Math.floor((local + span) * PEAKS_PER_SECOND)));
+							let low = 0;
+							let high = 0;
+							for (let index = first; index < last; index++) {
+								const a = peaks[index * 2];
+								const b = peaks[index * 2 + 1];
+								if (a < low) low = a;
+								if (b > high) high = b;
+							}
+							const y0 = middle - (high / 127) * amplitude;
+							const y1 = middle - (low / 127) * amplitude;
+							context.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+						}
+					} else {
+						context.fillStyle = "#5b6b84";
+						context.fillText("加载波形…", Math.max(4, x0 + 6), middle - 6);
+					}
+					context.fillStyle = light ? "rgba(24,24,27,0.45)" : "rgba(255,255,255,0.5)";
+					context.fillRect(Math.round(x0), top + 2, 1, lane - 4);
+					context.fillRect(Math.round(x1) - 1, top + 2, 1, lane - 4);
 					if (chosen) {
-						context.fillStyle = hexAlpha(color, 0.14);
-						context.fillRect(x0, top + 2, Math.max(2, x1 - x0), lane - 4);
-						context.strokeStyle = hexAlpha(color, 0.9);
+						context.strokeStyle = hexAlpha(color, 0.95);
 						context.lineWidth = 1.5;
 						context.strokeRect(x0 + 0.75, top + 2.75, Math.max(2, x1 - x0) - 1.5, lane - 5.5);
 					}
-					if (part.start > 0.001 && x0 >= 0) {
-						context.fillStyle = light ? "rgba(24,24,27,0.55)" : "rgba(255,255,255,0.6)";
-						context.fillRect(Math.round(x0), top + 2, 1.5, lane - 4);
-					}
 					context.strokeStyle = light ? "rgba(24,24,27,0.5)" : "rgba(255,255,255,0.55)";
 					context.lineWidth = 1;
-					if (part.fadeIn > 0) {
-						const fx = sessionToView(track.offset + part.start + part.fadeIn) * pps - scroll;
+					if (clip.fadeIn > 0) {
+						const fx = sessionToView(clip.start + clip.fadeIn) * pps - scroll;
 						context.beginPath();
 						context.moveTo(x0, top + lane - 3);
 						context.lineTo(fx, top + 3);
 						context.stroke();
 					}
-					if (part.fadeOut > 0) {
-						const fx = sessionToView(track.offset + part.end - part.fadeOut) * pps - scroll;
+					if (clip.fadeOut > 0) {
+						const fx = sessionToView(end - clip.fadeOut) * pps - scroll;
 						context.beginPath();
 						context.moveTo(fx, top + 3);
 						context.lineTo(x1, top + lane - 3);
 						context.stroke();
 					}
-				}
-				if (pps >= 60) {
-					context.font = "12px 'Noto Sans SC', -apple-system, sans-serif";
-					context.textBaseline = "bottom";
-					let lastRight = -1;
-					for (const word of track.words) {
-						if (word.deleted && mode === "edited") continue;
-						const x0 = sessionToView(track.offset + word.start) * pps - scroll;
-						if (x0 > width) break;
-						if (x0 < -40 || x0 < lastRight) continue;
-						context.fillStyle = word.deleted ? "#f87171" : word.filler ? (light ? "#b45309" : "#fbbf24") : light ? "#334155" : "#cbd5e1";
-						context.fillText(word.text, x0, top + lane - 3);
-						lastRight = x0 + context.measureText(word.text).width + 2;
+					if (pps >= 60) {
+						context.font = "12px 'Noto Sans SC', -apple-system, sans-serif";
+						context.textBaseline = "bottom";
+						let lastRight = -1;
+						for (const word of take.words) {
+							if (word.deleted && mode === "edited") continue;
+							if (word.start < clip.sourceIn || word.start >= clip.sourceOut) continue;
+							const wx = sessionToView(shift + word.start) * pps - scroll;
+							if (wx > width) break;
+							if (wx < -40 || wx < lastRight) continue;
+							context.fillStyle = word.deleted ? "#f87171" : word.filler ? (light ? "#b45309" : "#fbbf24") : light ? "#334155" : "#cbd5e1";
+							context.fillText(word.text, wx, top + lane - 3);
+							lastRight = wx + context.measureText(word.text).width + 2;
+						}
+						context.font = "11px 'JetBrains Mono', monospace";
+						context.textBaseline = "top";
 					}
-					context.font = "11px 'JetBrains Mono', monospace";
-					context.textBaseline = "top";
 				}
 			} else {
 				track.clips.forEach((original) => {
@@ -547,19 +553,15 @@ export function TimelineCanvas(props: Props) {
 					const kind = x - x0 < 8 ? "left" : x1 - x < 8 ? "right" : "move";
 					drag.current = { kind, startX: x, anchor: view, moved: false, trackIndex, clip };
 					latest.current.setSelectedClip(clip.id);
-					latest.current.setSelectedPart(null);
+					latest.current.setSelectedVoiceClip(null);
 					dirty.current.base = true;
 					return;
 				}
 			}
 		}
 		latest.current.setSelectedClip(null);
-		if (track?.kind === "voice") {
-			const local = viewToSession(view) - track.offset;
-			latest.current.setSelectedPart({ trackId: track.id, partId: partAt(track, local).id });
-		} else {
-			latest.current.setSelectedPart(null);
-		}
+		const hit = track?.kind === "voice" ? clipAt(track, viewToSession(view)) : undefined;
+		latest.current.setSelectedVoiceClip(track && hit ? { trackId: track.id, clipId: hit.id } : null);
 		drag.current = { kind: "select", startX: x, anchor: view, moved: false };
 	};
 

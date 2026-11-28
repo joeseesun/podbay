@@ -67,7 +67,7 @@ export function NotesPanel({
 	const [style, setStyle] = useState<ShowNotesStyle>("xiaoyuzhou");
 	const [viewMode, setViewMode] = useState<"preview" | "edit">("preview");
 	const [copied, setCopied] = useState(false);
-	const transcribed = project.tracks.some((track) => track.words.length > 0);
+	const transcribed = project.takes.some((take) => take.words.length > 0);
 	const content = project.showNotes ?? "";
 	const extractedChapters = useMemo(() => extractChaptersFromNotes(content), [content]);
 

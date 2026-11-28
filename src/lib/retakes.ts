@@ -62,7 +62,7 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 		let beforeEnd = -1;
 		for (let i = 0; i < merged.length; i++) {
 			if (merged[i].start > mTime + 0.15) break;
-			const w = project.tracks[merged[i].track].words[merged[i].index];
+			const w = project.takes[merged[i].take].words[merged[i].index];
 			if (w.deleted && merged[i].start >= mTime - 0.05) continue;
 			beforeEnd = i;
 		}
@@ -72,7 +72,7 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 		const afterStart = beforeEnd + 1;
 		let afterNorm = "";
 		for (let i = afterStart; i < Math.min(merged.length, afterStart + 14); i++) {
-			const w = project.tracks[merged[i].track].words[merged[i].index];
+			const w = project.takes[merged[i].take].words[merged[i].index];
 			if (w.deleted) continue;
 			afterNorm += normalizeToken(w.text);
 			if (afterNorm.length >= 6) break;
@@ -94,7 +94,7 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 			for (let i = beforeEnd; i >= windowStart; i--) {
 				let chunk = "";
 				for (let j = i; j <= beforeEnd && chunk.length < prefixLen + 2; j++) {
-					chunk += normalizeToken(project.tracks[merged[j].track].words[merged[j].index].text);
+					chunk += normalizeToken(project.takes[merged[j].take].words[merged[j].index].text);
 					if (chunk.startsWith(prefix)) {
 						startIdx = i;
 						matchedByPrefix = true;
@@ -112,7 +112,7 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 				const prev = merged[i - 1];
 				const curr = merged[i];
 				if (mTime - prev.start > 15.0) break;
-				const prevText = project.tracks[prev.track].words[prev.index].text;
+				const prevText = project.takes[prev.take].words[prev.index].text;
 				const gap = curr.start - prev.end;
 				if (SENTENCE_END.test(prevText) || gap >= 0.7) {
 					startIdx = i;
@@ -124,12 +124,12 @@ export function detectRetakes(project: Project): RetakeCandidate[] {
 
 		const slice = merged.slice(startIdx, beforeEnd + 1);
 		if (slice.length === 0) continue;
-		const wordKeys: Array<[number, number]> = slice.map((w) => [w.track, w.index]);
+		const wordKeys: Array<[number, number]> = slice.map((w) => [w.take, w.index]);
 		const snippet = slice
-			.map((w) => project.tracks[w.track].words[w.index].text)
+			.map((w) => project.takes[w.take].words[w.index].text)
 			.join("")
 			.trim();
-		const alreadyCut = slice.every((w) => project.tracks[w.track].words[w.index].deleted);
+		const alreadyCut = slice.every((w) => project.takes[w.take].words[w.index].deleted);
 		out.push({
 			marker,
 			span: { start: slice[0].start, end: Math.max(slice[slice.length - 1].end, mTime) },

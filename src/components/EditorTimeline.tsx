@@ -1,18 +1,18 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,useProject,voiceParts}、ClipInspector、VoicePartInspector、TrackHeaders、TimelineCanvas 与 Icons
+ * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、ClipInspector、VoiceClipInspector、TrackHeaders、TimelineCanvas 与 Icons
  * [OUTPUT]: 导出 EditorTimeline 可拖拽高度的多轨时间线面板组件
  * [POS]: Editor 底部波形工作区，封装高度分隔条、视图切换、选区/音乐片段/人声片段检查器与画布联动；把 Editor 选中的人声轨转交给音轨头高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import type { Clip, Project, Span, Timeline, Track, VoicePart } from "../lib/api";
+import type { Clip, Project, Span, Take, Timeline, Track, VoiceClip } from "../lib/api";
 import { duration } from "../lib/format";
-import type { PartRef } from "../lib/voiceParts";
+import type { ClipRef } from "../lib/voiceClips";
 import type { ProjectHandle } from "../lib/useProject";
 import { ClipInspector } from "./ClipInspector";
 import { IconMaximize, IconPlay } from "./Icons";
 import { TimelineCanvas, type ViewMode } from "./TimelineCanvas";
 import { TrackHeaders } from "./TrackHeaders";
-import { VoicePartInspector } from "./VoicePartInspector";
+import { VoiceClipInspector } from "./VoiceClipInspector";
 
 interface Props {
 	project: Project;
@@ -26,11 +26,13 @@ interface Props {
 	selection: Span | null;
 	selectedClip: string | null;
 	clipInfo: { track: Track; clip: Clip } | null;
-	selectedPart: PartRef | null;
-	partInfo: { track: Track; part: VoicePart } | null;
-	onSelectedPart: (part: PartRef | null) => void;
-	onSplitPart: () => void;
-	onCutPart: () => void;
+	selectedVoiceClip: ClipRef | null;
+	voiceClipInfo: { track: Track; clip: VoiceClip; take: Take } | null;
+	onSelectedVoiceClip: (clip: ClipRef | null) => void;
+	onSplitVoiceClip: () => void;
+	onDeleteVoiceClip: () => void;
+	onRecordInto: (trackId: string) => void;
+	onInsertAudio: (trackId: string) => void;
 	commit: ProjectHandle["commit"];
 	onStartResize: (event: React.MouseEvent) => void;
 	onResetHeight: () => void;
@@ -65,11 +67,13 @@ export function EditorTimeline({
 	follow,
 	selection,
 	selectedClip,
-	selectedPart,
-	partInfo,
-	onSelectedPart,
-	onSplitPart,
-	onCutPart,
+	selectedVoiceClip,
+	voiceClipInfo,
+	onSelectedVoiceClip,
+	onSplitVoiceClip,
+	onDeleteVoiceClip,
+	onRecordInto,
+	onInsertAudio,
 	clipInfo,
 	commit,
 	onStartResize,
@@ -153,18 +157,19 @@ export function EditorTimeline({
 							onDelete={onDeleteClip}
 						/>
 					)}
-					{partInfo && (
-						<VoicePartInspector
+					{voiceClipInfo && (
+						<VoiceClipInspector
 							project={project}
-							track={partInfo.track}
-							part={partInfo.part}
+							track={voiceClipInfo.track}
+							clip={voiceClipInfo.clip}
+							take={voiceClipInfo.take}
 							commit={commit}
-							onSplit={onSplitPart}
-							onCut={onCutPart}
+							onSplit={onSplitVoiceClip}
+							onDelete={onDeleteVoiceClip}
 						/>
 					)}
 					<div className="spacer" />
-					{!clipInfo && !partInfo && !selection && (
+					{!clipInfo && !voiceClipInfo && !selection && (
 						<span className="muted small-text">点人声波形选中一段 · S 拆分 · ⌘滚轮缩放 · 点红色标尺恢复剪辑</span>
 					)}
 				</div>
@@ -177,6 +182,8 @@ export function EditorTimeline({
 						selectedTrackId={selectedTrackId}
 						onImportMusic={onImportMusic}
 						onAlignClap={onAlignClap}
+						onRecordInto={onRecordInto}
+						onInsertAudio={onInsertAudio}
 					/>
 					{project.tracks.length > 0 ? (
 						<TimelineCanvas
@@ -190,8 +197,8 @@ export function EditorTimeline({
 							setSelection={onSelection}
 							selectedClip={selectedClip}
 							setSelectedClip={onSelectedClip}
-							selectedPart={selectedPart}
-							setSelectedPart={onSelectedPart}
+							selectedVoiceClip={selectedVoiceClip}
+							setSelectedVoiceClip={onSelectedVoiceClip}
 							onSeek={onSeek}
 							commit={commit}
 							follow={follow}
