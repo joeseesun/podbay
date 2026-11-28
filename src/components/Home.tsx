@@ -6,24 +6,25 @@
  *        每期有声节目展示确定性声纹画缩略图（PRODUCT.md §8.2），支持画风切换与 1600px PNG 导出。节目阶段由摘要推导（空白 / 已录制 / 已转写），环境问题只在异常时出现一行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary, type VoiceprintFeatures } from "../lib/api";
+import { type AppInfo, api, errorText, type ModelInfo, type ProjectSummary, type ProjectView, type Settings, type ShowLibrary, type TrashedProject, type VoiceprintFeatures } from "../lib/api";
+import { asrReady, llmReady } from "../lib/ai";
 import { useCommand } from "../lib/commands";
 import { clock, friendlyDate, isLateNight } from "../lib/format";
 import { notify } from "../lib/notify";
 import { saveVoiceprintStyle, storedVoiceprintStyle, type VoiceprintStyle, voiceprintPng } from "../lib/voiceprint";
 import { IconBookmark, IconFileText, IconFolder, IconMic, IconMore, IconPencil, IconPlus, IconSearch, IconSettings, IconTrash, IconUpload, IconWaveform } from "./Icons";
-import { asrReady, llmReady } from "../lib/ai";
 import type { SettingsLink } from "./SettingsView";
+import { TrashView } from "./TrashView";
 import { VoiceprintModal, VoiceprintThumb } from "./VoiceprintModal";
 import type { Stage } from "./WorkbenchBar";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
 
 type SortKey = "updated" | "name" | "duration";
-type FilterKey = "all" | "recorded" | "transcribed";
+type FilterKey = "all" | "recorded" | "transcribed" | "trash";
 type Phase = "empty" | "recorded" | "transcribed";
 
 /** 阶段只按事实说：录了没有、转写了没有 */
@@ -233,12 +234,33 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 	useCommand("import", busy ? null : () => void quickImport());
 
 	/* ---------- 行操作：原生右键菜单 ---------- */
+	/* ---------- 删除：先进「最近删除」，吐司里能撤销，不再弹确认 ---------- */
+	const [trash, setTrash] = useState<TrashedProject[] | null>(null);
+	const refreshTrash = useCallback(() => {
+		api
+			.listTrash()
+			.then(setTrash)
+			.catch(() => setTrash([]));
+	}, []);
+	useEffect(refreshTrash, []);
 	const remove = async (project: ProjectSummary) => {
-		const confirmed = await ask(`「${project.name}」会移到废纸篓。`, { title: "删除这期节目？", kind: "warning", okLabel: "移到废纸篓" });
-		if (!confirmed) return;
 		try {
 			await api.deleteProject(project.id);
 			void refresh();
+			refreshTrash();
+			notify(`已移到最近删除：「${project.name}」`, {
+				action: {
+					label: "撤销",
+					run: () =>
+						void api
+							.restoreProject(project.id)
+							.then(() => {
+								void refresh();
+								refreshTrash();
+							})
+							.catch(fail),
+				},
+			});
 		} catch (failure) {
 			fail(failure);
 		}
@@ -282,7 +304,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					: []),
 				await MenuItem.new({ text: "在访达中显示", action: () => void reveal(project) }),
 				await PredefinedMenuItem.new({ item: "Separator" }),
-				await MenuItem.new({ text: "移到废纸篓…", action: () => void remove(project) }),
+				await MenuItem.new({ text: "删除", action: () => void remove(project) }),
 			];
 			const menu = await Menu.new({ items });
 			await menu.popup();
@@ -330,7 +352,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					? { text: "未配置 AI", section: "ai" }
 					: null;
 
-	const FILTERS: Array<[FilterKey, string]> = [
+	const FILTERS: Array<[Exclude<FilterKey, "trash">, string]> = [
 		["all", "全部节目"],
 		["recorded", "未转写"],
 		["transcribed", "已转写"],
@@ -400,6 +422,19 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							<span className="sidebar-count">{counts[id]}</span>
 						</button>
 					))}
+					<button
+						type="button"
+						className={`sidebar-nav-item subtle ${filter === "trash" ? "active" : ""}`}
+						aria-current={filter === "trash" ? "page" : undefined}
+						onClick={() => {
+							setFilter("trash");
+							refreshTrash();
+						}}
+					>
+						<IconTrash size={13} />
+						<span>最近删除</span>
+						{trash && trash.length > 0 && <span className="sidebar-count">{trash.length}</span>}
+					</button>
 				</nav>
 				<div className="sidebar-footer">
 					{issue && (
@@ -421,7 +456,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 
 			<div className="home-main">
 				<header className="home-header" data-tauri-drag-region>
-					<h1 data-tauri-drag-region>{FILTERS.find(([id]) => id === filter)?.[1]}</h1>
+					<h1 data-tauri-drag-region>{filter === "trash" ? "最近删除" : FILTERS.find(([id]) => id === filter)?.[1]}</h1>
 					{/* 深夜的一句问候放在节目库，不打扰录制台 */}
 					{isLateNight(new Date()) && <span className="home-greeting muted small-text">夜深了，慢慢说</span>}
 					<div className="spacer" data-tauri-drag-region />
@@ -442,6 +477,16 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 				</header>
 
 				<main className="home-content">
+					{filter === "trash" ? (
+						<TrashView
+							items={trash}
+							onChanged={() => {
+								void refresh();
+								refreshTrash();
+							}}
+						/>
+					) : (
+					<>
 					{showSections && (
 						<section className="home-block">
 							<h2 className="home-caption">新建</h2>
@@ -571,7 +616,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 												<button type="button" className="ghost icon" title="重命名" aria-label={`重命名「${project.name}」`} onClick={() => startRename(project)}>
 													<IconPencil size={14} />
 												</button>
-												<button type="button" className="ghost icon" title="移到废纸篓" aria-label={`删除「${project.name}」`} onClick={() => void remove(project)}>
+												<button type="button" className="ghost icon" title="删除（可在最近删除里恢复）" aria-label={`删除「${project.name}」`} onClick={() => void remove(project)}>
 													<IconTrash size={14} />
 												</button>
 												<button type="button" className="ghost icon" title="更多" aria-label="更多操作" onClick={(event) => void contextMenu(event, project)}>
@@ -584,6 +629,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							</div>
 						)}
 					</section>
+					</>
+					)}
 				</main>
 			</div>
 

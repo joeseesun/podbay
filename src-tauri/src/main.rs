@@ -32,6 +32,7 @@ mod soundcheck;
 mod state;
 mod store;
 mod tasks;
+mod trash;
 
 use tauri::Manager;
 
@@ -63,7 +64,11 @@ fn main() {
             commands::open_project,
             commands::close_project,
             commands::update_project,
-            commands::delete_project,
+            trash::delete_project,
+            trash::list_trash,
+            trash::restore_project,
+            trash::purge_project,
+            trash::empty_trash,
             commands::rename_project,
             commands::project_dir,
             show_commands::list_shows,

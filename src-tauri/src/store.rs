@@ -113,6 +113,22 @@ pub struct ProjectSummary {
     pub show_id: String,
 }
 
+/// 一个节目目录的摘要；目录里没有 project.json 或读不出就是 None
+pub fn summary(dir: &Path) -> Option<ProjectSummary> {
+    let project = load(dir).ok()?;
+    Some(ProjectSummary {
+        duration: project.session_duration(),
+        tracks: project.tracks.len(),
+        transcribed: project.takes.iter().any(|take| !take.words.is_empty()),
+        id: dir.file_name()?.to_string_lossy().into_owned(),
+        show_id: project.show_id,
+        name: project.name,
+        created_at: project.created_at,
+        updated_at: project.updated_at,
+    })
+}
+
+/// 节目库根目录下的全部节目。`.trash` 等没有 project.json 的目录自然被跳过
 pub fn list(root: &Path) -> Vec<ProjectSummary> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
@@ -120,19 +136,7 @@ pub fn list(root: &Path) -> Vec<ProjectSummary> {
     let mut out: Vec<ProjectSummary> = entries
         .flatten()
         .filter(|entry| entry.path().join(PROJECT_FILE).is_file())
-        .filter_map(|entry| {
-            let project = load(&entry.path()).ok()?;
-            Some(ProjectSummary {
-                duration: project.session_duration(),
-                tracks: project.tracks.len(),
-                transcribed: project.takes.iter().any(|take| !take.words.is_empty()),
-                id: entry.file_name().to_string_lossy().into_owned(),
-                show_id: project.show_id,
-                name: project.name,
-                created_at: project.created_at,
-                updated_at: project.updated_at,
-            })
-        })
+        .filter_map(|entry| summary(&entry.path()))
         .collect();
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     out

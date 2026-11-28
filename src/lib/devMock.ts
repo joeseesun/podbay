@@ -7,7 +7,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { AiCatalog, AppInfo, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
+import type { AiCatalog, AppInfo, TrashedProject, BuiltinMusicTrack, ModelInfo, Project, ProjectSummary, ProjectView, Settings, Show, ShowLibrary, VoiceprintFeatures, Word } from "./api";
 import { take, voiceTrack } from "./fixtures";
 import { DEFAULT_ENHANCE } from "./tracks";
 import { mulberry32 } from "./voiceprint";
@@ -120,6 +120,8 @@ const aiCatalog: AiCatalog = {
 		{ id: "kimi", name: "Kimi CLI", canPrepare: false },
 	],
 };
+
+const trashed: TrashedProject[] = [];
 
 let mockSpeed = 1;
 
@@ -274,7 +276,26 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		settings = { ...(args.settings as Settings), agents: settings.agents, agentsDisconnected: settings.agentsDisconnected };
 		return settings;
 	},
-	list_projects: () => projects,
+	list_projects: () => [...projects],
+	delete_project: (args) => {
+		const index = projects.findIndex((p) => p.id === args.id);
+		if (index >= 0) trashed.unshift({ ...projects.splice(index, 1)[0], deletedAt: new Date().toISOString() });
+	},
+	list_trash: () => [...trashed],
+	restore_project: (args) => {
+		const index = trashed.findIndex((p) => p.id === args.id);
+		if (index >= 0) {
+			const { deletedAt: _, ...project } = trashed.splice(index, 1)[0];
+			projects.unshift(project);
+		}
+	},
+	purge_project: (args) => {
+		const index = trashed.findIndex((p) => p.id === args.id);
+		if (index >= 0) trashed.splice(index, 1);
+	},
+	empty_trash: () => {
+		trashed.length = 0;
+	},
 	list_shows: () => showLibrary,
 	ai_compose: (args) =>
 		args.kind === "outline"

@@ -143,6 +143,11 @@ export interface ProjectView {
 	timeline: Timeline;
 }
 
+/** 「最近删除」里的一期：摘要 + 删除时间（RFC 3339） */
+export interface TrashedProject extends ProjectSummary {
+	deletedAt: string;
+}
+
 export interface ProjectSummary {
 	id: string;
 	name: string;
@@ -553,7 +558,12 @@ export const api = {
 	openProject: (id: string) => invoke<ProjectView>("open_project", { id }),
 	closeProject: (id: string) => invoke<void>("close_project", { id }),
 	updateProject: (project: Project) => invoke<Timeline>("update_project", { project }),
+	/** 移到「最近删除」，30 天内可恢复 */
 	deleteProject: (id: string) => invoke<void>("delete_project", { id }),
+	listTrash: () => invoke<TrashedProject[]>("list_trash"),
+	restoreProject: (id: string) => invoke<void>("restore_project", { id }),
+	purgeProject: (id: string) => invoke<void>("purge_project", { id }),
+	emptyTrash: () => invoke<void>("empty_trash"),
 	renameProject: (id: string, name: string) => invoke<void>("rename_project", { id, name }),
 	projectDir: (id: string) => invoke<string>("project_dir", { id }),
 	listShows: () => invoke<ShowLibrary>("list_shows"),

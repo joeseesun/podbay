@@ -125,13 +125,6 @@ pub fn update_project(state: State<'_, AppState>, project: Project) -> CmdResult
     state.update(project).or_fail()
 }
 
-#[tauri::command(async)]
-pub fn delete_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    let dir = state.project_dir(&id).or_fail()?;
-    state.close(&id);
-    trash::delete(&dir).map_err(|error| format!("移到废纸篓失败: {error}"))
-}
-
 /// 改节目名。节目开着就经 mutate 落盘并通知窗口，没开就直接改磁盘上的 project.json
 #[tauri::command(async)]
 pub fn rename_project(app: AppHandle, id: String, name: String) -> CmdResult<()> {
