@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 lib/api、lib/format、lib/peaks、lib/stores、lib/timeline、lib/voiceClips；依赖 lib/theme 的 cssVar 与外观订阅（明暗或强调色变化即重绘）
  * [OUTPUT]: 导出 TimelineCanvas 组件、ViewMode 类型及轨道高度/配色工具函数
- * [POS]: 多轨波形画布，支持原始录音/加工后双视图（默认原始录音）、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪（两种视图都能点选、拖动音乐片段，单击片段即把播放头放到点的位置）；
+ * [POS]: 多轨波形画布，支持原始录音/加工后双视图（默认原始录音）、缩放/适合窗口、标记旗帜、点击恢复剪辑点与音乐片段拖拽裁剪（两种视图都能点选、拖动音乐片段，单击片段即把播放头放到点的位置；音乐片段两端各自换到视图轴，原始录音视图里跨过剪切区也首尾相接）；
  *        人声行按 VoiceClip 一块块画：底色、窗口内波形、分界、选中描边、淡入淡出斜线；点人声波形选中所在片段（同时照常定位播放头）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -415,9 +415,10 @@ export function TimelineCanvas(props: Props) {
 					...(shifting && shifting.trackIndex === trackIndex && shifting.fromIndex !== trackIndex ? [shifting.clip] : []),
 				];
 				musicClips.forEach((clip) => {
-					const length = clip.sourceOut - clip.sourceIn;
+					// 音乐按成片时间存：两端各自换到视图轴，原始录音视图里中间夹着的剪切区也算进宽度，拆开的两段才首尾相接
+					const end = clip.start + (clip.sourceOut - clip.sourceIn);
 					const x = toView(clip.start) * pps - scroll;
-					const w = length * pps;
+					const w = (toView(end) - toView(clip.start)) * pps;
 					if (x > width || x + w < 0) return;
 					const musicColor = MUSIC_COLOR;
 					context.fillStyle = hexAlpha(musicColor, clip.id === selectedClip ? 0.26 : audible ? 0.16 : 0.06);
@@ -432,7 +433,8 @@ export function TimelineCanvas(props: Props) {
 						const from = Math.max(0, Math.floor(x));
 						const to = Math.min(width, Math.ceil(x + w));
 						for (let px = from; px < to; px++) {
-							const source = clip.sourceIn + (px - x) / pps;
+							// 像素 → 视图时间 → 成片时间 → 素材时间；落在剪切区里的像素对应同一个成片点，画平
+							const source = clip.sourceIn + (fromView((px + scroll) / pps) - clip.start);
 							const first = Math.floor(source * PEAKS_PER_SECOND);
 							const last = Math.min(buckets, Math.max(first + 1, Math.floor((source + 1 / pps) * PEAKS_PER_SECOND)));
 							let low = 0;
@@ -449,8 +451,8 @@ export function TimelineCanvas(props: Props) {
 					context.lineWidth = 1;
 					context.beginPath();
 					context.moveTo(x, top + lane - 4);
-					context.lineTo(x + Math.min(w, clip.fadeIn * pps), top + 6);
-					context.lineTo(x + Math.max(0, w - clip.fadeOut * pps), top + 6);
+					context.lineTo(Math.min(x + w, toView(clip.start + clip.fadeIn) * pps - scroll), top + 6);
+					context.lineTo(Math.max(x, toView(end - clip.fadeOut) * pps - scroll), top + 6);
 					context.lineTo(x + w, top + lane - 4);
 					context.stroke();
 					// 与人声片段同一套选中样式：强调色描边 + 两端手柄
@@ -686,7 +688,7 @@ export function TimelineCanvas(props: Props) {
 		if (track) {
 			for (const clip of track.clips) {
 				const x0 = toView(clip.start) * pps - size.current.scroll;
-				const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
+				const x1 = toView(clip.start + clip.sourceOut - clip.sourceIn) * pps - size.current.scroll;
 				if (x >= x0 - 2 && x <= x1 + 2) {
 					const kind = x - x0 < 8 ? "left" : x1 - x < 8 ? "right" : "move";
 					drag.current = { kind, startX: x, anchor: view, moved: false, trackIndex, clip };
@@ -754,7 +756,7 @@ export function TimelineCanvas(props: Props) {
 			if (y >= RULER && track) {
 				for (const clip of track.clips) {
 					const x0 = toView(clip.start) * pps - size.current.scroll;
-					const x1 = x0 + (clip.sourceOut - clip.sourceIn) * pps;
+					const x1 = toView(clip.start + clip.sourceOut - clip.sourceIn) * pps - size.current.scroll;
 					if (x >= x0 - 2 && x <= x1 + 2) cursor = x - x0 < 8 || x1 - x < 8 ? "ew-resize" : "grab";
 				}
 			}
@@ -807,11 +809,15 @@ export function TimelineCanvas(props: Props) {
 				// 在视图轴上挪，再换回成片时间：原始录音视图里中间夹着剪掉的段也不跑偏
 				clip.start = Math.max(0, fromView(toView(clip.start) + delta));
 			} else if (current.kind === "left") {
-				const sourceIn = Math.min(clip.sourceOut - 0.2, Math.max(0, clip.sourceIn + delta));
+				// 两端也在视图轴上拖：手柄跟着鼠标走，换回成片时间再改素材入点
+				const shift = fromView(toView(clip.start) + delta) - clip.start;
+				const sourceIn = Math.min(clip.sourceOut - 0.2, Math.max(0, clip.sourceIn + shift));
 				clip.start = Math.max(0, clip.start + (sourceIn - clip.sourceIn));
 				clip.sourceIn = sourceIn;
 			} else {
-				clip.sourceOut = Math.max(clip.sourceIn + 0.2, Math.min(clip.assetDuration, clip.sourceOut + delta));
+				const end = clip.start + (clip.sourceOut - clip.sourceIn);
+				const shift = fromView(toView(end) + delta) - end;
+				clip.sourceOut = Math.max(clip.sourceIn + 0.2, Math.min(clip.assetDuration, clip.sourceOut + shift));
 			}
 			// 整段拖动时可以换到鼠标所在的行
 			const target = current.kind === "move" && latest.current.project.tracks[trackIndex] ? trackIndex : current.trackIndex;
