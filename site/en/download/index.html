@@ -69,12 +69,12 @@
           <span data-dmg-size>107.9 MB</span>
           <span>macOS 12.0+ · arm64</span>
         </div>
-        <div class="edition-sha" data-dmg-sha title="ff5e8715f2b41f8e86385c19b92ef390ea3f85b744c880a824db2c0af5ee5bf0">SHA-256: ff5e8715f2b41f8e86385c19b92ef390ea3f85b744c880a824db2c0af5ee5bf0</div>
+        <div class="edition-sha" data-dmg-sha title="f69cd3101c58dc6e7cc49dd333bd6b1ea6e4468796252e31e9001f6e09c164ab">SHA-256: f69cd3101c58dc6e7cc49dd333bd6b1ea6e4468796252e31e9001f6e09c164ab</div>
         <div class="actions actions--start">
           <a class="btn" href="https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg" data-dmg-link><svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg><span>Download DMG</span></a>
           <a class="btn btn--secondary" href="https://github.com/joeseesun/podbay/releases/latest/download/Podbay-mac-apple-silicon.dmg" rel="noopener"><svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg><span>GitHub Release</span></a>
         </div>
-        <p class="install-tip">Signed with Apple Developer ID (Hardened Runtime), not yet notarized. On first launch, right-click <code>泊声.app</code> → Open, or allow it in System Settings → Privacy &amp; Security.</p>
+        <p class="install-tip">Apple-notarized. Open the DMG, drag Podbay into Applications, then double-click to launch.</p>
       </div>
       <div class="install-card">
         <h3>Intel Mac / Build from source</h3>
@@ -92,7 +92,7 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app</pre>
   <div class="agent-head">
     <div class="agent-copy">
       <h3>Hand off to your Agent</h3>
-      <p>Copy this prompt into Claude Code, Codex, or Antigravity to clone and build Podbay locally. Microphone permissions and optional API keys stay strictly in your hands.</p>
+      <p>Copy this prompt into Claude Code, Codex, or Antigravity to download and install Podbay. Microphone permissions and optional API keys stay strictly in your hands.</p>
     </div>
     <div class="agent-actions">
       <a class="agent-llms" href="/llms.txt">/llms.txt</a>
@@ -107,14 +107,14 @@ Follow these boundaries:
    - On arm64 (Apple Silicon):
      1) Download the latest DMG: curl -fL -o /tmp/Podbay-mac-apple-silicon.dmg https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
      2) Check SHA-256 against https://podbay.qiaomu.ai/download/latest.json: shasum -a 256 /tmp/Podbay-mac-apple-silicon.dmg
-     3) Mount and copy to Applications: hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly &amp;&amp; ditto &quot;/Volumes/泊声 Podbay/泊声.app&quot; /Applications/泊声.app &amp;&amp; hdiutil detach &quot;/Volumes/泊声 Podbay&quot; -quiet
-     4) Verify signature and launch: codesign --verify --deep --strict /Applications/泊声.app &amp;&amp; open /Applications/泊声.app
+     3) Verify the DMG with Gatekeeper: spctl --assess --type open --context context:primary-signature /tmp/Podbay-mac-apple-silicon.dmg
+     4) Mount and copy to Applications: hdiutil attach /tmp/Podbay-mac-apple-silicon.dmg -nobrowse -readonly &amp;&amp; ditto &quot;/Volumes/泊声 Podbay/泊声.app&quot; /Applications/泊声.app &amp;&amp; hdiutil detach &quot;/Volumes/泊声 Podbay&quot; -quiet
+     5) Verify signature and launch: codesign --verify --deep --strict /Applications/泊声.app &amp;&amp; open /Applications/泊声.app
    - On x86_64 (Intel Mac): clone https://github.com/joeseesun/podbay.git and run bun install &amp;&amp; bun run tauri build --bundles app.
 2. Strictly forbidden:
    - Never run sudo, never disable Gatekeeper, and never strip quarantine flags.
    - Never ask for, type, or store any cloud API keys or credentials.
 3. Remind me to do the human-only steps afterward:
-   - If macOS shows a first-launch prompt, I will right-click 泊声.app -&gt; Open (or System Settings -&gt; Privacy &amp; Security -&gt; Open Anyway).
    - Grant Microphone permission, and configure local ASR models, managed FFmpeg, or optional cloud AI keys myself inside Settings.</pre>
 </div>
   </div>
