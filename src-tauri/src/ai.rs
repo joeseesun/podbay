@@ -186,7 +186,7 @@ pub async fn review(
             let _permit = semaphore.acquire().await.context("并发控制失败")?;
             anyhow::ensure!(!ctx.cancelled(), "已取消");
             let body = payload(&words, &batch, &settings).to_string();
-            let reply = llm::chat(&settings.llm, &system, &body, true).await?;
+            let reply = llm::chat(&settings, &system, &body, true).await?;
             let map: HashMap<String, Vec<usize>> = batch.into_iter().collect();
             let changes = resolve(&llm::parse_object(&reply)?, &map);
             let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -253,7 +253,7 @@ pub async fn show_notes(
     }
     user.push_str("\n逐字稿：\n");
     user.push_str(&transcript);
-    let reply = llm::chat(&settings.llm, prompt, &user, false).await?;
+    let reply = llm::chat(&settings, prompt, &user, false).await?;
     Ok(reply
         .trim()
         .trim_start_matches("```markdown")

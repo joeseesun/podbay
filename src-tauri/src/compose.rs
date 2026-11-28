@@ -68,7 +68,7 @@ pub async fn ai_compose(
         .and_then(|lib| lib.shows.iter().find(|item| item.id == lib.current_id));
     let system = if kind == "outline" { OUTLINE_PROMPT } else { SCRIPT_PROMPT };
     let user = compose_request(current_show, &instruction, &current);
-    llm::chat(&settings.llm, system, &user, false)
+    llm::chat(&settings, system, &user, false)
         .await
         .map(|reply| clean_reply(&reply))
         .or_fail()

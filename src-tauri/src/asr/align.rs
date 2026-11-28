@@ -119,6 +119,25 @@ fn fill_gaps(words: &mut [Word], known: &[Option<(f64, f64)>], lo: f64, hi: f64)
     }
 }
 
+/// 一组「文字准、时间粗」的段落变成可剪的词：按 Builder 的粒度拆字，再逐段对齐到参考时间。
+/// 参考为空时段内按字数均分。Qwen3-ASR 与只给句子时间的云端服务共用
+pub fn segments_to_words(segments: &[Segment], reference: &[Word]) -> Vec<Word> {
+    let mut words = Vec::new();
+    for segment in segments {
+        let mut builder = super::whisper::Builder::default();
+        builder.piece(&segment.text, segment.start, segment.end);
+        let mut piece = builder.words;
+        retime_segment(&mut piece, segment.start, segment.end, reference);
+        words.extend(piece);
+    }
+    for index in 1..words.len() {
+        if words[index].start < words[index - 1].end {
+            words[index].start = words[index - 1].end.min(words[index].end);
+        }
+    }
+    words
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

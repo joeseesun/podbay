@@ -17,8 +17,8 @@ use podcast_core::model::Word;
 use podcast_core::snap::{Loudness, SNAP, snap_to_pauses};
 use tokio::io::AsyncWriteExt;
 
-use super::align::{Segment, retime_segment};
-use super::whisper::{self, Builder, Options, RATE};
+use super::align::{Segment, segments_to_words};
+use super::whisper::{self, Options, RATE};
 use crate::tasks::TaskCtx;
 
 /* ============================== 识别程序 ============================== */
@@ -274,19 +274,7 @@ pub fn transcribe(
         None => (Vec::new(), if options.language == "auto" { "zh".into() } else { options.language.to_string() }),
     };
 
-    let mut words = Vec::new();
-    for segment in &segments {
-        let mut builder = Builder::default();
-        builder.piece(&segment.text, segment.start, segment.end);
-        let mut piece = builder.words;
-        retime_segment(&mut piece, segment.start, segment.end, &reference);
-        words.extend(piece);
-    }
-    for index in 1..words.len() {
-        if words[index].start < words[index - 1].end {
-            words[index].start = words[index - 1].end.min(words[index].end);
-        }
-    }
+    let mut words = segments_to_words(&segments, &reference);
     snap_to_pauses(&mut words, &Loudness::new(samples, RATE), SNAP);
     progress(100);
     Ok((words, language))

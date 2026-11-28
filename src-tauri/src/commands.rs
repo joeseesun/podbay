@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 AppState、store、show、media、clap_align、recorder、asr、ai、llm、models、settings、tasks 等后端模块；依赖 podcast_core 的模型、音频算法、口头指令与 voiceprint 特征提取
- * [OUTPUT]: 导出项目管理（含改名 rename_project）、音频导入（含拍手自动对齐；人声可插入指定行的播放头处）、ASR 转写（一个录音文件一个任务，含串音剔除与口头指令识别）、声纹画、声音美化（按行处理，只重做过期的录音）、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_doubao、remark_fillers、enhance_voice 供流水线与测试复用
+ * [OUTPUT]: 导出项目管理（含改名 rename_project）、音频导入（含拍手自动对齐；人声可插入指定行的播放头处）、ASR 转写（一个录音文件一个任务，含串音剔除与口头指令识别）、声纹画、声音美化（按行处理，只重做过期的录音）、试听模式（set_monitor）、AI 文案与导出 IPC 命令；另以 pub(crate) 导出 Job、jobs、transcribe_whisper、transcribe_cloud、is_local_engine、remark_fillers、enhance_voice 供流水线与测试复用
  * [POS]: src-tauri 核心工作台 IPC 命令层；录制台与崩溃恢复命令拆至 record_commands.rs，节目命令在 show_commands.rs；list_projects / open_project 在这里触发旧节目迁移
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -21,13 +21,14 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
 
 use crate::ai;
-use crate::asr::{doubao, qwen, whisper};
+use crate::asr::{self, align, cloud, qwen, whisper};
+use podcast_core::snap::{Loudness, SNAP, snap_to_pauses};
 use crate::clap_align;
 use crate::llm;
 use crate::media::{self, ExportOptions};
 use crate::models::{self, ModelInfo};
 use crate::player::PlaybackStatus;
-use crate::settings::{self, LlmSettings, Settings};
+use crate::settings::{self, Settings};
 use crate::show;
 use crate::state::{AppState, ProjectView};
 use crate::store::{self, ProjectSummary};
@@ -675,14 +676,25 @@ pub(crate) fn transcribe_whisper(
     Ok(json!({ "words": words, "crosstalk": crosstalk, "spoken": spoken }))
 }
 
-pub(crate) async fn transcribe_doubao(
+/// 云端转写：豆包直接给逐字时间；其他服务给文字段，再用本机最快的 Whisper 出时间、按字对齐。
+/// 没有本机 Whisper 时段内按字数均分（剪辑仍可用，只是时间粗一些）
+pub(crate) async fn transcribe_cloud(
     ctx: Arc<TaskCtx>,
     project_id: String,
     jobs: Vec<Job>,
+    service_id: String,
 ) -> anyhow::Result<Value> {
     let app = ctx.app().clone();
     let state = app.state::<AppState>();
     let settings = state.settings();
+    let service = cloud::service(&service_id).with_context(|| format!("不认识的转写服务 {service_id}"))?;
+    let endpoint = settings.asr_services.endpoint(service.id).cloned().unwrap_or_else(|| settings::Endpoint {
+        base_url: service.base_url.into(),
+        model: service.models.first().copied().unwrap_or_default().into(),
+    });
+    let key = settings.asr_services.key(service.id).to_string();
+    let timing = if service.word_times { None } else { models::resolve_fast(&state.data_dir).ok() };
+    let language = if settings.language == "auto" { "zh".to_string() } else { settings.language.clone() };
     let ffmpeg_path = state.ffmpeg()?;
     let count = jobs.len();
     let mut words = 0;
@@ -690,41 +702,63 @@ pub(crate) async fn transcribe_doubao(
     for (index, job) in jobs.into_iter().enumerate() {
         anyhow::ensure!(!ctx.cancelled(), "已取消");
         let base = index as f32 / count as f32;
+        let share = 1.0 / count as f32;
         ctx.progress(base, &format!("解码「{}」", job.name));
         let path = job.path.clone();
         let decoder = ffmpeg_path.clone();
-        let samples = tauri::async_runtime::spawn_blocking(move || {
-            ffmpeg::decode_f32(&decoder, &path, 16_000)
-        })
-        .await
-        .context("解码任务异常退出")??;
+        let samples = tauri::async_runtime::spawn_blocking(move || ffmpeg::decode_f32(&decoder, &path, 16_000))
+            .await
+            .context("解码任务异常退出")??;
         let reporter = ctx.clone();
         let watcher = ctx.clone();
         let label = job.name.clone();
-        let result = doubao::transcribe(
-            settings.doubao.clone(),
-            samples,
-            move |fraction| {
-                reporter.progress(
-                    base + fraction / count as f32,
-                    &format!("豆包识别「{label}」"),
-                );
-            },
-            move || watcher.cancelled(),
-        )
-        .await?;
-        let language = if settings.language == "auto" {
-            "zh".to_string()
+        let name = service.name;
+        let upload_share = if timing.is_some() { 0.7 } else { 1.0 };
+        let report = move |fraction: f32| reporter.progress(base + fraction * share * upload_share, &format!("{name}识别「{label}」"));
+        let result = if service.word_times {
+            asr::doubao::transcribe(&endpoint.base_url, &key, &settings.hints, samples, report, move || watcher.cancelled()).await?
         } else {
-            settings.language.clone()
+            let samples = Arc::new(samples);
+            let segments = cloud::recognize_segments(service, endpoint.clone(), key.clone(), &settings.hints, samples.clone(), report, move || watcher.cancelled()).await?;
+            let timing = timing.clone();
+            let options_language = settings.language.clone();
+            let hints = settings.hints.clone();
+            let task = ctx.clone();
+            let label = job.name.clone();
+            tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Vec<Word>> {
+                let reference = match &timing {
+                    Some(model) => {
+                        let reporter = task.clone();
+                        whisper::transcribe(
+                            model,
+                            &samples,
+                            whisper::Options { language: &options_language, hints: &hints, verbatim: true },
+                            move |p| reporter.progress(base + share * (0.7 + p as f32 / 100.0 * 0.3), &format!("对齐时间「{label}」")),
+                            &task.cancel,
+                        )?
+                        .0
+                    }
+                    None => Vec::new(),
+                };
+                let mut words = align::segments_to_words(&segments, &reference);
+                snap_to_pauses(&mut words, &Loudness::new(&samples, whisper::RATE), SNAP);
+                Ok(words)
+            })
+            .await
+            .context("对齐任务异常退出")??
         };
-        words += store_words(&app, &project_id, &job.id, result, language)?;
+        words += store_words(&app, &project_id, &job.id, result, language.clone())?;
         done_ids.push(job.id);
     }
     ctx.progress(0.98, "去除串音");
     let crosstalk = remove_crosstalk(&app, &project_id)?;
     let spoken = apply_spoken_to_tracks(&app, &project_id, &done_ids)?;
     Ok(json!({ "words": words, "crosstalk": crosstalk, "spoken": spoken }))
+}
+
+/// 本机引擎的名字；旧前端可能还传 whisper
+pub(crate) fn is_local_engine(engine: &str) -> bool {
+    matches!(engine, "local" | "whisper" | "")
 }
 
 #[tauri::command]
@@ -738,9 +772,9 @@ pub fn transcribe(
     let jobs = jobs(&state, &project_id, &track_ids).or_fail()?;
     let engine = engine.unwrap_or_else(|| state.settings().asr_engine);
     let id = project_id.clone();
-    Ok(if engine == "doubao" {
+    Ok(if !is_local_engine(&engine) {
         tasks::spawn_async(&app, "transcribe", &project_id, None, move |ctx| {
-            transcribe_doubao(ctx, id, jobs)
+            transcribe_cloud(ctx, id, jobs, engine)
         })
     } else {
         tasks::spawn_blocking(&app, "transcribe", &project_id, None, move |ctx| {
@@ -753,8 +787,8 @@ pub fn transcribe(
 pub fn ai_review(app: AppHandle, project_id: String, track_ids: Vec<String>) -> CmdResult<String> {
     let state = app.state::<AppState>();
     let settings = state.settings();
-    if settings.llm.base_url.trim().is_empty() {
-        return Err("请先在设置中配置大模型".into());
+    if llm::target(&settings).is_none() {
+        return Err("请先在 设置 › AI 里添加一个大模型，或连接本机 AI 助手".into());
     }
     let id = project_id.clone();
     Ok(tasks::spawn_async(
@@ -1054,18 +1088,6 @@ pub fn download_model(app: AppHandle, id: String) -> CmdResult<String> {
             Ok(json!({ "path": path }))
         },
     ))
-}
-
-#[tauri::command]
-pub async fn test_llm(settings: LlmSettings) -> CmdResult<String> {
-    llm::chat(
-        &settings,
-        "你是连通性测试。只回复“连接成功”。",
-        "ping",
-        false,
-    )
-    .await
-    .or_fail()
 }
 
 /// Starts following the reader through `script` from UTF-16 `offset`.

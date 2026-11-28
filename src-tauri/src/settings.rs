@@ -1,39 +1,77 @@
 /**
- * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 serde 落盘
- * [OUTPUT]: 导出 Settings、DoubaoSettings、LlmSettings、PipelinePolicy 与 load/save
- * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。PipelinePolicy 由 pipeline 读取
+ * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 llm 的服务商目录与 asr::cloud 的豆包地址做迁移；依赖 serde 落盘
+ * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、PipelinePolicy 与 load/save/migrate
+ * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。大模型与云端转写都按服务 id 存地址、模型与 Key；
+ *        旧版单一大模型配置与豆包 App ID 读入时迁移一次（认地址靠 llm::provider_for_address）。PipelinePolicy 由 pipeline 读取
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use podcast_core::fillers::DEFAULT_FILLERS;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/* ============================== AI 服务的配置 ============================== */
+
+/// 一个服务的地址与模型。地址是完整请求地址（大模型）或 API 前缀（转写）
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct DoubaoSettings {
-    pub api_key: String,
-    pub app_id: String,
-    pub access_token: String,
-    pub resource_id: String,
+pub struct Endpoint {
+    pub base_url: String,
+    pub model: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// 按服务 id 存的地址与 Key。出现在 endpoints 里的服务就是「已添加」
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct LlmSettings {
+pub struct ServiceStore {
+    pub endpoints: BTreeMap<String, Endpoint>,
+    pub keys: BTreeMap<String, String>,
+}
+
+impl ServiceStore {
+    pub fn endpoint(&self, id: &str) -> Option<&Endpoint> {
+        self.endpoints.get(id)
+    }
+
+    pub fn key(&self, id: &str) -> &str {
+        self.keys.get(id).map_or("", |key| key.trim())
+    }
+}
+
+/// 本机 AI 助手（ACP）的一个模型
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentModel {
+    pub id: String,
+    pub name: String,
+}
+
+/// 已连接的本机 AI 助手：怎么启动它、它报上来的模型
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentConnection {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub models: Vec<AgentModel>,
+}
+
+/// 旧版单一大模型配置。只在读入时迁移，不再写出
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LegacyLlm {
     pub base_url: String,
     pub api_key: String,
     pub model: String,
 }
 
-impl Default for LlmSettings {
-    fn default() -> Self {
-        Self {
-            base_url: "https://api.deepseek.com/v1".into(),
-            api_key: String::new(),
-            model: "deepseek-chat".into(),
-        }
-    }
+/// 旧版豆包配置。只迁移 API Key，App ID / Access Token 已不再支持
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LegacyDoubao {
+    pub api_key: String,
 }
 
 /// 一键成片的分级自动策略（PRODUCT.md §2.2）
@@ -62,14 +100,26 @@ impl Default for PipelinePolicy {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub projects_dir: Option<String>,
+    /// "local" 用本机模型；其他值是云端转写服务的 id（asr::cloud::SERVICES）
     pub asr_engine: String,
     pub whisper_model: Option<String>,
     pub language: String,
     pub verbatim: bool,
     pub hints: Vec<String>,
     pub fillers: Vec<String>,
-    pub doubao: DoubaoSettings,
-    pub llm: LlmSettings,
+    /// 云端转写服务的地址、模型与 Key
+    pub asr_services: ServiceStore,
+    /// 大模型服务的地址、模型与 Key
+    pub llm_services: ServiceStore,
+    /// 默认大模型：服务 id，或本机助手 "acp:{助手}:{模型}"
+    pub llm_default: Option<String>,
+    pub agents: Vec<AgentConnection>,
+    /// 用户断开过的助手，不再自动连接
+    pub agents_disconnected: Vec<String>,
+    #[serde(skip_serializing)]
+    pub llm: Option<LegacyLlm>,
+    #[serde(skip_serializing)]
+    pub doubao: Option<LegacyDoubao>,
     pub hf_mirror: bool,
     pub pipeline: PipelinePolicy,
 }
@@ -78,7 +128,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             projects_dir: None,
-            asr_engine: "whisper".into(),
+            asr_engine: "local".into(),
             whisper_model: None,
             language: "zh".into(),
             verbatim: true,
@@ -87,8 +137,13 @@ impl Default for Settings {
                 .iter()
                 .map(|word| (*word).to_string())
                 .collect(),
-            doubao: DoubaoSettings::default(),
-            llm: LlmSettings::default(),
+            asr_services: ServiceStore::default(),
+            llm_services: ServiceStore::default(),
+            llm_default: None,
+            agents: Vec::new(),
+            agents_disconnected: Vec::new(),
+            llm: None,
+            doubao: None,
             hf_mirror: false,
             pipeline: PipelinePolicy::default(),
         }
@@ -100,10 +155,50 @@ fn path(data_dir: &Path) -> PathBuf {
 }
 
 pub fn load(data_dir: &Path) -> Settings {
-    std::fs::read(path(data_dir))
+    let mut settings: Settings = std::fs::read(path(data_dir))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    migrate(&mut settings);
+    settings
+}
+
+/// 旧版配置并入按服务存的新结构：大模型按地址认出服务商，认不出记为「自定义」；
+/// 豆包只带走 API Key；旧引擎名 whisper 改成 local。迁移后旧字段不再写出
+pub fn migrate(settings: &mut Settings) {
+    if let Some(old) = settings.llm.take()
+        && settings.llm_services.endpoints.is_empty()
+        && !old.base_url.trim().is_empty()
+    {
+        let id = crate::llm::provider_for_address(&old.base_url).unwrap_or("custom");
+        let base_url = crate::llm::normalize_address(id, &old.base_url);
+        settings.llm_services.endpoints.insert(
+            id.into(),
+            Endpoint {
+                base_url,
+                model: old.model.trim().into(),
+            },
+        );
+        if !old.api_key.trim().is_empty() {
+            settings.llm_services.keys.insert(id.into(), old.api_key.trim().into());
+        }
+        if settings.llm_default.is_none() {
+            settings.llm_default = Some(id.into());
+        }
+    }
+    if let Some(old) = settings.doubao.take()
+        && !old.api_key.trim().is_empty()
+        && !settings.asr_services.keys.contains_key("doubao")
+    {
+        settings.asr_services.keys.insert("doubao".into(), old.api_key.trim().into());
+        settings.asr_services.endpoints.entry("doubao".into()).or_insert_with(|| Endpoint {
+            base_url: crate::asr::cloud::DOUBAO_BASE.into(),
+            model: "bigmodel".into(),
+        });
+    }
+    if settings.asr_engine == "whisper" || settings.asr_engine.is_empty() {
+        settings.asr_engine = "local".into();
+    }
 }
 
 pub fn save(data_dir: &Path, settings: &Settings) -> anyhow::Result<()> {
@@ -118,4 +213,41 @@ pub fn save(data_dir: &Path, settings: &Settings) -> anyhow::Result<()> {
     }
     std::fs::rename(temp, target)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_deepseek_key_moves_into_its_provider() {
+        let mut settings: Settings = serde_json::from_str(
+            r#"{"asrEngine":"whisper","llm":{"baseUrl":"https://api.deepseek.com/v1","apiKey":"sk-1","model":"deepseek-chat"},"doubao":{"apiKey":"dk","appId":"x"}}"#,
+        )
+        .unwrap();
+        migrate(&mut settings);
+        let endpoint = settings.llm_services.endpoint("deepseek").unwrap();
+        assert_eq!(endpoint.base_url, "https://api.deepseek.com/v1/chat/completions");
+        assert_eq!(endpoint.model, "deepseek-chat");
+        assert_eq!(settings.llm_services.key("deepseek"), "sk-1");
+        assert_eq!(settings.llm_default.as_deref(), Some("deepseek"));
+        assert_eq!(settings.asr_services.key("doubao"), "dk");
+        assert_eq!(settings.asr_engine, "local");
+        let written = serde_json::to_string(&settings).unwrap();
+        assert!(!written.contains("\"llm\":") && !written.contains("appId"));
+    }
+
+    #[test]
+    fn unknown_address_becomes_custom() {
+        let mut settings = Settings {
+            llm: Some(LegacyLlm {
+                base_url: "https://example.com/v1".into(),
+                api_key: String::new(),
+                model: "m".into(),
+            }),
+            ..Settings::default()
+        };
+        migrate(&mut settings);
+        assert!(settings.llm_services.endpoint("custom").is_some());
+    }
 }

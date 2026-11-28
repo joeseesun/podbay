@@ -1,5 +1,7 @@
 //! Volcano Engine (Doubao) "flash" recognition. Request shape, chunking at
 //! pauses and the response mapping are ported from Capwise `asr_cloud.rs`.
+//! 只用新版控制台的 API Key；热词经 corpus.context 传给豆包。
+//! silence_midpoints / plan_chunks 也供 cloud 的其他服务切段用。
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,10 +13,9 @@ use podcast_core::wav::pcm16_wav_bytes;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::settings::DoubaoSettings;
 
-pub const ENDPOINT: &str = "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash";
-pub const DEFAULT_RESOURCE: &str = "volc.bigasr.auc_turbo";
+const RESOURCE: &str = "volc.bigasr.auc_turbo";
+const CONTEXT_BUDGET: usize = 800;
 const OK: &str = "20000000";
 const SILENT: &str = "20000003";
 const SAMPLE_RATE: usize = 16_000;
@@ -32,7 +33,7 @@ fn decibels(power: f32) -> f32 {
 
 /// Midpoints (seconds) of the pauses in 16 kHz mono audio. "Quiet" is relative
 /// to this recording: its mean level minus 13 dB, kept within -45..-22 dB.
-fn silence_midpoints(samples: &[f32]) -> Vec<f64> {
+pub(crate) fn silence_midpoints(samples: &[f32]) -> Vec<f64> {
     let frame = SAMPLE_RATE / FRAMES_PER_SECOND;
     if samples.len() < frame {
         return Vec::new();
@@ -61,7 +62,7 @@ fn silence_midpoints(samples: &[f32]) -> Vec<f64> {
     mids
 }
 
-fn plan_chunks(mids: &[f64], total: f64, target: f64, maximum: f64) -> Vec<(f64, f64)> {
+pub(crate) fn plan_chunks(mids: &[f64], total: f64, target: f64, maximum: f64) -> Vec<(f64, f64)> {
     let mut chunks = Vec::new();
     let mut start = 0.0;
     while total - start > maximum {
@@ -167,35 +168,46 @@ fn utterance_words(utterance: &Utterance, offset: f64) -> Vec<Word> {
     words
 }
 
+/// 豆包的 corpus.context：用户要保住的人名与术语，按预算截断
+fn context(hints: &[String]) -> String {
+    let mut text = String::new();
+    for term in hints.iter().map(|term| term.trim()).filter(|term| !term.is_empty()) {
+        if text.chars().count() + term.chars().count() + 1 > CONTEXT_BUDGET {
+            break;
+        }
+        if !text.is_empty() {
+            text.push('、');
+        }
+        text.push_str(term);
+    }
+    if text.is_empty() {
+        return String::new();
+    }
+    json!({ "context_type": "dialog_ctx", "context_data": [{ "text": text }] }).to_string()
+}
+
 async fn recognize(
     client: &reqwest::Client,
-    settings: &DoubaoSettings,
+    request: &Request,
     wav: &[u8],
 ) -> Result<Vec<Utterance>, (bool, String)> {
-    let resource = if settings.resource_id.trim().is_empty() {
-        DEFAULT_RESOURCE
-    } else {
-        settings.resource_id.trim()
-    };
     let audio = base64::engine::general_purpose::STANDARD.encode(wav);
-    let mut request = client
-        .post(ENDPOINT)
-        .header("X-Api-Resource-Id", resource)
+    let mut options = json!({ "model_name": "bigmodel", "enable_itn": true, "enable_punc": true, "show_utterances": true });
+    if !request.context.is_empty() {
+        options["corpus"] = json!({ "context": request.context });
+    }
+    let request = client
+        .post(format!("{}/auc/bigmodel/recognize/flash", request.base.trim_end_matches('/')))
+        .header("X-Api-Key", request.key.trim())
+        .header("X-Api-Resource-Id", RESOURCE)
         .header("X-Api-Request-Id", uuid::Uuid::new_v4().to_string())
         .header("X-Api-Sequence", "-1")
         .timeout(Duration::from_secs(300))
         .json(&json!({
             "user": { "uid": "qiaomu-podcast" },
             "audio": { "data": audio },
-            "request": { "model_name": "bigmodel", "enable_itn": true, "enable_punc": true, "show_utterances": true }
+            "request": options
         }));
-    request = if settings.api_key.trim().is_empty() {
-        request
-            .header("X-Api-App-Key", settings.app_id.trim())
-            .header("X-Api-Access-Key", settings.access_token.trim())
-    } else {
-        request.header("X-Api-Key", settings.api_key.trim())
-    };
     let response = request
         .send()
         .await
@@ -234,21 +246,28 @@ async fn recognize(
     Ok(parsed.result.unwrap_or_default().utterances)
 }
 
+struct Request {
+    base: String,
+    key: String,
+    context: String,
+}
+
+/// 16 kHz 单声道音频 → 带逐字时间的词。base 是 API 前缀（…/api/v3）
 pub async fn transcribe(
-    settings: DoubaoSettings,
+    base: &str,
+    key: &str,
+    hints: &[String],
     samples: Vec<f32>,
     progress: impl Fn(f32) + Send + Sync + 'static,
     cancelled: impl Fn() -> bool + Send + Sync + 'static,
 ) -> anyhow::Result<Vec<Word>> {
-    if settings.api_key.trim().is_empty()
-        && (settings.app_id.trim().is_empty() || settings.access_token.trim().is_empty())
-    {
-        bail!("请先在设置中填写豆包语音的 API Key（或 App ID + Access Token）");
+    if key.trim().is_empty() {
+        bail!("请先在 设置 › 转写 里填写豆包语音的 API Key");
     }
     let total = samples.len() as f64 / SAMPLE_RATE as f64;
     let chunks = plan_chunks(&silence_midpoints(&samples), total, CHUNK_TARGET, CHUNK_MAX);
     let samples = Arc::new(samples);
-    let settings = Arc::new(settings);
+    let settings = Arc::new(Request { base: base.into(), key: key.into(), context: context(hints) });
     let client = reqwest::Client::new();
     let semaphore = Arc::new(tokio::sync::Semaphore::new(CONCURRENCY));
     let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));

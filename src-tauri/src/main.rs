@@ -4,7 +4,9 @@
  * [POS]: 后端唯一入口。启动时在后台线程续跑上次被中断的流水线
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+mod agents;
 mod ai;
+mod ai_commands;
 mod asr;
 mod clap_align;
 mod commands;
@@ -102,7 +104,14 @@ fn main() {
             commands::list_models,
             commands::rescan_models,
             commands::download_model,
-            commands::test_llm,
+            ai_commands::ai_catalog,
+            ai_commands::discover_models,
+            ai_commands::test_llm,
+            ai_commands::test_asr,
+            ai_commands::detect_agents,
+            ai_commands::connect_agent,
+            ai_commands::prepare_agent,
+            ai_commands::disconnect_agent,
             commands::start_prompter,
             commands::update_prompter,
             commands::stop_prompter,

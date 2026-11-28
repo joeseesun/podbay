@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 pipeline::plan 的状态机与落盘；依赖 pipeline::trim 的规则精简；依赖 tasks::spawn_blocking 跑每一步；
- *          依赖 commands 的 jobs、transcribe_whisper、transcribe_doubao 转写；依赖 AppState 的 snapshot、mutate 与能量包络
+ *          依赖 commands 的 jobs、transcribe_whisper、transcribe_cloud、is_local_engine 转写；依赖 AppState 的 snapshot、mutate 与能量包络
  * [OUTPUT]: 导出 Runs（正在跑的步骤表）与 start、resume、rerun、cancel、decide_likely、status、recover_all
  * [POS]: 流水线的执行层。一步 = 一个 kind 为 "pipeline" 的后台任务，所以 cancel_task 与吐司天然可用。
  *        一步结束 → 写 pipeline.json → 发 "pipeline" 事件 → advance 起下一步。
@@ -371,11 +371,13 @@ fn transcribe(ctx: &Arc<TaskCtx>, project_id: &str, rerun: bool) -> anyhow::Resu
             ..Outcome::default()
         });
     }
-    let value = if state.settings().asr_engine == "doubao" {
-        tauri::async_runtime::block_on(commands::transcribe_doubao(
+    let engine = state.settings().asr_engine;
+    let value = if !commands::is_local_engine(&engine) {
+        tauri::async_runtime::block_on(commands::transcribe_cloud(
             ctx.clone(),
             project_id.to_string(),
             jobs,
+            engine,
         ))?
     } else {
         commands::transcribe_whisper(ctx.clone(), project_id.to_string(), jobs)?
