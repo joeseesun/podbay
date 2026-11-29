@@ -136,8 +136,8 @@ export function DialogStage({ recording, topic, onTopic, feed, onCommit, onSetti
 					</>
 				)}
 				<ul className="dialog-tips muted small-text">
-					<li>请戴耳机：外放时麦克风会录进 AI 的声音，AI 也会听到自己说话。</li>
-					<li>你停下约一两秒 AI 就接话；想让它马上接，按空格。对谈中不能暂停。</li>
+					<li>建议戴耳机：外放也能聊（AI 说话时不听麦克风），但你的音轨会录进一点 AI 的声音。</li>
+					<li>你停下约一两秒 AI 就接话；想让它马上接，按空格。AI 说话时插不了话，对谈中不能暂停。</li>
 					<li>用的是豆包实时语音（转写里豆包的 Key），按用量计费。</li>
 				</ul>
 			</div>

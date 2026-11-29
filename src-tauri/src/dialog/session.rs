@@ -2,7 +2,8 @@
 //! [OUTPUT]: 导出 Config、Feed（推给前端的事件）、Outcome（停下后交给录音收尾的东西）、connect 与 run
 //! [POS]: dialog 模块的编排层，一场对谈一个 tokio 任务。三路输入在一个 select 里：麦克风（recorder 的 Tap 转发，16 kHz）、
 //!        服务端事件、前端命令（让 AI 接话 / 停止）。断线时带上会话 id 重连，服务端接着前 20 轮聊；重连期间麦克风声音丢弃，录音不受影响。
-//!        用户开口而 AI 还在说：清掉没放完的声音并 response.cancel（插话）
+//!        AI 说话时（加 600 ms 尾巴）发给豆包的是静音：外放时 AI 听不见自己、不会把自己打断；代价是 AI 说话时插不了话。
+//!        动态与排查日志（Feed::Log）都经 emit 回调交出
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::collections::HashMap;
@@ -40,7 +41,13 @@ pub enum Feed {
     User { text: String, done: bool },
     Ai { text: String, done: bool },
     Tokens { total: u64 },
+    /// 排查用的一行日志：mod.rs 写进 数据目录/logs/dialog.log，不发给前端
+    #[serde(skip)]
+    Log(String),
 }
+
+/// AI 说完后再挡这么久的麦克风：外放的尾音和房间混响也别让 AI 听见
+const ECHO_TAIL: Duration = Duration::from_millis(600);
 
 pub enum Command {
     /// 用户说完了，让 AI 马上接话
@@ -106,24 +113,52 @@ pub async fn run(
     let mut scripted = Some(config.opening.clone());
     let mut carry: Vec<f32> = Vec::new();
     let mut tokens = 0u64;
+    // AI 在说话（加一小段尾巴）时，发给豆包的是静音而不是麦克风：外放时 AI 不会听见自己、把自己打断。
+    // 代价是 AI 说话时用户插不了话；麦克风的录音本身不受影响
+    let mut ai_until = tokio::time::Instant::now();
+    let (mut mic_chunks, mut frames_sent, mut gated, mut events) = (0u64, 0u64, 0u64, 0u64);
+    let mut report = tokio::time::interval(Duration::from_secs(10));
+    report.tick().await;
     sink.send(Message::text(protocol::say(&config.opening))).await?;
+    emit(Feed::Log(format!("session {session_id} started, opening sent")));
     emit(Feed::State { state: "listening", message: None });
 
     'session: loop {
         tokio::select! {
+            _ = report.tick() => {
+                emit(Feed::Log(format!("mic chunks {mic_chunks}, frames sent {frames_sent} (gated {gated}), events {events}")));
+            }
             chunk = mic.recv() => {
-                let Some(chunk) = chunk else { break 'session };
+                let Some(chunk) = chunk else {
+                    emit(Feed::Log("mic channel closed".into()));
+                    break 'session;
+                };
+                if mic_chunks == 0 {
+                    emit(Feed::Log(format!("first mic chunk: {} samples", chunk.len())));
+                }
+                mic_chunks += 1;
                 carry.extend(chunk);
+                if speaker.busy() {
+                    ai_until = tokio::time::Instant::now() + ECHO_TAIL;
+                }
+                let silent = tokio::time::Instant::now() < ai_until;
                 while carry.len() >= FRAME_SAMPLES {
-                    let frame: Vec<f32> = carry.drain(..FRAME_SAMPLES).collect();
-                    if sink.send(Message::text(protocol::append(&frame))).await.is_err() {
+                    let mut frame: Vec<f32> = carry.drain(..FRAME_SAMPLES).collect();
+                    if silent {
+                        frame.fill(0.0);
+                        gated += 1;
+                    }
+                    if let Err(error) = sink.send(Message::text(protocol::append(&frame))).await {
+                        emit(Feed::Log(format!("send failed: {error}")));
                         break;
                     }
+                    frames_sent += 1;
                 }
             }
             command = commands.recv() => match command {
                 Some(Command::Commit) => { let _ = sink.send(Message::text(protocol::commit())).await; }
                 Some(Command::Stop) => {
+                    emit(Feed::Log("stop requested".into()));
                     let _ = sink.send(Message::text(protocol::close())).await;
                     // 最多等 3 秒 session.closed，再不回就直接走
                     let wait = tokio::time::sleep(Duration::from_secs(3));
@@ -144,17 +179,31 @@ pub async fn run(
             },
             message = stream.next() => {
                 let event = match message {
-                    Some(Ok(Message::Text(text))) => protocol::parse(&text),
+                    Some(Ok(Message::Text(text))) => {
+                        events += 1;
+                        let event = protocol::parse(&text);
+                        if !matches!(event, Incoming::AiAudio(_) | Incoming::AiTextDelta { .. } | Incoming::UserPartial(_)) {
+                            emit(Feed::Log(format!("event {}", text.chars().take(300).collect::<String>())));
+                        }
+                        event
+                    }
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
-                        // 断线：带上会话 id 重连，最多三次
+                        emit(Feed::Log(format!("connection lost: {message:?}")));
+                        // 断线：带上会话 id 重连，最多三次；重连期间也能停止
                         emit(Feed::State { state: "reconnecting", message: Some("连接断了，正在重连…".into()) });
                         speaker.clear();
                         let mut reconnected = None;
                         for attempt in 1..=3u64 {
-                            tokio::time::sleep(Duration::from_secs(attempt)).await;
-                            if let Ok(pair) = connect(&config, Some(&session_id)).await {
-                                reconnected = Some(pair);
-                                break;
+                            tokio::select! {
+                                _ = tokio::time::sleep(Duration::from_secs(attempt)) => {}
+                                Some(Command::Stop) = commands.recv() => break 'session,
+                            }
+                            tokio::select! {
+                                result = connect(&config, Some(&session_id)) => match result {
+                                    Ok(pair) => { reconnected = Some(pair); break; }
+                                    Err(error) => emit(Feed::Log(format!("reconnect {attempt} failed: {error:#}"))),
+                                },
+                                Some(Command::Stop) = commands.recv() => break 'session,
                             }
                         }
                         let Some((socket, id)) = reconnected else {
@@ -176,13 +225,7 @@ pub async fn run(
                     Some(Ok(_)) => continue,
                 };
                 match event {
-                    Incoming::UserStarted => {
-                        if speaker.busy() {
-                            speaker.clear();
-                            let _ = sink.send(Message::text(protocol::cancel())).await;
-                        }
-                        emit(Feed::State { state: "user", message: None });
-                    }
+                    Incoming::UserStarted => emit(Feed::State { state: "user", message: None }),
                     Incoming::UserPartial(text) => emit(Feed::User { text, done: false }),
                     Incoming::UserDone(text) => {
                         emit(Feed::User { text, done: true });
@@ -232,6 +275,7 @@ pub async fn run(
         })
         .collect();
     segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+    emit(Feed::Log(format!("session ended: {} AI segments, {:.1}s AI audio", segments.len(), frames as f64 / 48_000.0)));
     emit(Feed::State { state: "ended", message: None });
     Ok(Outcome { wav, frames, segments })
 }

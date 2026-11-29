@@ -4,6 +4,7 @@
 //! [POS]: 「和 AI 对谈」的入口（PRODUCT 新功能，第一期：AI 当主持人、只给主题、豆包端到端实时语音全双工）。
 //!        先连上豆包开好会话再开录，掩盖连接耗时；开录后同时开始放音，两边的 t=0 对齐。
 //!        停止不另设命令：stop_recording 先调 finish 收 AI 音轨，再收麦克风，一次 mutate 放进两行。
+//!        finish 在普通线程里等对谈任务（命令跑在异步运行时里，不能 block_on）；排查日志写 数据目录/logs/dialog.log。
 //!        子模块：protocol（事件形状）、speaker（放音即时钟）、session（编排与重连）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
@@ -105,8 +106,12 @@ pub async fn start_dialog(app: AppHandle, request: DialogRequest) -> CmdResult<f
     state.tap.listen(Some(mic_tx));
     let (commands, command_rx) = mpsc::unbounded_channel();
     let emitter = app.clone();
-    let emit = move |feed| {
-        let _ = emitter.emit("dialog-event", feed);
+    let log = Log::open(&state.data_dir);
+    let emit = move |feed| match feed {
+        session::Feed::Log(line) => log.write(&line),
+        feed => {
+            let _ = emitter.emit("dialog-event", feed);
+        }
     };
     let task = tauri::async_runtime::spawn(session::run(emit, config, socket, session_id, speaker, mic_rx, command_rx));
     *state.dialog.lock().unwrap() = Some(Handle { commands, task, bot: dialog.bot_name.trim().to_string() });
@@ -133,12 +138,41 @@ pub fn finish(state: &AppState) -> Option<Finished> {
     let handle = state.dialog.lock().unwrap().take()?;
     state.tap.listen(None);
     let _ = handle.commands.send(Command::Stop);
-    let outcome = match tauri::async_runtime::block_on(handle.task) {
-        Ok(Ok(outcome)) => Ok(outcome),
-        Ok(Err(error)) => Err(format!("{error:#}")),
-        Err(error) => Err(format!("{error}")),
+    // stop_recording 跑在 Tauri 的异步运行时里，那里不能 block_on（tokio 会 panic，停止就卡死）：换一条普通线程去等
+    let task = handle.task;
+    let joined = std::thread::spawn(move || tauri::async_runtime::block_on(task)).join();
+    let outcome = match joined {
+        Ok(Ok(Ok(outcome))) => Ok(outcome),
+        Ok(Ok(Err(error))) => Err(format!("{error:#}")),
+        Ok(Err(error)) => Err(format!("{error}")),
+        Err(_) => Err("对谈任务异常退出".into()),
     };
     Some(Finished { bot: handle.bot, outcome })
+}
+
+/// 数据目录/logs/dialog.log：每场对谈的连接、事件与结束原因，排查「AI 突然不说话」用。超过 2 MB 从头写
+struct Log(Option<std::sync::Mutex<std::fs::File>>);
+
+impl Log {
+    fn open(data_dir: &Path) -> Self {
+        let dir = data_dir.join("logs");
+        let path = dir.join("dialog.log");
+        let fresh = std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 2_000_000);
+        let file = std::fs::create_dir_all(&dir).ok().and_then(|_| {
+            std::fs::OpenOptions::new().create(true).append(!fresh).write(true).truncate(fresh).open(&path).ok()
+        });
+        Self(file.map(std::sync::Mutex::new))
+    }
+
+    fn write(&self, line: &str) {
+        use std::io::Write as _;
+        if let Some(file) = &self.0
+            && let Ok(mut file) = file.lock()
+        {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let _ = writeln!(file, "{at} {line}");
+        }
+    }
 }
 
 impl Finished {

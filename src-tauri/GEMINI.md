@@ -12,10 +12,10 @@ src/ai_commands.rs: 设置 › AI / 转写的后端：服务目录、获取模�
 src/trash.rs: 「最近删除」：删除把节目目录挪进根目录 .trash/ 并记删除时间，可恢复或彻底删除，30 天后列出时自动清理
 src/agents/mod.rs: 本机 AI 助手（ACP 协议）客户端，照 Capwise 移植：预设、PATH/nvm 等位置检测、子进程 initialize→session/new→选模型→prompt，拒绝文件/终端/权限请求；clean_reply 把夹在回复里的模型报错识别为失败
 src/agents/managed.rs: Apple 芯片上为 Claude Code / Codex 装自带 Node 的 ACP 适配器（固定版本、校验 SHA-256、隔离 npm 环境）
-src/dialog/mod.rs: 「和 AI 对谈」入口（第一期：AI 当主持人、只给主题、豆包端到端实时语音全双工）：start_dialog 先连豆包开好会话再开录（复用 begin_recording），同时开始放音，两边 t=0 对齐；dialog_commit 让 AI 马上接话；停止走 stop_recording，经 finish 收 AI 音轨（48 kHz、带文稿、单独一行、不降噪）。嘉宾称呼由 guest_name 从音轨名或播客主播推出
+src/dialog/mod.rs: 「和 AI 对谈」入口（第一期：AI 当主持人、只给主题、豆包端到端实时语音全双工）：start_dialog 先连豆包开好会话再开录（复用 begin_recording），同时开始放音，两边 t=0 对齐；dialog_commit 让 AI 马上接话；停止走 stop_recording，经 finish（在普通线程里等任务，异步运行时里不能 block_on）收 AI 音轨（48 kHz、带文稿、单独一行、不降噪）。嘉宾称呼由 guest_name 从音轨名或播客主播推出
 src/dialog/protocol.rs: 豆包全双工 Seeduplex 的 JSON 事件纯函数（wss …/api/v3/duplex/realtime/dialogue，只用 X-Api-Key；字段名以真机探测为准）、系统提示（身份 + 本期 + 播客定位 + 风格 + 一次一问的硬规则）与开场白
 src/dialog/speaker.rs: 放音即时钟：声卡回调按硬件节奏从队列取 24 kHz 样本（没有就补静音），原样升到 48 kHz 写 AI 音轨，所以 AI 文件与麦克风文件按时间对齐；记每段回复的起止；插话时 clear
-src/dialog/session.rs: 一场对谈一个 tokio 任务：select 麦克风（Tap 转发的 16 kHz，按 20 ms 包发）、服务端事件、前端命令；用户开口而 AI 在说就 response.cancel；断线带会话 id 重连三次；动态经 emit 回调推 dialog-event；带一个真连豆包的 #[ignore] 端到端测试
+src/dialog/session.rs: 一场对谈一个 tokio 任务：select 麦克风（Tap 转发的 16 kHz，按 20 ms 包发）、服务端事件、前端命令；AI 说话时（加 600 ms 尾巴）发静音不发麦克风，外放时 AI 不会听见自己；断线带会话 id 重连三次，重连中也能停止；排查日志经 Feed::Log 写 logs/dialog.log；动态经 emit 回调推 dialog-event；带一个真连豆包的 #[ignore] 端到端测试
 src/compose.rs: ai_compose 命令：按稿子或提纲两套系统提示，带上当前播客名、主播与术语表，一问一答不进任务队列
 src/ffmpeg_mgr.rs: FFmpeg 托管探测、体检与一键安装/更新层（环境变量 → 自定义路径 → 内置 → 泊声托管 → 复用 SubCast 等其他应用 → Homebrew/PATH）；按 (路径, mtime) 缓存版本与编码器体检，安装自动清 macOS quarantine 属性并冒烟校验
 src/show_commands.rs: 播客 IPC 命令（list_shows、save_show、create_show、rename_show、duplicate_show、delete_show、show_dir、set_current_show、move_project_to_show），独立于 commands.rs

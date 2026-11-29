@@ -126,11 +126,6 @@ pub fn commit() -> String {
     json!({ "type": "input_audio_buffer.commit" }).to_string()
 }
 
-/// 用户插话：停掉 AI 正在说的
-pub fn cancel() -> String {
-    json!({ "type": "response.cancel" }).to_string()
-}
-
 pub fn close() -> String {
     json!({ "type": "session.close" }).to_string()
 }
