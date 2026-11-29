@@ -13,7 +13,8 @@ styles/tokens.css: 设计令牌。浅色「宣纸」默认，data-theme="dark" �
 styles/modals.css: 弹窗骨架、预设行、右下角吐司（任务进度与 notify 结果）、快捷键速查与声纹画预览弹窗
 styles/home.css: 节目名输入框与节目库：200px 侧栏（播客切换 + 悬停管理菜单 + 阶段筛选）、新建四卡、继续卡片、48×34 声纹画缩略图与 52px 节目列表行；最近删除列表
 styles/workbench.css: 工作台标题栏（返回与节目名间轻分隔、居中三台切换、状态文字、唯一主动作）
-styles/publish.css: 发布台专属布局：左侧发布清单与单集摘要、成片与字幕规格卡片、Show Notes 排版与封面双栏工作室（大画布展台 + 55px 缩略图实测 + 右侧检查器）
+styles/publish.css: 发布台专属布局：左侧 216px 发布清单与默认收起的一键发布包抽屉、单集摘要、成片与字幕规格卡片、Show Notes 排版与封面双栏工作室
+styles/video-studio.css: 分享视频双栏工作室专属样式（比例切换条、绝对定界自适应预览画布、播控条、安全区开关与底部固定导出的 3 步检查器）
 styles/workspace.css: 剪辑台：文稿 680px 版心、墨迹跟随高亮与滑动底色块（.ink-pill）、唯一空状态卡片、选区浮条与顶部切换检查器（308px，无竖轨）
 styles/edit-panels.css: 审阅队列卡片（琥珀虚下划线标出待剪字）、左侧目录与全片概览条
 styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平表，以及录制台骨架、录音态大号计时器与提词器墨迹样式
@@ -47,7 +48,11 @@ lib/inkFollow.test.ts: 墨迹跟随高亮状态机单测与 1 小时（18,000 �
 lib/voiceprint.ts: 出版级背景纹理绘制指令生成（流光丝绸 / 弥散光影 / 长虹玻璃 / 印刷纸纹，确定性 mulberry32 与封面主题配色自适应）、霞鹜文楷封面合成与并发缓存
 lib/voiceprint.test.ts: 四套背景纹理确定性单测、主题色板覆盖与霞鹜文楷按实字加载校验
 lib/posterThemes.ts: 封面静态配置与纯排版/色彩工具（8 套色板、9 套现代版式元数据、和谐纹理色板派生、自动反色对比度、中文避头点折行与自适应字号）
-lib/poster.ts: 播客封面与宣发海报 Canvas 渲染引擎（9 套现代版式 × 8 套高对比色板 + 自定义背景/强调/文字色 × 纯色/随配色背景纹理/本地图片上传底图与柔化遮罩 × 思源黑体/思源宋体/霞鹜文楷）
+lib/poster.ts: 播客封面与宣发海报 Canvas 渲染引擎（9 套现代版式 × 8 套高对比色板 + 自定义背景/强调/文字色 × 纯色/随配色背景纹理/本地图片上传底图与柔化遮罩 × 思源黑体/思源宋体/霞鹜文楷），对外暴露背景与胶囊原语供 videoRender 复用
+lib/videoCaptions.ts: 分享视频逐字字幕纯函数层：成片时间轴字词映射、中英文混排断句与防孤立行平衡、实时词级定位
+lib/videoCaptions.test.ts: 分享视频字幕过剪辑区间映射、换人分段与逐字高亮索引单测
+lib/videoRender.ts: 分享视频双模态 Canvas 渲染引擎（4 种画幅 × 3 套版式：杂志封面卡/大字金句卡/极简长视频；预烘底图含比例/版式标记防止跨比例切换白屏、提供 Turbo 纯底图 renderTurboBaseRgba 与字幕小贴图 renderCaptionSpriteRgba 导出接口）
+lib/videoLayout.test.ts: 分享视频 4 种画幅 × 3 套版式布局坐标合法性、Turbo 字幕关键帧合批与跨比例资产隔离防崩单测
 lib/poster.test.ts: 封面中文避头点折行、自适应字号、9 版式/8 色板契约与自定义配色对比度单测
 lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割、裁到播放头（Q/W，音乐不收拢时间）与删除；导出 newId
@@ -67,7 +72,7 @@ lib/retakes.ts: 口误重录自动识别器（前缀复述匹配 + 句末停顿�
 lib/retakes.test.ts: 口误重录识别（含口头指令标记）与批量清理单测
 lib/review.ts: 审阅队列数据层：把口水词标注与口误重录统一成待审建议；接受即剪、拒绝即去标注，都进撤销历史
 lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
-lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
+lib/format.ts: 时间码、可编辑起止时刻 formatEditableClock/parseEditableClock、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示；点播客或新建播客会离开「最近删除」，最近删除里不显示搜索与排序；侧栏只放播客，「最近删除」挪到全部节目标题行右边、按播客分（清空只删本播客的），去掉阶段筛选
@@ -76,13 +81,14 @@ components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中
 components/Icons.tsx: 零依赖线性 SVG 图标集（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、缩放 IconZoomIn/IconZoomOut、波纹补位 IconRipple、锁轨 IconLock/IconUnlock、磁吸 IconMagnet、目录列表 IconList、静音 IconVolume/IconVolumeOff）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、←/→ 0.1s/1s/5s 微调、↑/↓ 跳切点、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 情境/全轨/选区切出、⇧S 强制全轨切、Q/W 裁剪含 ⇧ 波纹、E 静音、⌘A/⌘⇧→ 全选与向右全选、⌫/⇧⌫ 删除或波纹补位与合拢空档、Esc 取消选中），监听只绑定一次
-components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
+components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（右侧常态留白，仅在录音、转写或一键成片流水线进行中/停住时显示状态与控制）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
 components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题；进来时按 autoSources 有几支麦配几条音轨（无线麦接收器按发射器拆左右，上次组合在设备都在时恢复），准备时每 3 秒查新插的麦；底部 RecordTracks 音轨区代替原来的波形细条；第四个舞台「AI 对谈」（DialogStage）开录走 api.startDialog，对谈中空格 = 让 AI 接话、不能暂停
 components/RecordTracks.tsx: 录制台底部音轨区：左边音轨头（色点、名字、哪支麦哪个声道、电平），右边每条音轨滚动的实时波形、刻度与录音头；准备时也在走
-components/PublishStage.tsx: 发布台：左侧单集摘要、发布清单与「一键发布包」勾选导出；统一托管封面草稿与导出配置，使封面工作室、ID3 嵌入封面导出与一键发布包完全同步
-components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·背景纹理·上传图片底图与柔化遮罩滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
+components/PublishStage.tsx: 发布台：左侧 216px 单集摘要、4 项发布物料（音频成片 / 封面与海报 / 分享视频 / Show Notes）与默认收起的「一键导出发布包」抽屉；统一托管封面草稿、AI 封面文案/高光切片缓存与导出配置
+components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 AI 封面文案候选切换/换一批、9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·背景纹理·上传图片底图与柔化遮罩滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
+components/VideoStudio.tsx: 分享视频双栏工作室（左侧全高自适应 9:16/3:4/16:9/1:1 画布含跨比例校验防白屏、安全区开关与独立播控条；右侧 1. 选片段 / 2. 选样式 / 3. 极速/画质模式与音频封装 + 底部固定导出 MP4 主按钮）
 components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、期号前缀、简介定位、主播、默认封面视觉（8 套预览卡 + 9 种版式）、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套；自持 Show，不进 Settings
 components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词；「修改」按选区编辑：几个字一个输入框，长段落换成多行框，新文字落在首字、其余清空；paragraphs 把夹在同一人话中间的短插话（≤3 字词、≤1.5 秒）并进段落，用对方颜色加括号内联；删掉的字不决定分段（归到前一个保留字的说话人，停顿只量保留字之间），外放录进又被剔除的 AI 声音不会把用户的话切成一字一段
 components/TranscriptView.test.ts: 分段单测：短插话不另起一段、真正换人仍分段
@@ -91,7 +97,7 @@ components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch �
 components/EditEmptyState.tsx: 剪辑台唯一空状态：无声音时引导录制、导入或双声道导入，未转写时给出音轨数、时长、引擎与「转写文稿」
 components/SelectionPill.tsx: 选中字词后的操作浮条（剪掉、试听、改字、金句）
 components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工具条（拆分/全轨切/切出 (S)、向左裁 (Q)、向右裁 (W)、静音 (E)、删除/合拢空档 (⌫)、拖动吸附与自动补位开关、＋ 插入音频；录音从音轨头 ● 开始，录音中这里只显示计时与停止）、纯图标缩放控制簇（缩小/滑杆/放大/适合窗口）、选区动作（含切出）与画布联动；片段属性在右侧检查器
-components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
+components/TransportBar.tsx: 底部播控条：时间线开关（showTimelineToggle 可控，仅剪辑台显示）、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（波形按片段与音轨音量、淡入淡出实时缩放，静音压平）；支持空白矩形框选、⌘/⇧ 跨轨多选、点两段间空白高亮空档供一键合拢、标尺/⌥ 时间范围选区、多片段同步拖动与吸附引导线、两端裁剪吸附、播放头锚定缩放、锁轨保护、点击片段不乱移播放头（双击定位）
 components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边
 components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态只有三样——这期主题、风格 chip、声音（VoicePicker），一行提示与备课中状态行；录音态滚动显示一问一答、状态（正在备课 / AI 在说 / 在听你说 / 重连中）、克制的导演耳麦提词条、可折叠采访提纲抽屉与「让 AI 接话」；主麦是蓝牙（AirPods 当麦）时琥珀色提醒通话音质

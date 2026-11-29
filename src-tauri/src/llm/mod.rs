@@ -1,7 +1,7 @@
 //! [INPUT]: 依赖 settings 的 Settings / Endpoint / ServiceStore；依赖 catalog 的服务商目录；依赖 agents 的本机助手对话
-//! [OUTPUT]: 导出 chat（按默认模型发一次对话）、chat_provider（指定服务商，测试连接用）、target、target_label、parse_object、backoff；
+//! [OUTPUT]: 导出 chat（按默认模型发一次对话）、chat_agent_with_fallback、working_model、chat_provider（指定服务商，测试连接用）、target、target_label、parse_object、backoff；
 //!           转出 catalog 与 discover 的公开项
-//! [POS]: 所有大模型调用的唯一入口。本机助手的模型被拒时依次换模型（agent_chat），调通的记在内存里。ai.rs、compose.rs、dialog/director.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
+//! [POS]: 所有大模型调用的唯一入口。本机助手的模型被拒时在同一 ACP 进程内依次换模型（chat_agent_with_fallback，最多试 12 个），调通的记在内存里并在上层持久化。ai.rs、compose.rs、dialog/director.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
 //!        请求格式按协议分四种（OpenAI 兼容 / Anthropic / Gemini / Ollama），429 与 5xx 退避重试（照 Capwise 移植）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 pub mod catalog;
@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 pub use catalog::{Protocol, Provider, address_allowed, normalize_address, provider, provider_for_address};
 
-use crate::settings::{Endpoint, Settings};
+use crate::agents::AgentChatReply;
+use crate::settings::{AgentConnection, Endpoint, Settings};
 
 const RETRIES: u32 = 3;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
@@ -85,38 +86,56 @@ pub async fn chat(settings: &Settings, system: &str, user: &str, json_mode: bool
 
 /// 每个助手上次调通的模型：下次先用它
 static WORKING_MODEL: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
-const MODEL_ATTEMPTS: usize = 4;
+const MODEL_ATTEMPTS: usize = 12;
 
-/// 报错说的是模型本身不能用（账号不支持、目录里没有），换模型有意义
-fn model_rejected(error: &str) -> bool {
-    let lower = error.to_lowercase();
-    lower.contains("model") && ["not supported", "not_found", "not found", "not_in_accessible", "does not exist", "unsupported"].iter().any(|w| lower.contains(w))
+pub fn working_model(agent_id: &str) -> Option<String> {
+    WORKING_MODEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|map| map.get(agent_id).cloned())
 }
 
-/// 先用记住的或选中的模型；被拒就依次试助手默认模型与它列出的其他模型，调通的记下来。
-/// Codex 用 ChatGPT 账号登录时，它自己配置的默认模型也可能调不动，所以不能只退回默认
-async fn agent_chat(connection: &crate::settings::AgentConnection, chosen: &str, system: &str, user: &str) -> Result<String, String> {
-    let remembered = WORKING_MODEL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|map| map.get(&connection.id).cloned());
-    let mut order: Vec<String> = Vec::new();
-    for candidate in remembered.into_iter().chain([chosen.to_string(), String::new()]).chain(connection.models.iter().map(|m| m.id.clone())) {
-        if !order.contains(&candidate) {
-            order.push(candidate);
+/// 先用记住的或选中的模型；被拒就在同一 ACP 进程里依次试助手默认模型与实时列表里的其他模型，调通的记下来。
+/// Codex 用 ChatGPT 账号登录时，它自己配置的默认模型及列表前几项都可能调不动，所以需要试足够多的候选
+pub async fn chat_agent_with_fallback(
+    connection: &AgentConnection,
+    chosen: &str,
+    system: &str,
+    user: &str,
+) -> Result<AgentChatReply, String> {
+    let remembered = working_model(&connection.id);
+    let mut preferred: Vec<String> = Vec::new();
+    for item in [remembered.unwrap_or_default(), chosen.to_string()] {
+        if !preferred.contains(&item) {
+            preferred.push(item);
         }
     }
-    let mut first_error = None;
-    for model in order.into_iter().take(MODEL_ATTEMPTS) {
-        match crate::agents::chat(connection, &model, system, user).await {
-            Ok(reply) => {
-                WORKING_MODEL.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(connection.id.clone(), model);
-                return Ok(reply);
-            }
-            Err(error) if model_rejected(&error) => {
-                first_error.get_or_insert(error);
-            }
-            Err(error) => return Err(first_error.unwrap_or(error)),
-        }
-    }
-    Err(first_error.unwrap_or_else(|| "助手没有可用的模型".into()))
+    let reply = crate::agents::chat_candidates(
+        connection,
+        &preferred,
+        MODEL_ATTEMPTS,
+        system,
+        user,
+    )
+    .await?;
+    WORKING_MODEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(connection.id.clone(), reply.model.clone());
+    Ok(reply)
+}
+
+async fn agent_chat(
+    connection: &AgentConnection,
+    chosen: &str,
+    system: &str,
+    user: &str,
+) -> Result<String, String> {
+    chat_agent_with_fallback(connection, chosen, system, user)
+        .await
+        .map(|reply| reply.text)
 }
 
 fn jitter() -> f64 {
@@ -296,6 +315,7 @@ mod tests {
 
     #[test]
     fn only_model_errors_trigger_a_switch() {
+        use crate::agents::model_rejected;
         assert!(model_rejected("The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."));
         assert!(model_rejected("model_not_found"));
         assert!(!model_rejected("请先在这个助手的命令行里登录"));

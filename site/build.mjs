@@ -13,9 +13,9 @@ import {
 
 const DMG_DIRECT_URL = `${ORIGIN}/download/latest/Podbay-mac-apple-silicon.dmg`;
 const DMG_GH_URL = `${REPO_URL}/releases/latest/download/Podbay-mac-apple-silicon.dmg`;
-const RELEASE_VER = "0.2.0";
-const DMG_SIZE_LABEL = "109.3 MB";
-const DMG_SHA256 = "a76884691a0b857f4cf3b7e6008ea86bbbc4baa9dc5b68f9fd0ad9553146b11f";
+const RELEASE_VER = "0.3.0";
+const DMG_SIZE_LABEL = "109.5 MB";
+const DMG_SHA256 = "0d31f149bda0d01fcebda28c34aeda238123dff2229aaf7e4598cbb02c8af8e5";
 const TODAY = new Date().toISOString().slice(0, 10);
 
 /* ============================== 中文页面 ============================== */

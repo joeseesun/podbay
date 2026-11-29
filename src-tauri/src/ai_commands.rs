@@ -5,7 +5,7 @@
  *           set_agent_model；另导出 auto_connect 供启动时在后台跑一次。助手连接（agents / agentsDisconnected）只由这里的命令写，
  *           save_settings 不覆盖它们，避免设置页的旧快照冲掉后台刚连上的助手
  * [POS]: 设置页「AI」「转写」两个分区的后端。目录是静态数据，地址与 Key 由前端经 save_settings 存；
- *        这里只做需要后端的事：联网取模型列表、测试连接、启动本机助手。改助手连接后直接落盘并返回新的 Settings
+ *        这里只做需要后端的事：联网取模型列表、测试连接（acp 助手走多候选回退并写回可用模型）、启动本机助手。改助手连接后直接落盘并返回新的 Settings
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use serde::Serialize;
@@ -76,7 +76,12 @@ pub async fn test_llm(state: State<'_, AppState>, id: String) -> CmdResult<Strin
         let (agent, model) = rest.split_once(':').unwrap_or((rest, ""));
         let connection = settings.agents.iter().find(|c| c.id == agent).ok_or("这个助手还没连接")?;
         let model = if model.is_empty() { connection.model.as_str() } else { model };
-        return agents::chat(connection, model, system, user).await;
+        let reply = llm::chat_agent_with_fallback(connection, model, system, user).await?;
+        state.remember_agent_model(agent, &reply.model, Some(reply.models));
+        if !reply.model.is_empty() && reply.model != model {
+            return Ok(format!("已自动切到可用模型 {}：{}", reply.model, reply.text));
+        }
+        return Ok(reply.text);
     }
     let provider = llm::provider(&id).ok_or("不认识的服务商")?;
     let endpoint = settings.llm_services.endpoint(&id).cloned().unwrap_or_default();

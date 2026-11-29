@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 lib/posterThemes 的配置与排版工具；依赖 lib/voiceprint 的 drawOps、paintOps、isVoiceprintDark；依赖 lib/format 的 clock
- * [OUTPUT]: 导出 drawCoverPoster、renderPosterDataUrl，并转出 lib/posterThemes 的全部常量与工具
+ * [OUTPUT]: 导出 drawCoverPoster、renderPosterDataUrl、paintBackdrop、drawRoundedRect、drawImageCoverRect、paintEpisodePill，并转出 lib/posterThemes 的全部常量与工具
  * [POS]: 播客封面与宣发海报 Canvas 渲染引擎（9 套克制现代版式 × 8 套预设色板 + 自由取色 + 全版式通用声纹画/本地图片底图与护字遮罩）；
  *        绘制中文前按实字精确加载本地开源字体分片（思源黑体 / 思源宋体 / 霞鹜文楷）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -26,8 +26,9 @@ export * from "./posterThemes";
 
 /* ============================== Canvas 绘制原语 ============================== */
 
-function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-	const radius = Math.min(r, w / 2, h / 2);
+export function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+	if (w <= 0 || h <= 0) return;
+	const radius = Math.max(0, Math.min(r, w / 2, h / 2));
 	ctx.beginPath();
 	ctx.moveTo(x + radius, y);
 	ctx.arcTo(x + w, y, x + w, y + h, radius);
@@ -37,7 +38,7 @@ function drawRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w:
 	ctx.closePath();
 }
 
-function drawImageCoverRect(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+export function drawImageCoverRect(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
 	const iw = img.naturalWidth || img.width;
 	const ih = img.naturalHeight || img.height;
 	if (!iw || !ih) return;
@@ -63,7 +64,7 @@ function textureFeaturesOf(spec: PosterSpec) {
 }
 
 /** 绘制全出血背景：支持纯色、随配色生成的背景纹理或用户上传图片 + 遮罩柔化 */
-function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: CoverTheme, w: number, h: number, defaultScrim = 0.45) {
+export function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: CoverTheme, w: number, h: number, defaultScrim = 0.45) {
 	const mode: BgMode = spec.bgMode ?? (spec.customImage ? "photo" : spec.layout === "voiceprint" ? "voiceprint" : "solid");
 	const scrim = spec.scrimOpacity ?? defaultScrim;
 	if (mode === "photo" && spec.customImage) {
@@ -87,7 +88,7 @@ function paintBackdrop(ctx: CanvasRenderingContext2D, spec: PosterSpec, theme: C
 	paintMatte(ctx, theme, w, h);
 }
 
-function paintEpisodePill(
+export function paintEpisodePill(
 	ctx: CanvasRenderingContext2D,
 	text: string,
 	x: number,

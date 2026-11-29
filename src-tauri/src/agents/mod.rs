@@ -1,7 +1,7 @@
 //! [INPUT]: 依赖 settings 的 AgentConnection / AgentModel；依赖 tokio 子进程与 tempfile 临时工作目录；依赖 managed 免装 Node 的适配器
-//! [OUTPUT]: 导出 PRESETS、detect_all、prepare、probe、connect、chat
+//! [OUTPUT]: 导出 PRESETS、AgentChatReply、model_rejected、detect_all、prepare、probe、connect、chat、chat_candidates 与 clean_reply
 //! [POS]: 本机 AI 助手（ACP 协议：Claude Code、Codex、Gemini CLI、Kimi 等）的唯一客户端，照 Capwise `local_agents.rs` 移植。
-//!        每次对话起一个子进程：initialize → session/new（尽量进 plan 模式）→ 选模型 → session/prompt，只收本会话的文字。
+//!        支持同进程多候选模型切换重试（chat_candidates）：模型被拒时在同一进程内连开新会话尝试列表里其他可用模型；
 //!        不给文件与终端能力，权限请求一律拒绝；进程组随对象销毁一起结束。连接列表存在 Settings.agents，由 ai_commands 读写
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 mod managed;
@@ -424,6 +424,8 @@ impl AcpProcess {
             if let Some(error) = message.get("error") {
                 return Err(if error["code"] == -32000 || error["code"] == -32001 {
                     AcpRequestError::LoginRequired
+                } else if let Some(msg) = error["message"].as_str().filter(|s| !s.trim().is_empty()) {
+                    AcpRequestError::Other(msg.trim().to_string())
                 } else {
                     tr::PROTOCOL_ERROR.into()
                 });
@@ -435,11 +437,7 @@ impl AcpProcess {
         }
     }
 
-    async fn initialize(
-        &mut self,
-        connection: &AgentConnection,
-        allow_browser_login: bool,
-    ) -> Result<Vec<AgentModel>, String> {
+    async fn handshake(&mut self, connection: &AgentConnection) -> Result<bool, String> {
         let initialized = self.request("initialize", json!({"protocolVersion":1,"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false},"clientInfo":{"name":"podbay","title":"泊声","version":"0.1.0"}})).await?;
         if initialized["protocolVersion"] != 1 {
             return Err(tr::PROTOCOL_ERROR.into());
@@ -456,19 +454,27 @@ impl AcpProcess {
                 .await?;
             }
         }
+        Ok(initialized["authMethods"]
+            .as_array()
+            .is_some_and(|methods| {
+                methods.iter().any(|method| {
+                    method["id"] == "chat-gpt"
+                        && method["type"].as_str().is_none_or(|kind| kind == "agent")
+                })
+            }))
+    }
+
+    async fn new_session(
+        &mut self,
+        connection: &AgentConnection,
+        allow_browser_login: bool,
+        supports_chatgpt_auth: bool,
+    ) -> Result<Vec<AgentModel>, String> {
+        self.response.clear();
         let request = json!({"cwd":self.workspace.path(),"mcpServers":[]});
         let session = match self.request("session/new", request.clone()).await {
             Err(AcpRequestError::LoginRequired)
-                if allow_browser_login
-                    && connection.id == "codex"
-                    && initialized["authMethods"]
-                        .as_array()
-                        .is_some_and(|methods| {
-                            methods.iter().any(|method| {
-                                method["id"] == "chat-gpt"
-                                    && method["type"].as_str().is_none_or(|kind| kind == "agent")
-                            })
-                        }) =>
+                if allow_browser_login && connection.id == "codex" && supports_chatgpt_auth =>
             {
                 self.request("authenticate", json!({"methodId":"chat-gpt"}))
                     .await?;
@@ -494,6 +500,16 @@ impl AcpProcess {
         let (config, models) = models_from_session(&session);
         self.model_config = config;
         Ok(models)
+    }
+
+    async fn initialize(
+        &mut self,
+        connection: &AgentConnection,
+        allow_browser_login: bool,
+    ) -> Result<Vec<AgentModel>, String> {
+        let supports_chatgpt = self.handshake(connection).await?;
+        self.new_session(connection, allow_browser_login, supports_chatgpt)
+            .await
     }
 }
 
@@ -564,6 +580,84 @@ async fn probe_with_login(
     .map_err(|_| tr::TIMEOUT.to_owned())?
 }
 
+#[derive(Clone, Debug)]
+pub struct AgentChatReply {
+    pub text: String,
+    pub model: String,
+    pub models: Vec<AgentModel>,
+}
+
+/// 判断报错是否因为所选模型在当前账号下不可用，从而触发同助手切换下一个候选模型
+pub fn model_rejected(error: &str) -> bool {
+    let lower = error.to_lowercase();
+    let english = lower.contains("model")
+        && [
+            "not supported",
+            "not_found",
+            "not found",
+            "not_in_accessible",
+            "does not exist",
+            "unsupported",
+        ]
+        .iter()
+        .any(|w| lower.contains(w));
+    english || error.contains("没有这个模型") || error == tr::MODEL_MISSING
+}
+
+async fn run_session_prompt(
+    process: &mut AcpProcess,
+    models: &[AgentModel],
+    model: &str,
+    system: &str,
+    user: &str,
+) -> Result<String, String> {
+    process.response.clear();
+    if !model.is_empty() {
+        if !models.iter().any(|m| m.id == model) {
+            return Err(tr::MODEL_MISSING.to_owned());
+        }
+        if let Some(config) = &process.model_config {
+            process
+                .request(
+                    "session/set_config_option",
+                    json!({"sessionId":process.session,"configId":config,"value":model}),
+                )
+                .await?;
+        } else {
+            process
+                .request(
+                    "session/set_model",
+                    json!({"sessionId":process.session,"modelId":model}),
+                )
+                .await?;
+        }
+    }
+    let result = process
+        .request(
+            "session/prompt",
+            json!({"sessionId":process.session,"prompt":[{"type":"text","text":format!("{system}\n\n{user}")}]}),
+        )
+        .await?;
+    if result["stopReason"] == "cancelled" {
+        return Err(tr::CANCELLED.into());
+    }
+    let reply = clean_reply(&process.response).map_err(|detail| {
+        if model.is_empty() {
+            format!("{}：{detail}", tr::AGENT_FAILED)
+        } else {
+            format!(
+                "{}（模型 {model}）：{detail}。可以在 设置 › AI 里给这个助手换个模型，或选「助手默认模型」",
+                tr::AGENT_FAILED
+            )
+        }
+    })?;
+    if reply.is_empty() {
+        return Err(tr::EMPTY_REPLY.into());
+    }
+    Ok(reply)
+}
+
+#[cfg(test)]
 pub async fn chat(
     connection: &AgentConnection,
     model: &str,
@@ -573,28 +667,84 @@ pub async fn chat(
     tokio::time::timeout(Duration::from_secs(180), async {
         let mut process = AcpProcess::launch(connection)?;
         let models = process.initialize(connection, false).await?;
-        if !model.is_empty() {
-            if !models.iter().any(|m| m.id == model) { return Err(tr::MODEL_MISSING.to_owned()); }
-            if let Some(config) = &process.model_config {
-                process.request("session/set_config_option", json!({"sessionId":process.session,"configId":config,"value":model})).await?;
-            } else {
-                process.request("session/set_model", json!({"sessionId":process.session,"modelId":model})).await?;
+        run_session_prompt(&mut process, &models, model, system, user).await
+    })
+    .await
+    .map_err(|_| tr::TIMEOUT.to_owned())?
+}
+
+/// 复用同一个 ACP 进程按候选顺序试调模型；单个模型被账号拒绝时原地新建会话切到下一个候选
+pub async fn chat_candidates(
+    connection: &AgentConnection,
+    preferred: &[String],
+    max_attempts: usize,
+    system: &str,
+    user: &str,
+) -> Result<AgentChatReply, String> {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let mut process = AcpProcess::launch(connection)?;
+        let mut supports_chatgpt = process.handshake(connection).await?;
+        let live_models = process.new_session(connection, false, supports_chatgpt).await?;
+
+        let mut order: Vec<String> = Vec::new();
+        for item in preferred {
+            let valid = item.is_empty()
+                || live_models.is_empty()
+                || live_models.iter().any(|m| m.id == *item);
+            if valid && !order.contains(item) {
+                order.push(item.clone());
             }
         }
-        let result = process.request("session/prompt", json!({"sessionId":process.session,"prompt":[{"type":"text","text":format!("{system}\n\n{user}") }]})).await?;
-        if result["stopReason"] == "cancelled" { return Err(tr::CANCELLED.into()); }
-        let reply = clean_reply(&process.response).map_err(|detail| {
-            if model.is_empty() { format!("{}：{detail}", tr::AGENT_FAILED) } else { format!("{}（模型 {model}）：{detail}。可以在 设置 › AI 里给这个助手换个模型，或选「助手默认模型」", tr::AGENT_FAILED) }
-        })?;
-        if reply.is_empty() { return Err(tr::EMPTY_REPLY.into()); }
-        Ok(reply)
-    }).await.map_err(|_| tr::TIMEOUT.to_owned())?
+        for m in &live_models {
+            if !order.contains(&m.id) {
+                order.push(m.id.clone());
+            }
+        }
+        if !order.iter().any(|item| item.is_empty()) {
+            order.push(String::new());
+        }
+
+        let mut first_error: Option<String> = None;
+        let mut current_models = live_models.clone();
+        for (idx, model) in order.into_iter().take(max_attempts.max(1)).enumerate() {
+            if idx > 0
+                && let Err(err) = process.new_session(connection, false, supports_chatgpt).await
+            {
+                if err == tr::DISCONNECTED {
+                    process = AcpProcess::launch(connection)?;
+                    supports_chatgpt = process.handshake(connection).await?;
+                    current_models = process.new_session(connection, false, supports_chatgpt).await?;
+                } else {
+                    return Err(first_error.unwrap_or(err));
+                }
+            }
+            match run_session_prompt(&mut process, &current_models, &model, system, user).await {
+                Ok(text) => {
+                    return Ok(AgentChatReply {
+                        text,
+                        model,
+                        models: live_models,
+                    });
+                }
+                Err(error) if model_rejected(&error) => {
+                    first_error.get_or_insert(error);
+                }
+                Err(error) => return Err(first_error.unwrap_or(error)),
+            }
+        }
+        Err(first_error.unwrap_or_else(|| "助手没有可用的模型".into()))
+    })
+    .await
+    .map_err(|_| tr::TIMEOUT.to_owned())?
 }
 
 /// 助手把模型报错当普通文字回过来（如 Codex 的 `{"type":"error",…}`），还会夹带「Warning: …」提示行。
 /// 去掉提示行；正文里出现错误 JSON 就当失败，取出它的 message
 pub fn clean_reply(text: &str) -> Result<String, String> {
-    if let Some(start) = text.find(r#"{"type":"error""#) {
+    if let Some(start) = text
+        .find(r#"{"type":"error""#)
+        .or_else(|| text.find(r#"{"type": "error""#))
+    {
         let tail = &text[start..];
         let end = tail.rfind('}').map_or(tail.len(), |end| end + 1);
         let message = serde_json::from_str::<Value>(&tail[..end])
@@ -608,172 +758,4 @@ pub fn clean_reply(text: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn agent_errors_in_reply_text_become_failures() {
-        let text = "Warning: Model metadata for `gpt-6.2-sol` not found.\n\n{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'gpt-6.2-sol' model is not supported\"}}";
-        assert_eq!(super::clean_reply(text).unwrap_err(), "The 'gpt-6.2-sol' model is not supported");
-        assert_eq!(super::clean_reply("Warning: x\n\n大家好").unwrap(), "大家好");
-        assert_eq!(super::clean_reply("正文\nWarning: 保留").unwrap(), "正文\nWarning: 保留");
-    }
-
-    use super::*;
-    #[cfg(unix)]
-    fn mock_agent(body: &str) -> (tempfile::TempDir, AgentConnection) {
-        let dir = tempfile::tempdir().unwrap();
-        let script = dir.path().join("agent.py");
-        std::fs::write(&script, body).unwrap();
-        let connection = AgentConnection {
-            id: "test".into(),
-            name: "Test agent".into(),
-            command: "/usr/bin/python3".into(),
-            args: vec![script.to_string_lossy().into_owned()],
-            models: vec![],
-            model: String::new(),
-        };
-        (dir, connection)
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn acp_roundtrip_negotiates_models_denies_tools_and_collects_only_own_session() {
-        let (_dir, connection) = mock_agent(
-            r#"
-import json,sys
-for line in sys.stdin:
-    m=json.loads(line); method=m.get('method'); p=m.get('params',{}); result={}
-    if method=='initialize':
-        assert not p['clientCapabilities']['terminal']
-        assert not p['clientCapabilities']['fs']['writeTextFile']
-        result={'protocolVersion':1}
-    elif method=='session/new':
-        assert p['mcpServers']==[]
-        result={'sessionId':'s','configOptions':[{'id':'model','category':'model','options':[{'value':'a','name':'A'}]}]}
-    elif method=='session/set_config_option':
-        assert p['value']=='a'
-    elif method=='session/prompt':
-        print(json.dumps({'jsonrpc':'2.0','id':'permission','method':'session/request_permission','params':{}}),flush=True)
-        answer=json.loads(sys.stdin.readline())
-        assert answer['result']['outcome']['outcome']=='cancelled'
-        print(json.dumps({'jsonrpc':'2.0','id':'file','method':'fs/read_text_file','params':{}}),flush=True)
-        answer=json.loads(sys.stdin.readline())
-        assert answer['error']['code']==-32601
-        for session,text in [('wrong','ignore'),('s','hello'),('s',' world')]:
-            print(json.dumps({'method':'session/update','params':{'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':text}}}}),flush=True)
-        result={'stopReason':'end_turn'}
-    print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':result}),flush=True)
-"#,
-        );
-        assert_eq!(probe(&connection).await.unwrap()[0].id, "a");
-        assert_eq!(
-            chat(&connection, "a", "system", "user").await.unwrap(),
-            "hello world"
-        );
-        assert!(
-            chat(&connection, "missing", "system", "user")
-                .await
-                .is_err()
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn codex_browser_login_is_only_attempted_during_explicit_connection() {
-        let (_dir, mut connection) = mock_agent(
-            r#"
-import json,sys
-authenticated=False
-for line in sys.stdin:
-    m=json.loads(line)
-    method=m['method']
-    reply={'jsonrpc':'2.0','id':m['id']}
-    if method=='initialize':
-        reply['result']={'protocolVersion':1,'authMethods':[{'id':'chat-gpt','type':'agent'}]}
-    elif method=='session/new':
-        if authenticated:
-            reply['result']={'sessionId':'s'}
-        else:
-            reply['error']={'code':-32000,'message':'Authentication required'}
-    elif method=='authenticate':
-        assert m['params']['methodId']=='chat-gpt'
-        authenticated=True
-        reply['result']={}
-    print(json.dumps(reply),flush=True)
-"#,
-        );
-        connection.id = "codex".into();
-        assert!(probe(&connection).await.is_err());
-        assert!(connect(&connection).await.unwrap().is_empty());
-    }
-
-    #[test]
-    fn node_paths_rank_newer_major_versions_first() {
-        let dir = tempfile::tempdir().unwrap();
-        for version in ["v9.2.0", "v22.1.0", "v24.1.2", "v24.1.10", "cache"] {
-            std::fs::create_dir(dir.path().join(version)).unwrap();
-        }
-        assert_eq!(
-            node_version_paths(dir.path(), "bin"),
-            ["v24.1.10", "v24.1.2", "v22.1.0", "v9.2.0"]
-                .map(|version| dir.path().join(version).join("bin"))
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn dropping_acp_session_stops_owned_child() {
-        let (_dir, connection) = mock_agent("import time; time.sleep(60)");
-        let process = AcpProcess::launch(&connection).unwrap();
-        let pid = process.child.id().unwrap() as i32;
-        drop(process);
-        for _ in 0..50 {
-            if unsafe { libc::kill(pid, 0) } != 0 {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("ACP child survived cancellation");
-    }
-
-    /// PODBAY_TEST_AGENT=codex [PODBAY_TEST_MODEL=…] cargo test installed_adapter_chat -- --ignored --nocapture
-    #[tokio::test]
-    #[ignore]
-    async fn installed_adapter_chat() {
-        let id = std::env::var("PODBAY_TEST_AGENT").unwrap();
-        let model = std::env::var("PODBAY_TEST_MODEL").unwrap_or_default();
-        let preset = PRESETS.iter().find(|p| p.id == id).unwrap();
-        let agent = detect_in(preset, &search_paths(), Path::new("/nonexistent")).expect("adapter must be installed");
-        let models = probe(&agent).await.unwrap();
-        eprintln!("models: {:?}", models.iter().map(|m| &m.id).collect::<Vec<_>>());
-        match chat(&agent, &model, "只回复“连接成功”。", "ping").await {
-            Ok(reply) => eprintln!("reply: {reply}"),
-            Err(error) => eprintln!("error: {error}"),
-        }
-    }
-
-    #[tokio::test]
-    #[ignore]
-    async fn installed_adapter_probe() {
-        let id = std::env::var("PODBAY_TEST_AGENT").unwrap();
-        let preset = PRESETS.iter().find(|p| p.id == id).unwrap();
-        let agent = detect_in(preset, &search_paths(), Path::new("/nonexistent")).expect("adapter must be installed");
-        let models = probe(&agent).await.unwrap();
-        eprintln!("ACP probe {}: {} models", agent.name, models.len());
-    }
-
-    #[test]
-    fn reads_grouped_config_models_and_legacy_models() {
-        let (config, models) = models_from_session(
-            &json!({"configOptions":[{"id":"pick-model","category":"model","options":[{"group":"A","options":[{"value":"a","name":"Model A"}]},{"value":"b","name":"Model B"}]}]}),
-        );
-        assert_eq!(config.as_deref(), Some("pick-model"));
-        assert_eq!(
-            models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-            ["a", "b"]
-        );
-        let (_, models) = models_from_session(
-            &json!({"models":{"availableModels":[{"modelId":"legacy","name":"Legacy"}]}}),
-        );
-        assert_eq!(models[0].id, "legacy");
-    }
-}
+mod tests;

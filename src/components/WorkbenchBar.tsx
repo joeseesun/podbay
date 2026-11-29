@@ -1,12 +1,10 @@
 /**
- * [INPUT]: 依赖 lib/format 的 clock；依赖 lib/pipeline 的 PipelineFacts；依赖 Icons 的返回、撤销、重做图标
+ * [INPUT]: 依赖 lib/pipeline 的 PipelineFacts；依赖 Icons 的返回、撤销、重做图标
  * [OUTPUT]: 导出 WorkbenchBar 标题栏组件、deriveBar 状态推导函数、Stage、PrimaryAction 与 BarState 类型
- * [POS]: 工作台外壳的标题栏（DESIGN.md §3.1）：左侧返回与节目名，正中三台切换，右侧一行状态文字加唯一主动作。
- *        剪辑台上，一键成片流水线的进度（或停下的步骤）优先于其余阶段状态；失败原因与修复方法悬停状态文字可见
+ * [POS]: 工作台外壳的标题栏（DESIGN.md §3.1）：左侧返回与节目名，正中三台切换，右侧常态留白，仅在录音、一键成片流水线进行中/中断或转写进行中时显示进度与唯一全局控制。
  *        主题、设置、快捷键、检查器开关不在这里，它们在原生菜单里（lib/commands）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { clock } from "../lib/format";
 import type { PipelineFacts } from "../lib/pipeline";
 import { IconChevronLeft, IconRedo, IconUndo } from "./Icons";
 
@@ -59,15 +57,10 @@ export interface BarState {
 	primary: PrimaryAction | null;
 }
 
-/** 按节目所处阶段给出一行状态与唯一主动作（DESIGN.md §3.1 表） */
+/** 右侧常态留白；仅在录音、转写或一键成片流水线进行中/停住时显示状态与控制 */
 export function deriveBar(f: BarFacts, a: BarActions): BarState {
-	if (f.stage === "record") return { status: f.recording ? "正在录音" : "准备就绪", primary: null };
-	if (f.stage === "publish") {
-		// 已经在成片页时，导出按钮就在眼前，标题栏不再重复
-		const primary = f.onAudioItem || f.voiceTracks === 0 ? null : { label: "导出成片", run: a.exportAudio };
-		return { status: `成片 ${clock(f.outputDuration)}`, primary };
-	}
-	if (f.voiceTracks === 0) return { status: "还没有人声轨", primary: { label: "导入音频", run: a.importVoice, tone: "secondary" } };
+	if (f.stage === "record") return { status: f.recording ? "正在录音" : "", primary: null };
+	if (f.stage === "publish") return { status: "", primary: null };
 	const p = f.pipeline;
 	if (p?.state === "running") {
 		const percent = p.progress === null ? "" : ` ${p.progress}%`;
@@ -76,12 +69,7 @@ export function deriveBar(f: BarFacts, a: BarActions): BarState {
 	if (p?.state === "failed") return { status: `「${p.label}」没跑通`, detail: p.message, primary: { label: "重试", run: a.retryPipeline, tone: "secondary" } };
 	if (p?.state === "cancelled") return { status: `已在「${p.label}」停下`, primary: { label: "继续", run: a.resumePipeline, tone: "secondary" } };
 	if (f.transcribing !== null) return { status: `转写 ${f.transcribing}%`, primary: { label: "取消", run: a.cancelTranscribe, tone: "secondary" } };
-	if (!f.transcribed) return { status: `${f.voiceTracks} 条人声轨`, primary: { label: "转写文稿", run: a.transcribe } };
-	if (f.pending > 0) return { status: `${f.pending} 条建议待审`, primary: { label: "开始审阅", run: a.review } };
-	return {
-		status: f.trimmed > 0.5 ? `已精简 ${clock(f.trimmed)}` : `${f.chars.toLocaleString()} 字`,
-		primary: { label: "去发布", run: a.publish },
-	};
+	return { status: "", primary: null };
 }
 
 const STAGES: Array<{ id: Stage; label: string; key: string }> = [
@@ -153,9 +141,11 @@ export function WorkbenchBar({ name, stage, locked, status, detail, primary, can
 			</div>
 
 			<div className="wb-right" data-tauri-drag-region>
-				<span className="wb-status" title={detail} data-tauri-drag-region>
-					{status}
-				</span>
+				{status && (
+					<span className="wb-status" title={detail} data-tauri-drag-region>
+						{status}
+					</span>
+				)}
 				{primary && (
 					<button
 						type="button"

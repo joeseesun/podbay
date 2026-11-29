@@ -459,6 +459,46 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		return mockSpeed;
 	},
 	prepare_track_speed: () => "mock-speed",
+	ai_cover_copy: () => "mock-cover-copy",
+	video_envelope: (args) => {
+		const dur = Math.max(1, Number(args.endSec ?? 30) - Number(args.startSec ?? 0));
+		const fps = Math.max(1, Number(args.fps ?? 30));
+		const count = Math.max(1, Math.round(dur * fps));
+		return Array.from({ length: count }, (_, i) => 0.12 + 0.82 * Math.abs(Math.sin(i * 0.23) * Math.cos(i * 0.09)));
+	},
+	video_export_static: (args) => String((args.request as { path?: string } | undefined)?.path ?? "~/Desktop/demo.mp4"),
+	video_export_start: (args) => {
+		const req = args.request as { startSec: number; endSec: number; fps: number };
+		const dur = Math.max(1, (req.endSec ?? 30) - (req.startSec ?? 0));
+		const fps = Math.max(1, req.fps ?? 30);
+		const totalFrames = Math.round(dur * fps);
+		return {
+			jobId: "mock-video-job",
+			totalFrames,
+			duration: dur,
+			envelope: Array.from({ length: totalFrames }, (_, i) => 0.15 + 0.8 * Math.abs(Math.sin(i * 0.2))),
+			encoder: "h264_videotoolbox",
+		};
+	},
+	video_export_push: () => null,
+	video_export_finish: () => "~/Desktop/mock-share.mp4",
+	video_export_cancel: () => null,
+	video_turbo_start: (args) => {
+		const req = args.request as { startSec: number; endSec: number; fps: number };
+		const dur = Math.max(1, (req.endSec ?? 30) - (req.startSec ?? 0));
+		const fps = Math.max(1, req.fps ?? 30);
+		const totalFrames = Math.round(dur * fps);
+		return {
+			jobId: "mock-turbo-job",
+			totalFrames,
+			duration: dur,
+			envelope: Array.from({ length: totalFrames }, (_, i) => 0.15 + 0.8 * Math.abs(Math.sin(i * 0.2))),
+		};
+	},
+	video_turbo_set_base: () => null,
+	video_turbo_add_sprite: () => null,
+	video_turbo_run: () => "~/Desktop/mock-turbo.mp4",
+	video_turbo_cancel: () => null,
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
 	test_llm: () => "连接成功",

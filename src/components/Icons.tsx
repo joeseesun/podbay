@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯 React SVG 矢量图标集
- * [OUTPUT]: 导出播客工作台全套线性图标组件（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、缩放 IconZoomIn/IconZoomOut、波纹补位 IconRipple、设置页用的调色板、信息、硬盘、芯片、云、显示器）
+ * [OUTPUT]: 导出播客工作台全套线性图标组件（含对话气泡 IconChat、视频分享 IconVideo、向左/向右裁 IconTrimLeft/IconTrimRight、缩放 IconZoomIn/IconZoomOut、波纹补位 IconRipple、设置页用的调色板、信息、硬盘、芯片、云、显示器）
  * [POS]: components/ 下的统一视觉图标原语，供 Home、Editor、Timeline、Panels、RecordStudio 与设置页复用
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -465,5 +465,12 @@ export const IconRipple = (p: IconProps) => (
 		<rect x="16" y="6" width="5" height="12" rx="1.2" />
 		<path d="M14 12H10" />
 		<path d="m12 9.5-2.5 2.5L12 14.5" />
+	</Svg>
+);
+
+export const IconVideo = (p: IconProps) => (
+	<Svg {...p}>
+		<rect x="2" y="5" width="15" height="14" rx="2.2" />
+		<path d="m17 10 5-3v10l-5-3Z" />
 	</Svg>
 );

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯格式化、时段问候与音轨声学配色常量
- * [OUTPUT]: 导出 clock、duration、date、friendlyDate、isLateNight、studioGreeting、isCjk、db 及 VOICE_COLORS/MUSIC_COLOR
+ * [OUTPUT]: 导出 clock、formatEditableClock、parseEditableClock、duration、date、friendlyDate、isLateNight、studioGreeting、isCjk、db 及 VOICE_COLORS/MUSIC_COLOR
  * [POS]: 前端通用时间码、录制台深夜问候、声压分贝与克制型工作室音轨配色原语
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -13,6 +13,22 @@ export function clock(seconds: number, fraction = false): string {
 	const base = hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${pad(minutes)}:${pad(secs)}`;
 	if (!fraction) return base;
 	return `${base}.${String(Math.floor((value % 1) * 10))}`;
+}
+
+export function formatEditableClock(sec: number): string {
+	const safe = Math.max(0, Math.round(sec));
+	return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+export function parseEditableClock(raw: string): number | null {
+	const clean = raw.trim();
+	if (!clean) return null;
+	if (/^\d+(\.\d+)?$/.test(clean)) return Number(clean);
+	const parts = clean.split(":").map((part) => Number(part.trim()));
+	if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+	if (parts.length === 2) return parts[0] * 60 + parts[1];
+	if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+	return null;
 }
 
 export function duration(seconds: number): string {

@@ -884,6 +884,7 @@ pub fn ai_review(app: AppHandle, project_id: String, track_ids: Vec<String>) -> 
                     share,
                 )
                 .await?;
+                state.sync_working_agent_model(&settings);
                 let (applied, _) = state.mutate(&app, &id, |project| {
                     Ok(project
                         .takes
@@ -929,11 +930,50 @@ pub fn ai_show_notes(
                 &chapters,
             )
             .await?;
+            state.sync_working_agent_model(&settings);
             state.mutate(&app, &id, |project| {
                 project.show_notes = Some(notes.clone());
                 Ok(())
             })?;
             Ok(json!({ "notes": notes }))
+        },
+    ))
+}
+
+#[tauri::command]
+pub fn ai_cover_copy(app: AppHandle, project_id: String) -> CmdResult<String> {
+    let id = project_id.clone();
+    Ok(tasks::spawn_async(
+        &app,
+        "cover-copy",
+        &project_id,
+        None,
+        move |ctx| async move {
+            let app = ctx.app().clone();
+            let state = app.state::<AppState>();
+            let settings = state.settings();
+            let (project, timeline, _) = state.snapshot(&id)?;
+            let lines = transcript::paragraphs(&project, &timeline);
+            anyhow::ensure!(!lines.is_empty(), "请先转写");
+            let show_name = show::load(&state.root(), &project.show_id)
+                .map(|s| s.name)
+                .unwrap_or_else(|_| "播客".into());
+            ctx.progress(0.15, "正在提炼封面文案与高光切片");
+            let copy = ai::cover_copy(
+                &settings,
+                ai::transcript_for_notes(&lines, 24_000),
+                &project.name,
+                &show_name,
+                timeline.output_duration,
+                store::now(),
+            )
+            .await?;
+            state.sync_working_agent_model(&settings);
+            state.mutate(&app, &id, |project| {
+                project.cover_copy = Some(copy.clone());
+                Ok(())
+            })?;
+            Ok(json!({ "coverCopy": copy }))
         },
     ))
 }

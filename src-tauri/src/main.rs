@@ -36,6 +36,8 @@ mod state;
 mod store;
 mod tasks;
 mod trash;
+mod video_export;
+mod video_turbo;
 
 use tauri::Manager;
 
@@ -123,11 +125,23 @@ fn main() {
             commands::transcribe,
             commands::ai_review,
             commands::ai_show_notes,
+            commands::ai_cover_copy,
             compose::ai_compose,
             commands::enhance_track,
             commands::export_audio,
             commands::export_publish_bundle,
             commands::export_transcript,
+            video_export::video_envelope,
+            video_export::video_export_static,
+            video_export::video_export_start,
+            video_export::video_export_push,
+            video_export::video_export_finish,
+            video_export::video_export_cancel,
+            video_turbo::video_turbo_start,
+            video_turbo::video_turbo_set_base,
+            video_turbo::video_turbo_add_sprite,
+            video_turbo::video_turbo_run,
+            video_turbo::video_turbo_cancel,
             commands::list_models,
             commands::rescan_models,
             commands::download_model,

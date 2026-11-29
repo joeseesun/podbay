@@ -866,6 +866,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				<PublishStage
 					project={project}
 					timeline={timeline}
+					settings={settings}
 					item={publishItem}
 					notesBusy={busy("notes")}
 					onItem={setPublishItem}
@@ -1055,22 +1056,24 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 				</>
 			)}
 
-			{/* 剪辑台展开时间线时，概览条与时间线重复，不显示；收起时间线或在发布台时它是唯一的定位手段 */}
-			{stage !== "record" && project.tracks.length > 0 && !(stage === "edit" && timelineOpen) && (
-				<OverviewStrip project={project} timeline={timeline} onSeek={seek} />
-			)}
-			{stage !== "record" && (
-			<TransportBar
-				status={status}
-				timeline={timeline}
-				masterGainDb={project.masterGainDb}
-				timelineOpen={timelineOpen}
-				onTogglePlay={togglePlay}
-				onSeek={seek}
-				onSetSpeed={setSpeed}
-				onToggleTimeline={() => setTimelineOpen((v) => !v)}
-				onMasterGain={(masterGainDb) => commit({ ...project, masterGainDb }, { coalesce: "master" })}
-			/>
+			{/* 剪辑台收起时间线或发布台在 Show Notes 时展示概览条；封面与分享视频自带预览画布与播控，不再重复叠底栏 */}
+			{project.tracks.length > 0 &&
+				((stage === "edit" && !timelineOpen) || (stage === "publish" && publishItem === "notes")) && (
+					<OverviewStrip project={project} timeline={timeline} onSeek={seek} />
+				)}
+			{(stage === "edit" || (stage === "publish" && publishItem === "notes")) && (
+				<TransportBar
+					status={status}
+					timeline={timeline}
+					masterGainDb={project.masterGainDb}
+					timelineOpen={timelineOpen}
+					showTimelineToggle={stage === "edit"}
+					onTogglePlay={togglePlay}
+					onSeek={seek}
+					onSetSpeed={setSpeed}
+					onToggleTimeline={() => setTimelineOpen((v) => !v)}
+					onMasterGain={(masterGainDb) => commit({ ...project, masterGainDb }, { coalesce: "master" })}
+				/>
 			)}
 
 			{recovery && (

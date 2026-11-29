@@ -1,6 +1,6 @@
 [package]
 name = "podbay"
-version = "0.2.0"
+version = "0.3.0"
 description = "泊声 Podbay：录音、多轨剪辑、声音美化与 AI 去口水词"
 edition.workspace = true
 license.workspace = true

@@ -1,13 +1,13 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 PosterStudio 播客封面与社媒海报工作室组件、CoverDraft 类型；转出 THEMES 保持兼容
- * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·背景纹理·本地图片底图与遮罩浓度 / 文案）
+ * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（AI 封面文案一键切换与换一批 / 9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·背景纹理·本地图片底图与遮罩浓度 / 文案）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CoverLayout, type CoverStyle, type Project, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
+import { api, type CoverCopy, type CoverCopyOption, type CoverLayout, type CoverStyle, type Project, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
 import { clock } from "../lib/format";
 import {
 	type BgMode,
@@ -21,7 +21,7 @@ import {
 	THEMES,
 } from "../lib/poster";
 import { VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
-import { IconDownload, IconFolder, IconImage, IconRefresh, IconUpload, IconX } from "./Icons";
+import { IconDownload, IconFolder, IconImage, IconRefresh, IconSparkles, IconUpload, IconX } from "./Icons";
 import { Slider } from "../ui/Slider";
 
 export { THEMES };
@@ -173,12 +173,32 @@ interface Props {
 	show: Show | null;
 	vpFeatures: VoiceprintFeatures | null;
 	draft: CoverDraft;
+	coverCopy: CoverCopy | null;
+	coverCopyBusy: boolean;
+	aiReady: boolean;
+	onApplyCopyOption: (opt: CoverCopyOption) => void;
+	onRegenerateCopy: () => void;
 	onPatch: (patch: Partial<CoverDraft>, userEdited?: keyof CoverDraft) => void;
 	onInfo: (text: string) => void;
 	onError: (err: unknown) => void;
 }
 
-export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPatch, onInfo, onError }: Props) {
+export function PosterStudio({
+	project,
+	timeline,
+	show,
+	vpFeatures,
+	draft,
+	coverCopy,
+	coverCopyBusy,
+	aiReady,
+	onApplyCopyOption,
+	onRegenerateCopy,
+	onPatch,
+	onInfo,
+	onError,
+}: Props) {
+	const hasTranscript = useMemo(() => project.takes.some((t) => t.words.length > 0), [project.takes]);
 	const quotes = useMemo(() => extractQuotes(project), [project]);
 	const [exporting, setExporting] = useState(false);
 	const [lastPath, setLastPath] = useState<string | null>(null);
@@ -519,7 +539,37 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 
 				{/* 文案 */}
 				<div className="poster-sec poster-copy-fields">
-					<span className="poster-sec-label">文案</span>
+					<div className="poster-sec-head">
+						<span className="poster-sec-label">文案</span>
+						{aiReady && hasTranscript && (
+							<button
+								type="button"
+								className="ghost small icon-btn"
+								disabled={coverCopyBusy}
+								onClick={onRegenerateCopy}
+							>
+								<IconRefresh size={11} /> {coverCopyBusy ? "AI 拟写中…" : "AI 换一批"}
+							</button>
+						)}
+					</div>
+					{coverCopy && coverCopy.options.length > 0 && (
+						<div className="poster-quick-quotes">
+							{coverCopy.options.map((opt, idx) => {
+								const active = draft.title === opt.title;
+								return (
+									<button
+										key={idx}
+										type="button"
+										className={`chip ${active ? "active" : ""}`}
+										title={`${opt.title}\n${opt.subtitle}`}
+										onClick={() => onApplyCopyOption(opt)}
+									>
+										<IconSparkles size={11} /> 方案 {idx + 1}：{opt.title.slice(0, 8)}{opt.title.length > 8 ? "…" : ""}
+									</button>
+								);
+							})}
+						</div>
+					)}
 					<div className="poster-row-2">
 						<label className="field">
 							<span>期号</span>

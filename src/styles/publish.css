@@ -10,7 +10,7 @@
 	flex: 1;
 	min-height: 0;
 	display: grid;
-	grid-template-columns: 236px minmax(0, 1fr);
+	grid-template-columns: 216px minmax(0, 1fr);
 	background: var(--bg);
 }
 
@@ -18,7 +18,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	padding: 16px 12px;
+	padding: 14px 10px;
 	border-right: 1px solid var(--line);
 	background: var(--panel);
 	overflow-y: auto;
@@ -121,21 +121,42 @@
 	font-weight: 600;
 }
 
-/* 左栏底部：一键发布包 */
+/* 左栏底部：默认收起的一键打包抽屉 */
 .publish-bundle {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 	margin-top: auto;
-	padding-top: 14px;
+	padding-top: 12px;
 	border-top: 1px solid var(--line);
+}
+
+.bundle-toggle {
+	width: 100%;
+	height: 34px;
+	justify-content: center;
+	border-radius: var(--radius);
+}
+
+.bundle-toggle.on {
+	background: var(--panel-2);
+	border-color: var(--line-strong);
+}
+
+.bundle-drawer {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--panel-2);
 }
 
 .bundle-checks {
 	display: flex;
 	flex-direction: column;
 	gap: 5px;
-	padding: 0 6px;
 }
 
 .bundle-checks label {
