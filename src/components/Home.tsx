@@ -1,8 +1,9 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,commands,notify,nativeMenu,voiceprint}、VoiceprintModal、lib/ai 的就绪判定与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出节目库组件 Home
- * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏上段切换/右键管理播客（新建一期、播客设置、原地重命名、复制设置、访达显示、删除）、下段按阶段筛选；
- *        主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表（右键支持跨播客移动）。
+ * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏只放播客：切换/右键管理（新建一期、播客设置、原地重命名、复制设置、访达显示、删除）与新播客；
+ *        主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表（右键支持跨播客移动）。列表标题行右边是这档播客的「最近删除」，
+ *        不再按阶段筛选（每行「阶段」列已写着，自动整理开着时几乎全是已转写）。
  *        列表只含当前播客的节目，新建的节目由后端归入当前播客。先取节目库再取列表：两条命令都会触发旧节目迁移，串行避免并发写同一文件。
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -26,7 +27,8 @@ import { Select } from "../ui/Select";
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
 
 type SortKey = "updated" | "name" | "duration";
-type FilterKey = "all" | "recorded" | "transcribed" | "trash";
+/** 节目列表或这档播客的「最近删除」。阶段不再单独筛：每行的「阶段」列已经写着 */
+type FilterKey = "all" | "trash";
 type Phase = "empty" | "recorded" | "transcribed";
 
 /** 阶段只按事实说：录了没有、转写了没有 */
@@ -447,14 +449,6 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 	};
 
 	/* ---------- 派生数据 ---------- */
-	const counts = useMemo(() => {
-		const list = projects ?? [];
-		return {
-			all: list.length,
-			recorded: list.filter((p) => phaseOf(p) === "recorded").length,
-			transcribed: list.filter((p) => phaseOf(p) === "transcribed").length,
-		};
-	}, [projects]);
 
 	const recent = useMemo(() => {
 		const list = [...(projects ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -465,7 +459,6 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		if (!projects) return null;
 		const needle = query.trim().toLowerCase();
 		const list = projects.filter((item) => {
-			if (filter !== "all" && phaseOf(item) !== filter) return false;
 			return !needle || item.name.toLowerCase().includes(needle);
 		});
 		if (sortBy === "name") list.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
@@ -487,12 +480,15 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						? { text: "未配置 AI", section: "ai" }
 						: null;
 
-	const FILTERS: Array<[Exclude<FilterKey, "trash">, string]> = [
-		["all", "全部节目"],
-		["recorded", "未转写"],
-		["transcribed", "已转写"],
-	];
-	const showSections = filter === "all" && !query.trim();
+	// 新建与继续一直在；只在搜索时让位给结果
+	const showSections = !query.trim();
+	// 最近删除按播客分：只看这档播客删掉的
+	// 旧版删掉的节目没有 showId：归到默认播客（排第一的那档）
+	const defaultShowId = library?.shows[0]?.id;
+	const showTrash = useMemo(
+		() => (trash ?? []).filter((item) => !currentId || item.showId === currentId || (!item.showId && currentId === defaultShowId)),
+		[trash, currentId, defaultShowId],
+	);
 
 	return (
 		<div className="home-shell">
@@ -529,13 +525,13 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						) : (
 							<div
 								key={show.id}
-								className={`sidebar-show-row ${show.id === currentId && filter !== "trash" ? "active" : ""}`}
+								className={`sidebar-show-row ${show.id === currentId ? "active" : ""}`}
 								onContextMenu={(event) => showContextMenu(event, show)}
 							>
 								<button
 									type="button"
-									className={`sidebar-nav-item ${show.id === currentId && filter !== "trash" ? "active" : ""}`}
-									aria-current={show.id === currentId && filter !== "trash" ? "true" : undefined}
+									className={`sidebar-nav-item ${show.id === currentId ? "active" : ""}`}
+									aria-current={show.id === currentId ? "true" : undefined}
 									onClick={() => void switchShow(show.id)}
 									onDoubleClick={() => startShowRename(show)}
 								>
@@ -581,34 +577,6 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						/>
 					)}
 				</nav>
-				<nav className="sidebar-section" aria-label="节目筛选">
-					<h2 className="sidebar-caption">节目</h2>
-					{FILTERS.map(([id, label]) => (
-						<button
-							key={id}
-							type="button"
-							className={`sidebar-nav-item ${filter === id ? "active" : ""}`}
-							aria-current={filter === id ? "page" : undefined}
-							onClick={() => setFilter(id)}
-						>
-							<span>{label}</span>
-							<span className="sidebar-count">{counts[id]}</span>
-						</button>
-					))}
-					<button
-						type="button"
-						className={`sidebar-nav-item subtle ${filter === "trash" ? "active" : ""}`}
-						aria-current={filter === "trash" ? "page" : undefined}
-						onClick={() => {
-							setFilter("trash");
-							refreshTrash();
-						}}
-					>
-						<IconTrash size={13} />
-						<span>最近删除</span>
-						{trash && trash.length > 0 && <span className="sidebar-count">{trash.length}</span>}
-					</button>
-				</nav>
 				<div className="sidebar-footer">
 					{issue && (
 						<button type="button" className="sidebar-issue" onClick={() => onSettings(issue.section)}>
@@ -630,11 +598,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 			<div className="home-main">
 				<header className="home-header" data-tauri-drag-region>
 					<h1 data-tauri-drag-region>
-						{filter === "trash"
-							? "最近删除"
-							: currentShow && filter === "all"
-								? currentShow.name
-								: FILTERS.find(([id]) => id === filter)?.[1]}
+						{filter === "trash" ? `${currentShow ? `${currentShow.name} · ` : ""}最近删除` : (currentShow?.name ?? "节目")}
 					</h1>
 					{/* 深夜的一句问候放在节目库，不打扰录制台 */}
 					{isLateNight(new Date()) && <span className="home-greeting muted small-text">夜深了，慢慢说</span>}
@@ -669,7 +633,8 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 				<main className="home-content">
 					{filter === "trash" ? (
 						<TrashView
-							items={trash}
+							items={trash === null ? null : showTrash}
+							onBack={() => setFilter("all")}
 							onChanged={() => {
 								void refresh();
 								refreshTrash();
@@ -732,12 +697,25 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 							)}
 
 							<section className="home-block grow">
-								{showSections && <h2 className="home-caption">全部节目</h2>}
+								<div className="home-list-head">
+									<h2 className="home-caption">全部节目</h2>
+									<span className="spacer" />
+									<button
+										type="button"
+										className="ghost small icon-btn home-trash-link"
+										onClick={() => {
+											setFilter("trash");
+											refreshTrash();
+										}}
+									>
+										<IconTrash size={13} /> 最近删除{showTrash.length > 0 ? ` ${showTrash.length}` : ""}
+									</button>
+								</div>
 								{filtered === null ? (
 									<p className="muted home-note">正在载入节目库…</p>
 								) : filtered.length === 0 ? (
 									<p className="muted home-note">
-										{query.trim() ? `没有名字包含「${query.trim()}」的节目。` : filter === "all" ? "还没有节目。从上面的「新建」开始第一期。" : "这一类下暂时没有节目。"}
+										{query.trim() ? `没有名字包含「${query.trim()}」的节目。` : "还没有节目。从上面的「新建」开始第一期。"}
 									</p>
 								) : (
 									<div className="episode-table" role="table" aria-label="节目列表">

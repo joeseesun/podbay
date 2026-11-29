@@ -67,7 +67,7 @@ lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
 lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
-components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示；点播客或新建播客会离开「最近删除」，最近删除里不显示搜索与排序
+components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示；点播客或新建播客会离开「最近删除」，最近删除里不显示搜索与排序；侧栏只放播客，「最近删除」挪到全部节目标题行右边、按播客分（清空只删本播客的），去掉阶段筛选
 components/VoiceprintModal.tsx: 背景纹理缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
@@ -122,7 +122,7 @@ components/SettingsAsr.tsx: 转写分区：本机 / 云端引擎卡；本机模�
 components/SettingsDialog.tsx: 设置「AI 对谈」分区：AI 名字与音色、主持风格（预设可改提示词、可新建删除）、可选单独的豆包 Key；dialogSettings 补齐旧设置缺的字段
 components/SettingsAi.tsx: AI 分区（照 Capwise）：默认模型、云端服务商（已添加逐个展开编辑，按分组添加）、本机 AI 助手（自动连接、选模型、设为默认、断开、获取并连接）
 components/ServiceEditor.tsx: 一个云端服务的编辑面板（AI 与转写共用）：API Key 与获取链接、地址、模型（常用 + 获取模型列表可搜索）、测试、移除
-components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天
+components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天；只列当前播客的、顶部「‹ 全部节目」返回
 components/SettingsGeneral.tsx: 默认处理（录完之后的自动动作、新音轨的声音、配乐压低、口水词）与存储/运行环境（保存位置、FFmpeg 托管体检、一键安装更新与手动路径选择）
 components/SettingsAbout.tsx: 关于分区（参照 SubCast）：版本与隐私声明、项目开源地址与乔木主页链接、软件内提 Bug/建议表单（自动附无密钥环境诊断）、关注公众号与打赏赞赏双二维码卡（点击放大）
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
