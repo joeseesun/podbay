@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-opener 的 openUrl；依赖 lib/api 的 AppInfo、Settings；依赖 SettingsControls 的 Block 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-opener 的 openUrl；依赖 lib/api 的 AppInfo、Settings；依赖 SettingsControls 的 Block 与 Icons；依赖 ui/ 的 Switch
  * [OUTPUT]: 导出 SettingsAbout 分区组件
  * [POS]: 设置页「关于」分区（参照 SubCast 全面补齐）：版本与定位、项目开源仓库与乔木公开链接、软件内提 Bug / 功能建议表单（自动附无密钥诊断信息，一键拉起 GitHub Issue 或复制）、微信公众号与打赏赞赏双二维码卡片（支持点击放大）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -10,6 +10,7 @@ import type { AppInfo, Settings } from "../lib/api";
 import { notify } from "../lib/notify";
 import { IconArrowRight, IconCheck, IconCopy, IconX } from "./Icons";
 import { Block } from "./SettingsControls";
+import { Switch } from "../ui/Switch";
 
 const REPO_URL = "https://github.com/joeseesun/podbay";
 const ISSUES_URL = `${REPO_URL}/issues/new`;
@@ -142,10 +143,7 @@ export function SettingsAbout({ info, settings }: { info: AppInfo | null; settin
 								功能建议
 							</button>
 						</div>
-						<label className="pub-check">
-							<input type="checkbox" checked={includeDiag} onChange={(e) => setIncludeDiag(e.target.checked)} />
-							<span>附带环境诊断信息</span>
-						</label>
+						<Switch checked={includeDiag} onChange={setIncludeDiag} label="附带环境诊断信息" />
 					</div>
 
 					<label className="s-field">

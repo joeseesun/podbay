@@ -22,6 +22,8 @@ export function blankTrack(project: Project, id: string = newId(), defaults: Pic
 		color: null,
 		gainDb: 0,
 		muted: false,
+		locked: false,
+		speed: 1,
 		enhance: { ...defaults.enhance },
 		useEnhanced: defaults.useEnhanced,
 		voiceClips: [],

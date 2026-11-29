@@ -8,9 +8,10 @@
  */
 import type { PartSource, Project, Take, Track, VoiceClip } from "../lib/api";
 import { clock } from "../lib/format";
+import { isClipMuted, MUTE_DB } from "../lib/timelineClips";
 import type { ProjectHandle } from "../lib/useProject";
 import { clipLabel, patchClip } from "../lib/voiceClips";
-import { IconScissors, IconTrash } from "./Icons";
+import { IconScissors, IconTrash, IconVolume, IconVolumeOff } from "./Icons";
 import { ChoiceField, InspectorTitle, Section, SliderField } from "./InspectorFields";
 
 interface Props {
@@ -37,13 +38,24 @@ export function VoiceClipInspector({ project, track, clip, take, commit, onSplit
 		);
 	const length = clip.sourceOut - clip.sourceIn;
 	const fadeMax = Math.max(0.1, Math.min(5, length / 2));
+	const muted = isClipMuted(clip);
+	const toggleMute = () => change({ muted: !muted, gainDb: muted && clip.gainDb <= MUTE_DB ? 0 : clip.gainDb }, "mute");
 	return (
 		<>
 			<InspectorTitle
 				title={`${track.name} · ${clipLabel(track, clip.id)}`}
-				subtitle={`${clock(clip.start)} 起 · 长 ${length.toFixed(1)} 秒`}
+				subtitle={`${clock(clip.start)} 起 · 长 ${length.toFixed(1)} 秒${muted ? " · 已静音" : ""}`}
 				actions={
 					<>
+						<button
+							type="button"
+							className={`ghost icon ${muted ? "active" : ""}`}
+							onClick={toggleMute}
+							title={muted ? "取消静音此段 (E)" : "静音此段 (E)"}
+							aria-label={muted ? "取消静音" : "静音"}
+						>
+							{muted ? <IconVolumeOff size={15} /> : <IconVolume size={15} />}
+						</button>
 						<button type="button" className="ghost icon" onClick={onSplit} title="在播放头处拆成两段 (S)" aria-label="拆分">
 							<IconScissors size={15} />
 						</button>
@@ -54,7 +66,17 @@ export function VoiceClipInspector({ project, track, clip, take, commit, onSplit
 				}
 			/>
 			<Section title="基础">
-				<SliderField label="音量" value={clip.gainDb} min={-18} max={12} step={0.5} unit="dB" resetTo={0} onChange={(gainDb) => change({ gainDb }, "gain")} />
+				<SliderField
+					label="音量"
+					value={clip.muted ? MUTE_DB : clip.gainDb}
+					min={MUTE_DB}
+					max={12}
+					step={0.5}
+					unit="dB"
+					resetTo={0}
+					minLabel="静音"
+					onChange={(gainDb) => change({ gainDb, muted: gainDb <= MUTE_DB }, "gain")}
+				/>
 				<SliderField
 					label="淡入"
 					value={clip.fadeIn}

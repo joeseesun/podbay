@@ -105,6 +105,21 @@ impl VoiceLane {
     }
 }
 
+fn lookup_speed(
+    lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
+    name: &str,
+    track_speed: f32,
+) -> Option<(Arc<AudioAsset>, f64)> {
+    if crate::speed::is_normal_speed(track_speed) {
+        return lookup(name).map(|asset| (asset, 1.0));
+    }
+    let eff = f64::from(crate::speed::normalize_speed(track_speed));
+    if let Some(cached) = lookup(&crate::speed::cache_key(name, track_speed)) {
+        return Some((cached, eff));
+    }
+    lookup(name).map(|asset| (asset, 1.0))
+}
+
 /// 一行人声按试听模式与片段设置拆成 LanePart。素材缺失的片段跳过（静音）
 fn lane_parts(
     project: &Project,
@@ -112,28 +127,48 @@ fn lane_parts(
     lookup: &dyn Fn(&str) -> Option<Arc<AudioAsset>>,
     monitor: Monitor,
 ) -> Vec<LanePart> {
+    let speed = track.effective_speed();
+    let normal = crate::speed::is_normal_speed(track.speed);
     let mut parts: Vec<LanePart> = track
         .voice_clips
         .iter()
         .filter_map(|clip| {
             let take = project.take(&clip.take)?;
-            let original = lookup(&take.asset);
-            let enhanced = take.enhanced_asset.as_deref().and_then(lookup);
+            let has_enhanced = take.enhanced_asset.is_some();
             let use_enhanced = monitor == Monitor::Product
-                && enhanced.is_some()
+                && has_enhanced
                 && match clip.source {
                     PartSource::Auto => track.use_enhanced,
                     PartSource::Original => false,
                     PartSource::Enhanced => true,
                 };
-            let (asset, minus) = match monitor {
-                // 没有降噪结果：这段什么都没拿掉
-                Monitor::Removed => (
-                    original?,
-                    Some(take.repaired_asset.as_deref().and_then(lookup)?),
-                ),
-                _ if use_enhanced => (enhanced?, None),
-                _ => (original?, None),
+            let (asset, minus, asset_speed) = match monitor {
+                // 没有降噪结果：这段什么都没拿掉；若两版变速缓存都存在则按变速读，否则同按原速避免错位
+                Monitor::Removed => {
+                    let rep_name = take.repaired_asset.as_deref()?;
+                    if !normal
+                        && let (Some(orig), Some(rep)) = (
+                            lookup(&crate::speed::cache_key(&take.asset, track.speed)),
+                            lookup(&crate::speed::cache_key(rep_name, track.speed)),
+                        )
+                    {
+                        (orig, Some(rep), speed)
+                    } else {
+                        (lookup(&take.asset)?, Some(lookup(rep_name)?), 1.0)
+                    }
+                }
+                _ if use_enhanced => {
+                    let (a, s) = lookup_speed(
+                        lookup,
+                        take.enhanced_asset.as_deref()?,
+                        track.speed,
+                    )?;
+                    (a, None, s)
+                }
+                _ => {
+                    let (a, s) = lookup_speed(lookup, &take.asset, track.speed)?;
+                    (a, None, s)
+                }
             };
             // 原声要补到与处理后同响度：这一行成片本来用处理后的声音，或者正在做对比
             let level_match = take.enhanced_asset.is_some()
@@ -145,11 +180,15 @@ fn lane_parts(
             };
             Some(LanePart {
                 start: frames(clip.start),
-                end: frames(clip.end()),
-                shift: frames(clip.source_in) - frames(clip.start),
+                end: frames(clip.end_at(speed)),
+                shift: frames(clip.source_in / asset_speed) - frames(clip.start),
                 asset,
                 minus,
-                gain: db_to_gain(clip.gain_db) * matched,
+                gain: if clip.muted {
+                    0.0
+                } else {
+                    db_to_gain(clip.gain_db) * matched
+                },
                 fade_in: frames(clip.fade_in.max(0.0)),
                 fade_out: frames(clip.fade_out.max(0.0)),
             })
@@ -243,17 +282,22 @@ impl Mixer {
                     right: gain,
                 });
             }
+            let track_speed = track.effective_speed();
             let clips: Vec<ClipLane> = track
                 .clips
                 .iter()
                 .filter_map(|clip| {
-                    let asset = lookup(&clip.asset)?;
+                    let (asset, asset_speed) = lookup_speed(lookup, &clip.asset, track.speed)?;
                     Some(ClipLane {
                         asset,
                         out_start: frames(clip.start),
-                        src_in: frames(clip.source_in),
-                        len: frames(clip.length()),
-                        gain: db_to_gain(clip.gain_db),
+                        src_in: frames(clip.source_in / asset_speed),
+                        len: frames(clip.length_at(track_speed)),
+                        gain: if clip.muted {
+                            0.0
+                        } else {
+                            db_to_gain(clip.gain_db)
+                        },
                         fade_in: frames(clip.fade_in.max(0.0)),
                         fade_out: frames(clip.fade_out.max(0.0)),
                     })
@@ -665,5 +709,86 @@ mod tests {
         assert!((out[2 * 36_000] - 0.5).abs() < 1e-3);
         // 第二段：原声 0.2，−6 dB（未补同响度：没有实测结果）
         assert!((out[2 * 72_000] - 0.2 * db_to_gain(-6.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn muted_clips_and_floor_db_render_silence() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.wav");
+        write_wav(&path, &vec![0.5f32; 48_000], 1, SAMPLE_RATE).unwrap();
+        let asset = Arc::new(AudioAsset::open(&path).unwrap());
+
+        let mut project = voice_project(
+            vec![take("k", "tone", 1.0)],
+            vec![
+                VoiceClip {
+                    id: "a".into(),
+                    take: "k".into(),
+                    source_out: 0.5,
+                    muted: true,
+                    ..VoiceClip::default()
+                },
+                VoiceClip {
+                    id: "b".into(),
+                    take: "k".into(),
+                    start: 0.5,
+                    source_in: 0.5,
+                    source_out: 1.0,
+                    gain_db: -60.0,
+                    ..VoiceClip::default()
+                },
+            ],
+            false,
+        );
+        project.tracks.push(Track {
+            id: "bgm".into(),
+            kind: TrackKind::Music,
+            clips: vec![Clip {
+                id: "m1".into(),
+                asset: "tone".into(),
+                asset_duration: 1.0,
+                source_out: 1.0,
+                muted: true,
+                fade_in: 0.0,
+                fade_out: 0.0,
+                ..Clip::default()
+            }],
+            ..Track::default()
+        });
+        let timeline = timeline::compute(&project, None);
+        let mixer = Mixer::build(&project, &timeline, &|_| Some(asset.clone()));
+        let mut out = vec![0.0; 48_000 * 2];
+        mixer.render(0, &mut out, &mut MixState::default());
+        assert!(out.iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn track_speed_uses_speed_cache_key_and_scales_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let raw_path = dir.path().join("raw.wav");
+        let fast_path = dir.path().join("200x-raw.wav");
+        write_wav(&raw_path, &vec![0.2f32; 48_000 * 2], 1, SAMPLE_RATE).unwrap();
+        write_wav(&fast_path, &vec![0.75f32; 48_000], 1, SAMPLE_RATE).unwrap();
+        let raw_asset = Arc::new(AudioAsset::open(&raw_path).unwrap());
+        let fast_asset = Arc::new(AudioAsset::open(&fast_path).unwrap());
+
+        let mut project = voice_project(vec![take("k", "raw.wav", 2.0)], vec![whole("k", 0.0, 2.0)], false);
+        project.tracks[0].speed = 2.0;
+        let tl = timeline::compute(&project, None);
+        assert_eq!(frames(tl.output_duration), 48_000);
+        let speed_key = crate::speed::cache_key("raw.wav", 2.0);
+        let mixer = Mixer::build(&project, &tl, &|name| {
+            if name == speed_key {
+                Some(fast_asset.clone())
+            } else if name == "raw.wav" {
+                Some(raw_asset.clone())
+            } else {
+                None
+            }
+        });
+        assert_eq!(mixer.total_frames(), 48_000);
+        let mut out = vec![0.0; 48_000 * 2];
+        mixer.render(0, &mut out, &mut MixState::default());
+        assert!((out[2 * 24_000] - 0.75).abs() < 1e-4);
     }
 }

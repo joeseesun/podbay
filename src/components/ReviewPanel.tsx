@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/review 的建议队列与接受/拒绝；依赖 lib/api、lib/stores 的 playback 做片段试听；依赖 lib/notify 提供批量撤销；依赖 lib/timeline、lib/format 与 Icons
+ * [INPUT]: 依赖 lib/review 的建议队列与接受/拒绝；依赖 lib/api、lib/stores 的 playback 做片段试听；依赖 lib/notify 提供批量撤销；依赖 lib/timeline、lib/format 与 Icons；依赖 ui/ 的 Slider、Switch
  * [OUTPUT]: 导出 ReviewQueue（审阅时的当前建议卡片）与 TrimSummary（本期精简概览）
  * [POS]: 检查器里精简相关的两块（DESIGN.md §4.3、§4.6），不再是单独的标签。
  *        TrimSummary 在「本期」页：剪后时长、已精简、待审、开始审阅、按类全部剪掉、AI 精修、长停顿规则。
@@ -16,6 +16,8 @@ import { sessionToOutput } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
 import { IconChevronDown, IconRefresh, IconSparkles } from "./Icons";
 import { Section } from "./InspectorFields";
+import { Switch } from "../ui/Switch";
+import { Slider } from "../ui/Slider";
 
 const PAD = 1.5;
 const LABEL = Object.fromEntries(SUGGESTION_KINDS.map((kind) => [kind.id, kind.label])) as Record<string, string>;
@@ -304,25 +306,15 @@ export function TrimSummary({ project, timeline, commit, reviewing, onAiReview, 
 				</button>
 				{ruleOpen && (
 					<div className="review-rule-body">
-						<label className="inline">
-							<input type="checkbox" checked={rule.enabled} onChange={(event) => setRule({ enabled: event.target.checked })} />
-							自动缩短长于 {rule.longerThan.toFixed(1)} 秒的静音
-						</label>
+						<Switch checked={rule.enabled} onChange={(enabled) => setRule({ enabled })} label={`自动缩短长于 ${rule.longerThan.toFixed(1)} 秒的静音`} />
 						<label className="slider-row">
 							<span>触发阈值</span>
-							<input type="range" min={0.4} max={4} step={0.1} value={rule.longerThan} onChange={(event) => setRule({ longerThan: Number(event.target.value) })} />
+							<Slider min={0.4} max={4} step={0.1} value={rule.longerThan} onChange={(longerThan) => setRule({ longerThan })} aria-label="触发阈值" />
 							<span className="value">{rule.longerThan.toFixed(1)} s</span>
 						</label>
 						<label className="slider-row">
 							<span>保留气口</span>
-							<input
-								type="range"
-								min={0.1}
-								max={1.5}
-								step={0.05}
-								value={rule.keep}
-								onChange={(event) => setRule({ keep: Math.min(Number(event.target.value), rule.longerThan) })}
-							/>
+							<Slider min={0.1} max={1.5} step={0.05} value={rule.keep} onChange={(keep) => setRule({ keep: Math.min(keep, rule.longerThan) })} aria-label="保留气口" />
 							<span className="value">{rule.keep.toFixed(2)} s</span>
 						</label>
 						<p className="muted small-text">只裁能量判定的真正静音，笑声和自然呼吸会保留。</p>

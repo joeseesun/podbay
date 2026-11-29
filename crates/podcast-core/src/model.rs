@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 serde 序列化；依赖 enhance::{EnhanceOptions, EnhanceReport} 作为说话人的美化处方与每次录音的实测结果
- * [OUTPUT]: 导出 Project、Take、Track、TrackKind、VoiceClip、PartSource、Clip、Word、Span、PauseRule、Marker、Placement 等节目数据模型与 db_to_gain
+ * [OUTPUT]: 导出 Project、Take、Track、TrackKind、VoiceClip、PartSource、Clip、Word、Span、PauseRule、Marker、Placement 等节目数据模型与 MUTE_DB、db_to_gain
  * [POS]: podcast-core 的节目文件（project.json）结构真相。三个概念各管一件事：
  *        Take = 一次录音或导入的人声文件，带文稿与降噪结果，原始录音永不改写；
  *        Track = 时间线上的一行，带名字、音量、静音与美化处方；任何一行都能同时放录音片段与音乐片段（TrackKind 只是新建时的默认用途）；
@@ -106,6 +106,7 @@ pub struct VoiceClip {
     pub fade_in: f64,
     pub fade_out: f64,
     pub source: PartSource,
+    pub muted: bool,
 }
 
 impl Default for VoiceClip {
@@ -120,6 +121,7 @@ impl Default for VoiceClip {
             fade_in: 0.0,
             fade_out: 0.0,
             source: PartSource::Auto,
+            muted: false,
         }
     }
 }
@@ -129,8 +131,16 @@ impl VoiceClip {
         (self.source_out - self.source_in).max(0.0)
     }
 
+    pub fn length_at(&self, speed: f64) -> f64 {
+        self.length() / speed.max(0.25)
+    }
+
     pub fn end(&self) -> f64 {
         self.start + self.length()
+    }
+
+    pub fn end_at(&self, speed: f64) -> f64 {
+        self.start + self.length_at(speed)
     }
 
     /// 文件内时间 → 录音时间的平移量：session = source + shift
@@ -153,6 +163,7 @@ pub struct Clip {
     pub gain_db: f32,
     pub fade_in: f64,
     pub fade_out: f64,
+    pub muted: bool,
 }
 
 impl Default for Clip {
@@ -168,6 +179,7 @@ impl Default for Clip {
             gain_db: 0.0,
             fade_in: 1.0,
             fade_out: 2.0,
+            muted: false,
         }
     }
 }
@@ -176,6 +188,18 @@ impl Clip {
     pub fn length(&self) -> f64 {
         (self.source_out - self.source_in).max(0.0)
     }
+
+    pub fn length_at(&self, speed: f64) -> f64 {
+        self.length() / speed.max(0.25)
+    }
+
+    pub fn end_at(&self, speed: f64) -> f64 {
+        self.start + self.length_at(speed)
+    }
+}
+
+fn default_speed() -> f32 {
+    1.0
 }
 
 /// 时间线上的一行。录音片段放 voice_clips，音乐片段放 clips，两者可以同在一行
@@ -188,6 +212,10 @@ pub struct Track {
     pub color: Option<String>,
     pub gain_db: f32,
     pub muted: bool,
+    pub locked: bool,
+    /// 整轨非破坏性播放/导出倍速（0.5–2.0），默认 1.0；原文件与文稿时间戳不变
+    #[serde(default = "default_speed")]
+    pub speed: f32,
     /// 这位说话人的美化处方（力度、音色等），这一行的所有录音共用
     pub enhance: EnhanceOptions,
     /// 成片默认用处理后的声音；单个片段可用 PartSource 改
@@ -207,6 +235,8 @@ impl Default for Track {
             color: None,
             gain_db: 0.0,
             muted: false,
+            locked: false,
+            speed: 1.0,
             enhance: EnhanceOptions::default(),
             use_enhanced: false,
             voice_clips: Vec::new(),
@@ -223,9 +253,17 @@ impl Track {
         Track { use_enhanced: true, ..Track::default() }
     }
 
+    pub fn effective_speed(&self) -> f64 {
+        f64::from(crate::speed::normalize_speed(self.speed))
+    }
+
     /// 这一行人声内容的结束时间（录音时间）。「接着录」从这里开始
     pub fn voice_end(&self) -> f64 {
-        self.voice_clips.iter().map(VoiceClip::end).fold(0.0, f64::max)
+        let speed = self.effective_speed();
+        self.voice_clips
+            .iter()
+            .map(|clip| clip.end_at(speed))
+            .fold(0.0, f64::max)
     }
 }
 
@@ -445,13 +483,19 @@ impl Project {
 
     pub fn session_duration(&self) -> f64 {
         self.placements()
-            .map(|placed| placed.clip.end())
+            .map(|placed| placed.clip.end_at(placed.track.effective_speed()))
             .fold(0.0, f64::max)
     }
 }
 
+pub const MUTE_DB: f32 = -60.0;
+
 pub fn db_to_gain(db: f32) -> f32 {
-    10f32.powf(db / 20.0)
+    if db <= MUTE_DB {
+        0.0
+    } else {
+        10f32.powf(db / 20.0)
+    }
 }
 
 /// 从一组区间里扣掉一段：跨过它的区间拆成两半，被它盖住的整段去掉
@@ -518,5 +562,17 @@ mod tests {
         project.manual_cuts = vec![Span::new(0.0, 2.0), Span::new(8.0, 18.0)];
         project.place_take(take("a", "嘉宾", 4.0), None, Some(10.0), &Track::voice_row(), &mut id);
         assert_eq!(project.manual_cuts, vec![Span::new(0.0, 2.0), Span::new(8.0, 10.0), Span::new(14.0, 18.0)]);
+    }
+
+    #[test]
+    fn db_to_gain_mutes_at_threshold_and_defaults_backward_compatible() {
+        assert_eq!(db_to_gain(-60.0), 0.0);
+        assert_eq!(db_to_gain(-65.0), 0.0);
+        assert!((db_to_gain(0.0) - 1.0).abs() < 1e-6);
+
+        let track: Track = serde_json::from_str(r#"{"id":"t1","name":"主持人","voiceClips":[{"id":"v1","take":"k1"}]}"#).unwrap();
+        assert!(!track.locked);
+        assert!(!track.voice_clips[0].muted);
+        assert!((track.speed - 1.0).abs() < 1e-6);
     }
 }

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api（SoundcheckReport）、lib/format（db）与 Icons
+ * [INPUT]: 依赖 lib/api（SoundcheckReport）、lib/format（db）与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出 StudioMeter 广电级黄金区电平表与 SoundcheckCard 试音体检卡
  * [POS]: 录音室侧边栏的声压监测与录前音质自检组件
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SoundcheckReport } from "../lib/api";
 import { db } from "../lib/format";
 import { IconCheck, IconPlay, IconWaveform } from "./Icons";
+import { Select } from "../ui/Select";
 
 const MIN_DB = -54;
 
@@ -116,18 +117,13 @@ export function SoundcheckCard({
 	return (
 		<div className={flat ? "soundcheck-flat" : "soundcheck-card"}>
 			{sources.length > 1 && (
-				<select
+				<Select
 					aria-label="选择试音音轨"
-					value={sourceIndex}
+					value={String(sourceIndex)}
 					disabled={checking}
-					onChange={(event) => onSelectSource(Number(event.target.value))}
-				>
-					{sources.map((name, idx) => (
-						<option key={`${idx}-${name}`} value={idx}>
-							体检音轨：{name}
-						</option>
-					))}
-				</select>
+					onChange={(index) => onSelectSource(Number(index))}
+					options={sources.map((name, idx) => ({ value: String(idx), label: `体检音轨：${name}` }))}
+				/>
 			)}
 			<div className="row">
 				<button type="button" className="secondary small icon-btn grow" disabled={disabled || checking} onClick={onCheck}>

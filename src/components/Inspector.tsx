@@ -1,27 +1,31 @@
 /**
  * [INPUT]: 依赖 lib/api 的 Project/Timeline/Track/Clip/VoiceClip/Take；依赖 lib/voiceClips 的 clipLabel；依赖 lib/useProject；
  *          依赖 ReviewPanel（ReviewQueue、TrimSummary）、VoicePanel（VoiceCard、VoiceCompare、VoiceRowsSummary）、Panels（MusicSection）、ClipInspector、VoiceClipInspector 与 Icons
- * [OUTPUT]: 导出 Inspector 检查器、InspectorContext / InspectorTab 类型与 tabFor（选中 → 标签）
- * [POS]: 剪辑台右侧唯一的面板（DESIGN.md §4.6）。三个标签按任务分：剪辑（精简建议、审阅、人声片段的音量淡入淡出）、
- *        声音（试听对比、某一行的降噪与音色）、音乐（配乐曲库、音乐片段）。选中变化时自动跳到对应标签，选中不变时尊重手动切换；
- *        选中内容在当前标签有专属内容时显示面包屑 + ×（与 Esc 相同，退一层）。选中状态由 Editor 持有，这里只呈现与转发
+ * [OUTPUT]: 导出 Inspector 检查器、InspectorContext / InspectorTab 类型、tabFor（选中 → 标签）与 relevant（选中与标签相关性）
+ * [POS]: 剪辑台右侧唯一的面板（DESIGN.md §4.6）。三个标签按任务分：剪辑（精简建议、审阅、人声片段剪辑）、
+ *        声音（整轨控制、某一行降噪与音色）、音乐（配乐曲库、音乐片段）。各标签只消费与自己相关的选中上下文（互不抢占「剪辑 / 音乐」主视图），
+ *        选中变化时自动跳到对应标签；再次点击已激活标签可临时回到该页的全局视图
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useState } from "react";
 import type { Clip, Project, Take, Timeline, Track, VoiceClip } from "../lib/api";
+import type { SelectedClip } from "../lib/timelineClips";
 import type { ProjectHandle } from "../lib/useProject";
 import { clipLabel } from "../lib/voiceClips";
 import { ClipInspector } from "./ClipInspector";
 import { IconX } from "./Icons";
 import { Section } from "./InspectorFields";
+import { MultiClipInspector } from "./MultiClipInspector";
 import { MusicSection } from "./Panels";
 import { ReviewQueue, TrimSummary } from "./ReviewPanel";
-import { VoiceCard, VoiceCompare, VoiceRowsSummary } from "./VoicePanel";
+import { TrackInspector } from "./TrackInspector";
+import { VoiceCard, VoiceRowsSummary } from "./VoicePanel";
 import { VoiceClipInspector } from "./VoiceClipInspector";
 
 /** 检查器当前显示什么，由 Editor 按优先级推导 */
 export type InspectorContext =
 	| { kind: "review" }
+	| { kind: "multiClips"; clips: SelectedClip[]; voiceCount: number; musicCount: number }
 	| { kind: "music"; track: Track; clip: Clip }
 	| { kind: "voiceClip"; track: Track; clip: VoiceClip; take: Take }
 	| { kind: "row"; track: Track }
@@ -50,10 +54,8 @@ interface Props {
 	onAiReview: () => void;
 	onRedetect: () => void;
 	/* 片段 */
-	onSplitClip: () => void;
-	onDeleteClip: () => void;
-	onSplitVoiceClip: () => void;
-	onDeleteVoiceClip: () => void;
+	onSplitClips: () => void;
+	onDeleteClips: () => void;
 	/* 配乐与提示 */
 	onImportMusic: () => void;
 	onInfo: (text: string) => void;
@@ -84,6 +86,7 @@ export function tabFor(context: InspectorContext, textSelected: boolean): Inspec
 	if (textSelected) return "edit";
 	switch (context.kind) {
 		case "review":
+		case "multiClips":
 		case "voiceClip":
 			return "edit";
 		case "music":
@@ -95,17 +98,19 @@ export function tabFor(context: InspectorContext, textSelected: boolean): Inspec
 	}
 }
 
-/** 选中内容在这个标签里是否有专属内容：有就显示面包屑与 × */
-function relevant(context: InspectorContext, tab: InspectorTab): boolean {
+/** 选中内容在这个标签里是否有专属内容：有就显示面包屑与 ×。
+ *  整轨（row）只在「声音」页接管（音乐整轨直接落回「音乐」配乐库），绝不挡住「剪辑」与「音乐」标签 */
+export function relevant(context: InspectorContext, tab: InspectorTab): boolean {
 	switch (context.kind) {
 		case "review":
+		case "multiClips":
 			return tab === "edit";
 		case "voiceClip":
 			return tab === "edit" || tab === "sound";
 		case "music":
 			return tab === "music";
 		case "row":
-			return tab === "sound" || tab === "music";
+			return context.track.voiceClips.length === 0 && context.track.clips.length > 0 ? false : tab === "sound";
 		case "episode":
 			return false;
 	}
@@ -115,6 +120,8 @@ function relevant(context: InspectorContext, tab: InspectorTab): boolean {
 function selectionKey(context: InspectorContext, textSelected: boolean): string {
 	const tail = textSelected ? ":text" : "";
 	switch (context.kind) {
+		case "multiClips":
+			return `multi:${context.clips.length}${tail}`;
 		case "music":
 			return `music:${context.clip.id}${tail}`;
 		case "voiceClip":
@@ -130,12 +137,14 @@ function crumbs(context: InspectorContext): string[] {
 	switch (context.kind) {
 		case "review":
 			return ["本期", "审阅"];
+		case "multiClips":
+			return ["本期", `已选 ${context.clips.length} 个片段`];
 		case "music":
 			return ["本期", context.track.name, context.clip.name || "音乐片段"];
 		case "voiceClip":
 			return ["本期", context.track.name, clipLabel(context.track, context.clip.id)];
 		case "row":
-			return ["本期", context.track.name];
+			return ["本期", `${context.track.name}（整轨）`];
 		case "episode":
 			return ["本期"];
 	}
@@ -168,23 +177,36 @@ export function Inspector(props: Props) {
 	const { context, project, timeline, commit } = props;
 	const textSelected = props.textSelection !== null;
 	const [tab, setTab] = useState<InspectorTab>(() => tabFor(context, textSelected) ?? "edit");
+	const [bypassSelection, setBypassSelection] = useState(false);
 	// 文字选区也算进身份：换一段文字也会把面板带回「剪辑」
 	const key = `${selectionKey(context, textSelected)}${props.textSelection ? `:${props.textSelection.count}:${props.textSelection.snippet}` : ""}`;
-	// 选中变了就把面板带到对应标签；什么都没选时不动
+	// 选中变了就把面板带到对应标签并解除临时切回；什么都没选时不动
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只跟随选中身份变化
 	useEffect(() => {
+		setBypassSelection(false);
 		const next = tabFor(context, textSelected);
 		if (next) setTab(next);
 	}, [key]);
-	const trail = crumbs(context);
-	const showTrail = relevant(context, tab);
-	const voiceTrack = context.kind === "voiceClip" || context.kind === "row" ? context.track : null;
+	const effectiveContext: InspectorContext = bypassSelection ? { kind: "episode" } : context;
+	const trail = crumbs(effectiveContext);
+	const showTrail = relevant(effectiveContext, tab);
+	const voiceTrack = effectiveContext.kind === "voiceClip" || effectiveContext.kind === "row" ? effectiveContext.track : null;
+
+	const handleTabClick = (id: InspectorTab) => {
+		if (id !== tab) {
+			setTab(id);
+			setBypassSelection(false);
+		} else if (showTrail) {
+			// 再点一次已激活的标签：临时回到该标签的全局本期视图
+			setBypassSelection(true);
+		}
+	};
 
 	return (
 		<div className="inspector-pane">
 			<div className="inspector-tabs" role="tablist" aria-label="检查器">
 				{TABS.map(([id, label]) => (
-					<button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>
+					<button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => handleTabClick(id)}>
 						{label}
 						{id === "edit" && props.pending > 0 && <span className="tab-count">{props.pending}</span>}
 					</button>
@@ -206,9 +228,9 @@ export function Inspector(props: Props) {
 			)}
 			<div className="tab-body inspector-body" role="tabpanel">
 				{/* ---------- 剪辑：精简建议、审阅、选中人声片段的剪辑属性 ---------- */}
-				{tab === "edit" && props.textSelection && context.kind !== "review" && <TextSelectionSection selection={props.textSelection} />}
+				{tab === "edit" && props.textSelection && effectiveContext.kind !== "review" && <TextSelectionSection selection={props.textSelection} />}
 				{tab === "edit" &&
-					(context.kind === "review" ? (
+					(effectiveContext.kind === "review" ? (
 						<ReviewQueue
 							project={project}
 							timeline={timeline}
@@ -218,15 +240,26 @@ export function Inspector(props: Props) {
 							onFocus={props.onReviewFocus}
 							onDone={props.onDoneReview}
 						/>
-					) : context.kind === "voiceClip" ? (
+					) : effectiveContext.kind === "multiClips" ? (
+						<MultiClipInspector
+							project={project}
+							clips={effectiveContext.clips}
+							voiceCount={effectiveContext.voiceCount}
+							musicCount={effectiveContext.musicCount}
+							commit={commit}
+							onSplit={props.onSplitClips}
+							onDelete={props.onDeleteClips}
+							onSelectTrack={props.onSelectRow}
+						/>
+					) : effectiveContext.kind === "voiceClip" ? (
 						<VoiceClipInspector
 							project={project}
-							track={context.track}
-							clip={context.clip}
-							take={context.take}
+							track={effectiveContext.track}
+							clip={effectiveContext.clip}
+							take={effectiveContext.take}
 							commit={commit}
-							onSplit={props.onSplitVoiceClip}
-							onDelete={props.onDeleteVoiceClip}
+							onSplit={props.onSplitClips}
+							onDelete={props.onDeleteClips}
 						/>
 					) : props.transcribed ? (
 						<>
@@ -244,22 +277,26 @@ export function Inspector(props: Props) {
 						<p className="inspector-note ins-pad">转写后，这里会列出可剪的建议：语气词、重复、说一半重说与长停顿。</p>
 					))}
 
-				{/* ---------- 声音：试听对比 + 选中那一行的降噪与音色，没选就列出说话人 ---------- */}
-				{tab === "sound" && (
-					<>
-						<VoiceCompare project={project} />
-						{voiceTrack && voiceTrack.voiceClips.length > 0 ? (
-							<VoiceCard project={project} track={voiceTrack} commit={commit} onError={props.onError} />
-						) : (
-							<VoiceRowsSummary project={project} onError={props.onError} onSelectRow={props.onSelectRow} />
-						)}
-					</>
-				)}
+				{/* ---------- 声音：整轨选中时显示一体化整轨检查器，否则显示选中说话人或摘要 ---------- */}
+				{tab === "sound" &&
+					(effectiveContext.kind === "row" ? (
+						<TrackInspector
+							project={project}
+							track={effectiveContext.track}
+							commit={commit}
+							onDeleteSelected={props.onDeleteClips}
+							onError={props.onError}
+						/>
+					) : voiceTrack && voiceTrack.voiceClips.length > 0 ? (
+						<VoiceCard project={project} track={voiceTrack} commit={commit} onError={props.onError} />
+					) : (
+						<VoiceRowsSummary project={project} onError={props.onError} onSelectRow={props.onSelectRow} />
+					))}
 
-				{/* ---------- 音乐：选中的音乐片段，没选就是本期配乐与曲库 ---------- */}
+				{/* ---------- 音乐：选中的音乐片段，否则显示本期配乐与曲库 ---------- */}
 				{tab === "music" &&
-					(context.kind === "music" ? (
-						<ClipInspector project={project} track={context.track} clip={context.clip} commit={commit} onSplit={props.onSplitClip} onDelete={props.onDeleteClip} />
+					(effectiveContext.kind === "music" ? (
+						<ClipInspector project={project} track={effectiveContext.track} clip={effectiveContext.clip} commit={commit} onSplit={props.onSplitClips} onDelete={props.onDeleteClips} />
 					) : (
 						<MusicSection project={project} commit={commit} onImportMusic={props.onImportMusic} onInfo={props.onInfo} onError={props.onError} />
 					))}

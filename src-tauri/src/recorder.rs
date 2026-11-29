@@ -1,6 +1,6 @@
 //! [INPUT]: 依赖 cpal 音频输入流、podcast_core::wav::WavWriter、tauri 事件与 serde；
 //!          依赖 retro::Retro（回溯缓冲）与 soundcheck::ClipGuard（连续削波守卫）
-//! [OUTPUT]: 导出多轨录音会话 Session（带录进哪一行的 track_id）、设备探测、试音采样、防休眠锁与崩溃恢复清单
+//! [OUTPUT]: 导出多轨录音会话 Session（带录进哪一行的 track_id）、设备探测、试音采样、防休眠锁、崩溃恢复清单与 Tap（一路 16 kHz 的近 12 秒，可 listen 实时转发）
 //! [POS]: src-tauri 核心采集层，支撑试音零写盘、回溯录音、实时波形/电平遥测、流掉线告警、
 //!        录音中连续削波自动降增益，以及每 2 秒 fsync 落盘并上报「已安全写入」时长。
 //!        写入线程按停止标志带超时退出，不依赖 cpal 释放音频流（见 f42b65d）
@@ -105,12 +105,14 @@ pub const TAP_RATE: u32 = 16_000;
 const TAP_SECONDS: usize = 12;
 
 /// The last few seconds of one source at 16 kHz, for the teleprompter's
-/// live recognition.
+/// live recognition. `listener` also receives every new 16 kHz block as it
+/// arrives (和 AI 对谈把它实时发给豆包).
 #[derive(Default)]
 pub struct Tap {
     pub source: AtomicUsize,
     buffer: Mutex<VecDeque<f32>>,
     written: AtomicU64,
+    listener: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Vec<f32>>>>,
 }
 
 impl Tap {
@@ -118,7 +120,15 @@ impl Tap {
         self.buffer.lock().unwrap().clear();
     }
 
+    /// 实时接收这一路的 16 kHz 声音；None 取消
+    pub fn listen(&self, listener: Option<tokio::sync::mpsc::UnboundedSender<Vec<f32>>>) {
+        *self.listener.lock().unwrap() = listener;
+    }
+
     fn push(&self, samples: &[f32]) {
+        if let Some(listener) = self.listener.lock().unwrap().as_ref() {
+            let _ = listener.send(samples.to_vec());
+        }
         let mut buffer = self.buffer.lock().unwrap();
         buffer.extend(samples);
         let excess = buffer.len().saturating_sub(TAP_RATE as usize * TAP_SECONDS);

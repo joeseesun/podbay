@@ -569,9 +569,12 @@
 .trash-head {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 12px;
 	margin-bottom: 10px;
+}
+
+.trash-head p {
+	margin: 0;
 }
 
 .episode-row.trash-row {
@@ -592,4 +595,20 @@
 	gap: 8px;
 	padding: 64px 0;
 	color: var(--faint);
+}
+
+/* 全部节目标题行：标题 · 右边「最近删除」 */
+.home-list-head {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+
+.home-list-head .home-caption {
+	margin: 0;
+}
+
+.home-trash-link {
+	color: var(--muted);
 }

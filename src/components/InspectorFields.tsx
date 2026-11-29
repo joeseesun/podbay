@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react 的 useEffect、useState；依赖 Icons
+ * [INPUT]: 依赖 react 的 useEffect、useState；依赖 Icons；依赖 ui/ 的 Slider、Switch
  * [OUTPUT]: 导出 InspectorTitle、Section、SliderField、ChoiceField、ToggleField、Disclosure
  * [POS]: 检查器的字段原语（DESIGN.md §4.7）。所有属性都用同一套版式：左标签 56px、中间滑块、右边可直接输入的数值框（带单位），
  *        双击标签复位；分区之间用细线分隔，不套卡片。参考剪映「基础」页（滑块 + 时长输入）与 Figma 属性面板（左标签、紧凑、可扫读）
@@ -7,6 +7,8 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { IconChevronDown } from "./Icons";
+import { Slider } from "../ui/Slider";
+import { Switch } from "../ui/Switch";
 
 /** 检查器顶部：标题、副标题与右侧图标按钮 */
 export function InspectorTitle({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
@@ -68,13 +70,17 @@ interface SliderProps {
 	onChange: (value: number) => void;
 	/** 双击标签复位到这个值 */
 	resetTo?: number;
+	/** 拉到最小值时显示的别名（如「静音」），此时隐藏单位 */
+	minLabel?: string;
 	title?: string;
 	disabled?: boolean;
 }
 
 /** 滑块 + 数值框：拖滑块粗调，数值框直接输入精确值（回车或失焦生效，超出范围自动夹住） */
-export function SliderField({ label, value, min, max, step, unit, digits = 1, onChange, resetTo, title, disabled = false }: SliderProps) {
+export function SliderField({ label, value, min, max, step, unit, digits = 1, onChange, resetTo, minLabel, title, disabled = false }: SliderProps) {
 	const [draft, setDraft] = useState<string | null>(null);
+	const clamped = Math.min(max, Math.max(min, value));
+	const atMinLabel = Boolean(minLabel) && clamped <= min;
 	const clamp = (next: number) => Math.min(max, Math.max(min, next));
 	const commitDraft = () => {
 		if (draft === null) return;
@@ -82,7 +88,6 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 		if (Number.isFinite(parsed)) onChange(clamp(parsed));
 		setDraft(null);
 	};
-	const pct = max > min ? ((clamp(value) - min) / (max - min)) * 100 : 0;
 	return (
 		<div className={`ins-field ${disabled ? "disabled" : ""}`} title={title}>
 			<span
@@ -92,27 +97,28 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 			>
 				{label}
 			</span>
-			<input
-				type="range"
+			<Slider
 				className="ins-range"
 				min={min}
 				max={max}
 				step={step}
-				value={clamp(value)}
+				value={clamped}
 				disabled={disabled}
 				aria-label={label}
-				style={{ "--pct": `${pct}%` } as React.CSSProperties}
-				onChange={(event) => onChange(Number(event.target.value))}
-				onDoubleClick={() => resetTo !== undefined && onChange(resetTo)}
+				onChange={onChange}
+				onReset={resetTo !== undefined ? () => onChange(resetTo) : undefined}
 			/>
 			<label className="ins-num">
 				<input
 					type="text"
 					inputMode="decimal"
-					value={draft ?? value.toFixed(digits)}
+					value={draft ?? (atMinLabel ? minLabel : clamped.toFixed(digits))}
 					disabled={disabled}
 					aria-label={`${label}（${unit}）`}
-					onFocus={(event) => event.currentTarget.select()}
+					onFocus={(event) => {
+						if (atMinLabel) setDraft(String(clamped));
+						event.currentTarget.select();
+					}}
 					onChange={(event) => setDraft(event.target.value)}
 					onBlur={commitDraft}
 					onKeyDown={(event) => {
@@ -120,7 +126,7 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 						if (event.key === "Escape") setDraft(null);
 					}}
 				/>
-				<span>{unit}</span>
+				{(!atMinLabel || draft !== null) && <span>{unit}</span>}
 			</label>
 		</div>
 	);
@@ -168,7 +174,7 @@ export function ToggleField({ label, hint, checked, onChange }: { label: string;
 				{label}
 				{hint && <span className="muted small-text"> · {hint}</span>}
 			</span>
-			<input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+			<Switch checked={checked} onChange={onChange} aria-label={typeof label === "string" ? label : undefined} />
 		</label>
 	);
 }

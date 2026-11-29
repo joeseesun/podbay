@@ -480,6 +480,34 @@ pub fn set_playback_speed(state: State<'_, AppState>, speed: f32) -> f32 {
     state.player.set_speed(speed)
 }
 
+/// 后台渲染整轨倍速所需的不变调 WAV 缓存并热刷新播放器
+#[tauri::command]
+pub fn prepare_track_speed(
+    app: AppHandle,
+    project_id: String,
+    track_id: Option<String>,
+) -> CmdResult<String> {
+    let state = app.state::<AppState>();
+    let _ = state.snapshot(&project_id).or_fail()?;
+    let pid = project_id.clone();
+    let tid = track_id.clone();
+    Ok(tasks::spawn_blocking(
+        &app,
+        "speed",
+        &project_id,
+        track_id,
+        move |ctx| {
+            let st = ctx.app().state::<AppState>();
+            let (project, _, dir) = st.snapshot(&pid)?;
+            ctx.progress(0.15, "渲染整轨倍速缓存");
+            let count = st.ensure_speed_assets(&project, &dir, tid.as_deref())?;
+            st.refresh_player(&pid);
+            ctx.progress(1.0, "完成");
+            Ok(json!({ "rendered": count }))
+        },
+    ))
+}
+
 #[tauri::command]
 pub fn playback_status(state: State<'_, AppState>) -> PlaybackStatus {
     state.player.status()
@@ -961,6 +989,16 @@ pub(crate) fn enhance_voice(
             let _ = std::fs::remove_file(assets.join(name));
         }
     }
+    if let Ok((updated, _, updated_dir)) = state.snapshot(project_id) {
+        for track in &updated.tracks {
+            if !podcast_core::speed::is_normal_speed(track.speed)
+                && track.voice_clips.iter().any(|clip| clip.take == take_id)
+            {
+                let _ = state.ensure_speed_assets(&updated, &updated_dir, Some(&track.id));
+            }
+        }
+        state.refresh_player(project_id);
+    }
     Ok(report)
 }
 
@@ -998,6 +1036,7 @@ pub fn enhance_track(
         takes = placed.iter().map(|(take, _, _)| take.id.clone()).collect();
     }
     let id = project_id.clone();
+    let tid = track_id.clone();
     Ok(tasks::spawn_blocking(
         &app,
         "enhance",
@@ -1019,6 +1058,15 @@ pub fn enhance_track(
                 )?;
                 reports.push(report);
             }
+            // 用户主动触发整轨降噪/美化后，立即设为「成片使用处理结果」并切回成片试听，所见所听即生效
+            let st = app.state::<AppState>();
+            let _ = st.mutate(&app, &id, |project| {
+                if let Some(track) = project.tracks.iter_mut().find(|t| t.id == tid) {
+                    track.use_enhanced = true;
+                }
+                Ok(())
+            });
+            let _ = st.set_monitor(&id, podcast_core::mixer::Monitor::Product);
             Ok(json!({ "reports": reports }))
         },
     ))

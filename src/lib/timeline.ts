@@ -95,13 +95,29 @@ export function placements(project: Project): Placement[] {
 	return out;
 }
 
-/** 文件内时间 → 录音时间的平移量 */
+export function trackSpeed(track: Pick<Track, "speed"> | undefined | null): number {
+	const raw = track?.speed;
+	if (typeof raw !== "number" || !Number.isFinite(raw)) return 1;
+	const clamped = Math.max(0.5, Math.min(2, raw));
+	const rounded = Math.round(clamped * 100) / 100;
+	return Math.abs(rounded - 1) < 0.005 ? 1 : rounded;
+}
+
+/** 文件内时间 → 录音时间的平移量（仅 1x 下有效，变速片段用 clip.start + (source - sourceIn) / speed） */
 export function clipShift(clip: VoiceClip): number {
 	return clip.start - clip.sourceIn;
 }
 
-export function clipEnd(clip: VoiceClip): number {
-	return clip.start + Math.max(0, clip.sourceOut - clip.sourceIn);
+export function clipLength(clip: Pick<VoiceClip, "sourceIn" | "sourceOut">, speed = 1): number {
+	return Math.max(0, clip.sourceOut - clip.sourceIn) / Math.max(0.25, speed);
+}
+
+export function clipEnd(clip: VoiceClip, speed = 1): number {
+	return clip.start + clipLength(clip, speed);
+}
+
+export function musicClipEnd(clip: { start: number; sourceIn: number; sourceOut: number }, speed = 1): number {
+	return clip.start + Math.max(0, clip.sourceOut - clip.sourceIn) / Math.max(0.25, speed);
 }
 
 /** 录音文件整体放在录音时间轴的哪里（第一个片段的平移量）；没放上时间线返回 null */
@@ -120,19 +136,19 @@ export function wordOf(project: Project, word: { take: number; index: number }) 
 	return project.takes[word.take].words[word.index];
 }
 
-/** 与后端 timeline::merged_words 一致：片段只截取 [sourceIn, sourceOut) 内的字 */
+/** 与后端 timeline::merged_words 一致：片段只截取 [sourceIn, sourceOut) 内的字并按轨道倍速换算到时间轴 */
 export function mergedWords(project: Project): MergedWord[] {
 	const out: MergedWord[] = [];
-	for (const { clip, take, takeIndex, trackIndex } of placements(project)) {
-		const shift = clipShift(clip);
+	for (const { clip, take, takeIndex, track, trackIndex } of placements(project)) {
+		const speed = trackSpeed(track);
 		take.words.forEach((word, index) => {
 			if (word.start < clip.sourceIn || word.start >= clip.sourceOut) return;
 			out.push({
 				track: trackIndex,
 				take: takeIndex,
 				index,
-				start: shift + word.start,
-				end: shift + Math.min(Math.max(word.start, word.end), clip.sourceOut),
+				start: clip.start + (word.start - clip.sourceIn) / speed,
+				end: clip.start + (Math.min(Math.max(word.start, word.end), clip.sourceOut) - clip.sourceIn) / speed,
 			});
 		});
 	}
@@ -219,7 +235,9 @@ export function setWordsDeleted(project: Project, keys: Array<[number, number]>,
 export function contentEnd(project: Project, timeline: Timeline): number {
 	let end = timeline.outputDuration;
 	for (const track of project.tracks) {
-		for (const clip of track.clips) end = Math.max(end, clip.start + (clip.sourceOut - clip.sourceIn));
+		const speed = trackSpeed(track);
+		for (const clip of track.voiceClips) end = Math.max(end, clipEnd(clip, speed));
+		for (const clip of track.clips) end = Math.max(end, musicClipEnd(clip, speed));
 	}
 	return end;
 }

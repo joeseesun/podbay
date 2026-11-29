@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,poster,voiceprint} 与 Icons；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 PosterStudio 播客封面与社媒海报工作室组件、CoverDraft 类型；转出 THEMES 保持兼容
  * [POS]: 发布台（PublishStage）双栏封面工作区：左侧大画布展台 + 55px 手机小图实测校验，右侧紧凑检查器（9 套现代版式 / 8 套预设 + 自定义背景强调字色 / 字体 / 纯色·背景纹理·本地图片底图与遮罩浓度 / 文案）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -22,6 +22,7 @@ import {
 } from "../lib/poster";
 import { VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
 import { IconDownload, IconFolder, IconImage, IconRefresh, IconUpload, IconX } from "./Icons";
+import { Slider } from "../ui/Slider";
 
 export { THEMES };
 
@@ -498,14 +499,7 @@ export function PosterStudio({ project, timeline, show, vpFeatures, draft, onPat
 					{showScrimSlider && draft.layout !== "gallery" && (
 						<label className="poster-scrim-row">
 							<span>{draft.bgMode === "photo" ? "护字遮罩" : "纹理柔化"}</span>
-							<input
-								type="range"
-								min={0}
-								max={0.85}
-								step={0.05}
-								value={draft.scrimOpacity}
-								onChange={(e) => onPatch({ scrimOpacity: Number(e.target.value) })}
-							/>
+							<Slider min={0} max={0.85} step={0.05} value={draft.scrimOpacity} onChange={(scrimOpacity) => onPatch({ scrimOpacity })} aria-label="遮罩强度" />
 							<span className="mono">{Math.round(draft.scrimOpacity * 100)}%</span>
 						</label>
 					)}

@@ -110,6 +110,18 @@ let settings: Settings = {
 	agentsDisconnected: [],
 	defaults: { ...FALLBACK_DEFAULTS },
 	hfMirror: true,
+	dialog: {
+		botName: "小泊",
+		voice: "zh_female_vv_uranus_bigtts",
+		style: "warm",
+		styles: [
+			{ id: "warm", name: "温和访谈", prompt: "温和、真诚、有好奇心。" },
+			{ id: "sharp", name: "犀利追问", prompt: "直接、敏锐，抓住模糊处追问。" },
+		],
+		key: "",
+		prep: true,
+		director: true,
+	},
 };
 
 const aiCatalog: AiCatalog = {
@@ -418,7 +430,11 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		].map(([id, name]) => ({ id, name, builtinName: name, custom: false })),
 	set_soundboard_name: () => undefined,
 	preview_soundboard: () => undefined,
+	probe_input_channels: () => [],
 	start_recording: () => 0,
+	start_dialog: () => 0,
+	dialog_commit: () => null,
+	dialog_preview: () => "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=",
 	stop_recording: (args) => (args.discard ? null : project("p0")),
 	set_record_source: () => null,
 	pause_recording: () => null,
@@ -442,6 +458,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		mockSpeed = Number(args.speed ?? 1);
 		return mockSpeed;
 	},
+	prepare_track_speed: () => "mock-speed",
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
 	test_llm: () => "连接成功",

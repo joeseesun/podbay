@@ -1,7 +1,7 @@
 //! [INPUT]: 依赖 settings 的 Settings / Endpoint / ServiceStore；依赖 catalog 的服务商目录；依赖 agents 的本机助手对话
-//! [OUTPUT]: 导出 chat（按默认模型发一次对话）、chat_provider（指定服务商，测试连接用）、parse_object、backoff；
+//! [OUTPUT]: 导出 chat（按默认模型发一次对话）、chat_provider（指定服务商，测试连接用）、target、target_label、parse_object、backoff；
 //!           转出 catalog 与 discover 的公开项
-//! [POS]: 所有大模型调用的唯一入口。本机助手的模型被拒时依次换模型（agent_chat），调通的记在内存里。ai.rs、compose.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
+//! [POS]: 所有大模型调用的唯一入口。本机助手的模型被拒时依次换模型（agent_chat），调通的记在内存里。ai.rs、compose.rs、dialog/director.rs 只调 chat，不关心默认的是云端服务商还是本机助手（acp:{助手}:{模型}）。
 //!        请求格式按协议分四种（OpenAI 兼容 / Anthropic / Gemini / Ollama），429 与 5xx 退避重试（照 Capwise 移植）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 pub mod catalog;
@@ -51,6 +51,23 @@ pub fn target(settings: &Settings) -> Option<Target<'_>> {
     settings.llm_services.endpoints.keys().find(|id| ready(settings, id)).and_then(|id| {
         Some(Target::Provider(provider(id)?, settings.llm_services.endpoint(id)?, settings.llm_services.key(id)))
     })
+}
+
+/// 当前默认大模型的友好展示名；未配置时返回 None
+pub fn target_label(settings: &Settings) -> Option<String> {
+    match target(settings)? {
+        Target::Provider(provider, ..) => Some(provider.name.to_string()),
+        Target::Agent { agent, .. } => {
+            let name = settings
+                .agents
+                .iter()
+                .find(|connection| connection.id == agent)
+                .map(|connection| connection.name.trim())
+                .filter(|name| !name.is_empty())
+                .unwrap_or(agent);
+            Some(name.to_string())
+        }
+    }
 }
 
 /// 用默认模型对话一次。json_mode 只是提示，回复仍按文本返回，由调用方 parse_object
@@ -289,5 +306,25 @@ mod tests {
         assert_eq!(reply_text(Protocol::Anthropic, &json!({"content":[{"text":"hi"}]})).as_deref(), Some("hi"));
         assert_eq!(reply_text(Protocol::Ollama, &json!({"message":{"content":"yo"}})).as_deref(), Some("yo"));
         assert_eq!(error_message(r#"{"error":{"message":"bad key"}}"#), "bad key");
+    }
+
+    #[test]
+    fn target_label_describes_provider_or_agent() {
+        let empty = Settings::default();
+        assert_eq!(target_label(&empty), None);
+
+        let ds = configured("deepseek", "k");
+        assert_eq!(target_label(&ds).as_deref(), Some("DeepSeek"));
+
+        let agent = Settings {
+            llm_default: Some("acp:claude".into()),
+            agents: vec![AgentConnection {
+                id: "claude".into(),
+                name: "Claude Code".into(),
+                ..AgentConnection::default()
+            }],
+            ..Settings::default()
+        };
+        assert_eq!(target_label(&agent).as_deref(), Some("Claude Code"));
     }
 }

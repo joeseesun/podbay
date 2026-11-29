@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖 deep_filter（DeepFilterNet3 v0.5.6，commit 978576aa，tract 纯 Rust 推理，模型编进二进制）；依赖 wav::{AudioAsset, SAMPLE_RATE, WavWriter}
- * [OUTPUT]: 导出 denoise（DeepFilterNet3 流式降噪）、atten_limit_db（目标底噪 → 衰减上限）与 noise_floor_db（底噪实测）
- * [POS]: podcast-core 修复层的默认降噪引擎（VOICE.md §5.3）。enhance.rs 调用它；初始化失败时 enhance.rs 回落到 RNNoise。
- *        力度用 DeepFilterNet3 原生的衰减上限表达，不做干湿混合，原始噪声不会被混回成品。
+ * [OUTPUT]: 导出 denoise、denoise_with_options（支持后置滤波 post_filter）、atten_limit_db 与 noise_floor_db（底噪实测）
+ * [POS]: podcast-core 修复层的默认神经降噪引擎（VOICE.md §5.3）。enhance.rs 调用它；初始化失败时 enhance.rs 回落到 RNNoise。
+ *        力度用 DeepFilterNet3 原生的衰减上限 + post_filter 表达，不做干湿混合，原始噪声不会被混回成品。
  *        输出与输入逐采样等长：模型延迟在内部补偿，文稿的逐字时间戳因此继续有效
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -51,16 +51,18 @@ pub fn noise_floor_db(asset: &AudioAsset) -> Option<f32> {
     Some(levels[levels.len() / 10])
 }
 
-/// 力度 → 衰减上限（dB）。力度把目标底噪放在 −60 dB（自然）到 −70 dB（干净）之间，
-/// 衰减上限 = 实测底噪 − 目标底噪 + 6 dB 余量。底噪本来就低于目标时返回 None：不降噪。
-/// 返回 100 以上表示不设上限（DeepFilterNet3 的约定）
+/// 力度 → 衰减上限（dB）。
+/// 只要强度 > 1%，就不再因为 10% 分位静音段低于 −65 dB 而跳过降噪（否则背景音乐、键盘声、说话间的断续杂音会被漏掉）。
+/// 强度 0..1 将基础衰减上限从 18 dB 线性推到 100 dB（不设限），并与「实测底噪 − 目标底噪 + 6 dB」取较大值。
 pub fn atten_limit_db(floor_db: f32, amount: f32) -> Option<f32> {
-    let amount = if amount.is_finite() { amount.clamp(0.0, 1.0) } else { 0.5 };
-    let target = -60.0 - 10.0 * amount;
-    if floor_db <= target {
+    let amount = if amount.is_finite() { amount.clamp(0.0, 1.0) } else { 0.75 };
+    if amount <= 0.01 {
         return None;
     }
-    Some((floor_db - target + 6.0).clamp(6.0, 100.0))
+    let target = -62.0 - 12.0 * amount;
+    let floor_based = (floor_db - target + 6.0).clamp(6.0, 100.0);
+    let min_atten = 18.0 + 82.0 * amount;
+    Some(floor_based.max(min_atten).clamp(6.0, 100.0))
 }
 
 /* ============================== 流式降噪 ============================== */
@@ -74,7 +76,22 @@ pub fn denoise(
     progress: &mut dyn FnMut(f32),
     cancel: &AtomicBool,
 ) -> anyhow::Result<()> {
-    let params = RuntimeParams::default_with_ch(1).with_atten_lim(atten_lim_db);
+    denoise_with_options(input, output, atten_lim_db, 0.0, progress, cancel)
+}
+
+/// DeepFilterNet3 降噪（可扩展 post_filter_beta，用于消除残余音乐噪与非稳态背景声，常用 0.02..0.06）。
+pub fn denoise_with_options(
+    input: &AudioAsset,
+    output: &Path,
+    atten_lim_db: f32,
+    post_filter_beta: f32,
+    progress: &mut dyn FnMut(f32),
+    cancel: &AtomicBool,
+) -> anyhow::Result<()> {
+    let mut params = RuntimeParams::default_with_ch(1).with_atten_lim(atten_lim_db);
+    if post_filter_beta.is_finite() && post_filter_beta > 0.0 {
+        params = params.with_post_filter(post_filter_beta.clamp(0.005, 0.1));
+    }
     let mut model = DfTract::new(DfParams::default(), &params).context("DeepFilterNet3 初始化失败")?;
     ensure!(model.sr == SAMPLE_RATE as usize, "DeepFilterNet3 采样率与素材不符");
     let hop = model.hop_size;
@@ -130,12 +147,13 @@ mod tests {
 
     #[test]
     fn atten_limit_follows_target_floor() {
-        // 安静录音：底噪已低于目标，不降噪
-        assert_eq!(atten_limit_db(-75.0, 0.5), None);
-        // 空调底噪 −27 dB，力度 1：目标 −70，上限 49 dB
-        assert_eq!(atten_limit_db(-27.0, 1.0), Some(49.0));
+        // 降噪关或极小强度才跳过
+        assert_eq!(atten_limit_db(-75.0, 0.0), None);
+        // 有静默停顿但存在断续杂音的录音（−75 dB 10% 分位）也不再漏掉降噪
+        assert!(atten_limit_db(-75.0, 0.5).is_some());
         // 力度越大，压得越深
-        assert!(atten_limit_db(-40.0, 1.0) > atten_limit_db(-40.0, 0.0));
+        assert!(atten_limit_db(-40.0, 1.0) > atten_limit_db(-40.0, 0.2));
+        assert_eq!(atten_limit_db(-27.0, 1.0), Some(100.0));
     }
 
     #[test]

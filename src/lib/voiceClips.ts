@@ -7,7 +7,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { Project, Track, VoiceClip } from "./api";
-import { clipEnd, mergeSpans } from "./timeline";
+import { clipEnd, mergeSpans, trackSpeed } from "./timeline";
 
 /** 选中的人声片段：哪一行、哪一段 */
 export interface ClipRef {
@@ -20,7 +20,8 @@ const MIN_CLIP = 0.1;
 
 /** 录音时间 session 落在这一行的哪一段；不在任何一段里返回 undefined */
 export function clipAt(track: Track, session: number): VoiceClip | undefined {
-	return track.voiceClips.find((clip) => session >= clip.start && session < clipEnd(clip));
+	const speed = trackSpeed(track);
+	return track.voiceClips.find((clip) => session >= clip.start && session < clipEnd(clip, speed));
 }
 
 /**
@@ -29,8 +30,9 @@ export function clipAt(track: Track, session: number): VoiceClip | undefined {
  */
 export function splitClip(track: Track, clipId: string, session: number, newId: () => string): { track: Track; right: VoiceClip } | null {
 	const clip = track.voiceClips.find((item) => item.id === clipId);
-	if (!clip || session - clip.start < MIN_CLIP || clipEnd(clip) - session < MIN_CLIP) return null;
-	const cut = clip.sourceIn + (session - clip.start);
+	const speed = trackSpeed(track);
+	if (!clip || session - clip.start < MIN_CLIP || clipEnd(clip, speed) - session < MIN_CLIP) return null;
+	const cut = clip.sourceIn + (session - clip.start) * speed;
 	const left: VoiceClip = { ...clip, sourceOut: cut, fadeOut: 0 };
 	const right: VoiceClip = { ...clip, id: newId(), start: session, sourceIn: cut, fadeIn: 0 };
 	const voiceClips = track.voiceClips.flatMap((item) => (item.id === clipId ? [left, right] : [item]));
@@ -73,11 +75,14 @@ export function removeClip(project: Project, trackId: string, clipId: string): P
 	const track = project.tracks.find((item) => item.id === trackId);
 	const clip = track?.voiceClips.find((item) => item.id === clipId);
 	if (!track || !clip) return project;
-	const span = { start: clip.start, end: clipEnd(clip) };
+	const span = { start: clip.start, end: clipEnd(clip, trackSpeed(track)) };
 	const tracks = project.tracks.map((item) =>
 		item.id === trackId ? { ...item, voiceClips: item.voiceClips.filter((entry) => entry.id !== clipId) } : item,
 	);
-	const covered = tracks.some((item) => item.voiceClips.some((entry) => entry.start < span.end && clipEnd(entry) > span.start));
+	const covered = tracks.some((item) => {
+		const s = trackSpeed(item);
+		return item.voiceClips.some((entry) => entry.start < span.end && clipEnd(entry, s) > span.start);
+	});
 	return {
 		...project,
 		tracks,

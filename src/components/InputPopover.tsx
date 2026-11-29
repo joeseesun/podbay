@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react；依赖 lib/api 的 listInputDevices 与类型；依赖 lib/inputs 的 savedInput/saveInput/pickInput；依赖 lib/sources 的 channelLabel；依赖 lib/notify
+ * [INPUT]: 依赖 react；依赖 lib/api 的 listInputDevices 与类型；依赖 lib/inputs 的 savedInput/saveInput/pickInput；依赖 lib/sources 的 channelLabel；依赖 lib/notify；依赖 ui/ 的 Select、Slider
  * [OUTPUT]: 导出 InputPopover：「这一行补录用哪支麦」弹层
  * [POS]: TrackHeaders 的伴随弹层，从 ⋯ 菜单「补录用的麦…」或右键 ● 打开，贴在音轨头右边。
  *        选设备、声道、录音音量，改了立刻写回这一行（lib/inputs），下次补录这一行直接沿用。
@@ -12,6 +12,8 @@ import { api, type InputDevice, type SourceSpec } from "../lib/api";
 import { pickInput, saveInput, savedInput } from "../lib/inputs";
 import { notify } from "../lib/notify";
 import { channelLabel } from "../lib/sources";
+import { Select } from "../ui/Select";
+import { Slider } from "../ui/Slider";
 
 interface Props {
 	/** 这一行的名字（就是说话人） */
@@ -97,45 +99,28 @@ export function InputPopover({ rowName: name, live, anchor, onClose, onLiveGain 
 				<div className="muted small-text">{devices.length === 0 ? "没有找到麦克风" : "正在查设备…"}</div>
 			) : (
 				<>
-					<select
+					<Select
 						value={source.device}
 						disabled={recording}
 						aria-label="输入设备"
-						onChange={(event) => update({ device: event.target.value, channel: null, gainDb: 0 })}
-					>
-						{devices.map((item) => (
-							<option key={item.name} value={item.name}>
-								{item.name}
-								{item.isDefault ? "（系统默认）" : ""}
-							</option>
-						))}
-					</select>
+						options={devices.map((item) => ({ value: item.name, label: item.name, note: item.isDefault ? "系统默认" : undefined }))}
+						onChange={(device) => update({ device, channel: null, gainDb: 0 })}
+					/>
 					{device && device.channels > 1 && (
-						<select
-							value={source.channel ?? ""}
+						<Select
+							value={source.channel === null ? "" : String(source.channel)}
 							disabled={recording}
 							aria-label="声道"
-							onChange={(event) => update({ channel: event.target.value === "" ? null : Number(event.target.value) })}
-						>
-							<option value="">全部声道混合（一个人）</option>
-							{[...Array(device.channels).keys()].map((channel) => (
-								<option key={channel} value={channel}>
-									{channelLabel(device, channel)}
-								</option>
-							))}
-						</select>
+							options={[
+								{ value: "", label: "全部声道混合（一个人）" },
+								...[...Array(device.channels).keys()].map((channel) => ({ value: String(channel), label: channelLabel(device, channel) })),
+							]}
+							onChange={(channel) => update({ channel: channel === "" ? null : Number(channel) })}
+						/>
 					)}
 					<label className="th-row th-slider" title="拖动调节录音音量，双击归零">
 						<span>录音音量</span>
-						<input
-							type="range"
-							min={-24}
-							max={18}
-							step={1}
-							value={source.gainDb}
-							onChange={(event) => update({ gainDb: Number(event.target.value) })}
-							onDoubleClick={() => update({ gainDb: 0 })}
-						/>
+						<Slider min={-24} max={18} value={source.gainDb} onChange={(gainDb) => update({ gainDb })} onReset={() => update({ gainDb: 0 })} aria-label="录音音量" />
 						<span className="value">
 							{source.gainDb > 0 ? "+" : ""}
 							{source.gainDb} dB

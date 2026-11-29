@@ -12,6 +12,7 @@ mod channel_probe;
 mod clap_align;
 mod commands;
 mod compose;
+mod dialog;
 mod ffmpeg_mgr;
 mod follower;
 mod llm;
@@ -93,6 +94,9 @@ fn main() {
             record_commands::list_input_devices,
             channel_probe::probe_input_channels,
             record_commands::start_recording,
+            dialog::start_dialog,
+            dialog::dialog_commit,
+            dialog::dialog_preview,
             record_commands::set_record_source,
             record_commands::run_soundcheck,
             record_commands::play_soundcheck,
@@ -112,6 +116,7 @@ fn main() {
             commands::seek,
             commands::set_monitor,
             commands::set_playback_speed,
+            commands::prepare_track_speed,
             commands::playback_status,
             commands::cancel_task,
             commands::detect_fillers,

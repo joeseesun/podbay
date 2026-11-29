@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、BuiltinMusicTrack、Show、ShowLibrary、CoverStyle、CoverLayout；依赖 lib/poster 的 THEMES 与 COVER_LAYOUTS；依赖 SettingsControls 与 Icons
+ * [INPUT]: 依赖 lib/api 的 api、errorText、BuiltinMusicTrack、Show、ShowLibrary、CoverStyle、CoverLayout；依赖 lib/poster 的 THEMES 与 COVER_LAYOUTS；依赖 SettingsControls 与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出 SettingsShow 分区组件
  * [POS]: 设置页「播客」分区：编辑当前播客（Show）的播客名、简介定位、主播、期号前缀、默认封面版式与配色卡、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -9,6 +9,7 @@ import { api, type BuiltinMusicTrack, type CoverLayout, type CoverStyle, errorTe
 import { COVER_LAYOUTS, THEMES } from "../lib/poster";
 import { IconPause, IconPlay } from "./Icons";
 import { Block, ListField, OptionRow, TextField } from "./SettingsControls";
+import { Select } from "../ui/Select";
 
 const SOUND_SLOTS: Array<{ key: "intro" | "bed" | "transition" | "outro"; label: string; desc: string }> = [
 	{ key: "intro", label: "片头", desc: "音乐起，人声在落点进入" },
@@ -256,11 +257,11 @@ export function SettingsShow({ onSaved, onError }: Props) {
 							meta={slot.desc}
 							trailing={
 								<div className="sound-slot-picker">
-									<select
+									<Select
 										aria-label={`${slot.label} 曲目`}
 										value={selectedId}
-										onChange={(event) => {
-											const value = event.target.value || null;
+										onChange={(picked) => {
+											const value = picked || null;
 											const nextIdentity = {
 												...show.soundIdentity,
 												source: value ? ("library" as const) : show.soundIdentity.source,
@@ -268,14 +269,8 @@ export function SettingsShow({ onSaved, onError }: Props) {
 											};
 											void save({ soundIdentity: nextIdentity });
 										}}
-									>
-										<option value="">未设置</option>
-										{builtinMusic.map((item) => (
-											<option key={item.id} value={item.id}>
-												{item.moodLabel} · {item.title}
-											</option>
-										))}
-									</select>
+										options={[{ value: "", label: "未设置" }, ...builtinMusic.map((item) => ({ value: item.id, label: item.title, note: item.moodLabel }))]}
+									/>
 									{selectedId && (
 										<button
 											type="button"

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog 的 open、@tauri-apps/plugin-opener 的 revealItemInDir；依赖 lib/{api,ai,defaults,notify,stores}、SettingsControls 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog 的 open、@tauri-apps/plugin-opener 的 revealItemInDir；依赖 lib/{api,ai,defaults,notify,stores}、SettingsControls 与 Icons；依赖 ui/ 的 Select、Slider
  * [OUTPUT]: 导出 SettingsEdit（默认处理 + 口水词）与 SettingsStorage（存储 + FFmpeg 托管体检/一键安装更新）两个分区
  * [POS]: 设置页「默认处理」与「存储 / 运行环境」分区。「关于」分区已独立至 SettingsAbout.tsx
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -8,14 +8,21 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { llmReady } from "../lib/ai";
-import { api, errorText, type FfmpegStatus, type ProcessingDefaults, type VoiceTimbre } from "../lib/api";
+import { api, type DenoiseMode, errorText, type FfmpegStatus, type ProcessingDefaults, type VoiceTimbre } from "../lib/api";
 import { FALLBACK_DEFAULTS } from "../lib/defaults";
 import { notify } from "../lib/notify";
 import { onTask, tasks, useStore } from "../lib/stores";
 import { IconDownload, IconFolder, IconRefresh, IconX } from "./Icons";
 import { Block, Check, ListField, OptionRow, type SectionProps } from "./SettingsControls";
+import { Slider } from "../ui/Slider";
+import { Select } from "../ui/Select";
 
 /* ============================== 默认处理 ============================== */
+
+const DENOISE_MODES: Array<[DenoiseMode, string, string]> = [
+	["isolate", "自然人声", "保留原声饱满音色与自然尾音，智能过滤背景音、键盘与切菜声（推荐）"],
+	["deep", "强力去背景", "双重 AI 净化＋瞬态敲击拦截，专治重度环境声、大声音乐与嘈杂现场"],
+];
 
 const TIMBRES: Array<[VoiceTimbre, string, string]> = [
 	["natural", "原味", "不改音色"],
@@ -59,6 +66,19 @@ export function SettingsEdit({ settings, save }: SectionProps) {
 				{defaults.useEnhanced && (
 					<div className="defaults-grid">
 						<label className="s-field">
+							<span className="s-label">降噪模式</span>
+							<div className="segmented" role="radiogroup" aria-label="默认降噪模式">
+								{DENOISE_MODES.map(([id, label, hint]) => {
+									const active = (defaults.enhance.denoiseMode === "deep" ? "deep" : "isolate") === id;
+									return (
+										<button key={id} type="button" title={hint} className={active ? "active" : ""} onClick={() => setEnhance({ denoise: true, denoiseMode: id })}>
+											{label}
+										</button>
+									);
+								})}
+							</div>
+						</label>
+						<label className="s-field">
 							<span className="s-label">音色</span>
 							<div className="segmented" role="radiogroup" aria-label="默认音色">
 								{TIMBRES.map(([id, label, hint]) => (
@@ -70,24 +90,20 @@ export function SettingsEdit({ settings, save }: SectionProps) {
 						</label>
 						<label className="s-field">
 							<span className="s-label">降噪力度 · {Math.round(defaults.enhance.strength * 100)}%</span>
-							<input
-								type="range"
-								min={0}
-								max={1}
-								step={0.05}
-								value={defaults.enhance.strength}
-								style={{ "--pct": `${defaults.enhance.strength * 100}%` } as React.CSSProperties}
-								disabled={!defaults.enhance.denoise}
-								onChange={(event) => setEnhance({ strength: Number(event.target.value) })}
-							/>
+							<Slider min={0} max={1} step={0.05} value={defaults.enhance.strength} disabled={!defaults.enhance.denoise} onChange={(strength) => setEnhance({ strength })} aria-label="降噪力度" />
 						</label>
 						<label className="s-field">
 							<span className="s-label">响度目标</span>
-							<select value={defaults.enhance.targetLufs} onChange={(event) => setEnhance({ targetLufs: Number(event.target.value) })}>
-								<option value={-16}>−16 LUFS（播客平台通用）</option>
-								<option value={-14}>−14 LUFS（更响，适合视频平台）</option>
-								<option value={-19}>−19 LUFS（更安静，适合有声书）</option>
-							</select>
+							<Select
+								value={String(defaults.enhance.targetLufs)}
+								aria-label="响度目标"
+								onChange={(lufs) => setEnhance({ targetLufs: Number(lufs) })}
+								options={[
+									{ value: "-16", label: "−16 LUFS", note: "播客平台通用" },
+									{ value: "-14", label: "−14 LUFS", note: "更响，适合视频平台" },
+									{ value: "-19", label: "−19 LUFS", note: "更安静，适合有声书" },
+								]}
+							/>
 						</label>
 						<Check checked={defaults.enhance.denoise} onChange={(denoise) => setEnhance({ denoise })} label="降噪" />
 						<Check checked={defaults.enhance.deess} onChange={(deess) => setEnhance({ deess })} label="去齿音（嘶嘶声重时打开）" />
@@ -100,15 +116,7 @@ export function SettingsEdit({ settings, save }: SectionProps) {
 				{defaults.duck && (
 					<label className="s-field">
 						<span className="s-label">压低 {Math.abs(defaults.duckDb)} dB</span>
-						<input
-							type="range"
-							min={-24}
-							max={-6}
-							step={1}
-							value={defaults.duckDb}
-							style={{ "--pct": `${((defaults.duckDb + 24) / 18) * 100}%` } as React.CSSProperties}
-							onChange={(event) => set({ duckDb: Number(event.target.value) })}
-						/>
+						<Slider min={-24} max={-6} value={defaults.duckDb} onChange={(duckDb) => set({ duckDb })} aria-label="压低幅度" />
 					</label>
 				)}
 			</Block>

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 aiCompose 与 errorText；依赖 lib/markdown 的 Markdown；依赖 Icons
+ * [INPUT]: 依赖 lib/api 的 aiCompose 与 errorText；依赖 lib/markdown 的 Markdown；依赖 Icons；依赖 ui/ 的 Switch
  * [OUTPUT]: 导出 AiComposeDialog 弹窗组件
  * [POS]: 录音室「AI 写稿 / AI 写提纲」弹窗。一句要求（或点一个快捷提示）→ 生成 → 渲染预览 → 插到末尾或替换全部。
  *        快捷提示按稿子 / 提纲各一组，照 SubCast 问答的做法：点一下填进要求框，可再改。结果只在用户确认后写回节目
@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { Markdown } from "../lib/markdown";
 import { IconRefresh, IconSparkles, IconX } from "./Icons";
+import { Switch } from "../ui/Switch";
 
 export type ComposeKind = "script" | "outline";
 
@@ -116,10 +117,7 @@ export function AiComposeDialog({ kind, current, onApply, onClose }: Props) {
 				/>
 				<div className="row">
 					{current.trim() && (
-						<label className="inline small-text">
-							<input type="checkbox" checked={useCurrent} onChange={(event) => setUseCurrent(event.target.checked)} />
-							参考现有{noun}
-						</label>
+						<Switch className="small-text" size="compact" checked={useCurrent} onChange={setUseCurrent} label={`参考现有${noun}`} />
 					)}
 					<div className="spacer" />
 					<button type="button" className="primary icon-btn" disabled={!instruction.trim() || busy} onClick={() => void generate()}>

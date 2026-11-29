@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsShow / SettingsAppearance / SettingsAsr / SettingsAi / SettingsGeneral / SettingsSounds；依赖 SettingsControls 的 Saved
+ * [INPUT]: 依赖 lib/api 的 api、errorText、AppInfo、ModelInfo、Settings；依赖各分区组件 SettingsShow / SettingsAppearance / SettingsAsr / SettingsAi / SettingsDialog / SettingsGeneral / SettingsSounds；依赖 SettingsControls 的 Saved
  * [OUTPUT]: 导出 SettingsView 组件、SettingsSection 与 SettingsLink 类型
  * [POS]: 全屏设置页（参照 SubCast：左侧图标导航 + 右侧 720px 内容列）。作为覆盖层叠在首页或剪辑台之上，不卸载下层，播放与撤销历史得以保留。
  *        持有后端 Settings 的唯一副本，所有分区通过 save(patch) 即改即存；「播客」分区自持节目（Show），保存后经 onShowSaved 通知节目库
@@ -9,18 +9,19 @@ import { rememberDefaults } from "../lib/defaults";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
-import { IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
+import { IconChat, IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
 import { asrReady, llmReady } from "../lib/ai";
 import { SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsAsr } from "./SettingsAsr";
+import { SettingsDialog } from "./SettingsDialog";
 import { Saved, type SectionProps } from "./SettingsControls";
 import { SettingsAbout } from "./SettingsAbout";
 import { SettingsEdit, SettingsStorage } from "./SettingsGeneral";
 import { SettingsShow } from "./SettingsShow";
 import { SettingsSounds } from "./SettingsSounds";
 
-export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "edit" | "sounds" | "storage" | "about";
+export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "dialog" | "edit" | "sounds" | "storage" | "about";
 /** 旧版分区名仍可深链，落到新家 */
 export type SettingsLink = SettingsSection | "models" | "llm";
 
@@ -31,6 +32,7 @@ const LEGACY: Record<SettingsLink, SettingsSection> = {
 	models: "asr",
 	ai: "ai",
 	llm: "ai",
+	dialog: "dialog",
 	edit: "edit",
 	sounds: "sounds",
 	storage: "storage",
@@ -42,6 +44,7 @@ const NAV: Array<{ id: SettingsSection; label: string; icon: ComponentType<{ siz
 	{ id: "appearance", label: "外观", icon: IconPalette },
 	{ id: "asr", label: "转写", icon: IconWaveform },
 	{ id: "ai", label: "AI", icon: IconSparkles },
+	{ id: "dialog", label: "AI 对谈", icon: IconChat },
 	{ id: "edit", label: "默认处理", icon: IconScissors },
 	{ id: "sounds", label: "音效", icon: IconMusic },
 	{ id: "storage", label: "存储", icon: IconHardDrive },
@@ -190,6 +193,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 							<>
 								{section === "asr" && <SettingsAsr {...props} />}
 								{section === "ai" && <SettingsAi {...props} />}
+								{section === "dialog" && <SettingsDialog {...props} />}
 								{section === "edit" && <SettingsEdit {...props} />}
 								{section === "storage" && <SettingsStorage {...props} />}
 							</>

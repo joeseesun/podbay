@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,notify,voiceprint} 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,notify,voiceprint} 与 Icons；依赖 ui/ 的 Switch
  * [OUTPUT]: 导出 VoiceprintThumb 缩略图组件与 VoiceprintModal 背景纹理预览及 PNG 导出弹窗
  * [POS]: 节目库「作品墙」视觉组件：异步缓存加载特征并在 Canvas 绘制确定性出版级背景纹理，提供四种纹理切换与 1600px PNG 导出
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -21,6 +21,7 @@ import {
 	voiceprintPng,
 } from "../lib/voiceprint";
 import { IconDownload, IconFolder, IconX } from "./Icons";
+import { Switch } from "../ui/Switch";
 
 interface ThumbProps {
 	projectId: string;
@@ -171,10 +172,7 @@ export function VoiceprintModal({ project, features, style, onStyleChange, onClo
 					<span className="muted small-text">{meta} · 交替 {features.switches} 次</span>
 				</div>
 
-				<label className="inline small-text">
-					<input type="checkbox" checked={withCaption} onChange={(e) => setWithCaption(e.target.checked)} />
-					底边印上节目名与时长（霞鹜文楷）
-				</label>
+				<Switch className="small-text" checked={withCaption} onChange={setWithCaption} label="底边印上节目名与时长（霞鹜文楷）" />
 
 				<div className="modal-actions">
 					{lastPath && (

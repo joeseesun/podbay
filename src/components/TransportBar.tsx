@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react 与 lib/{api,format,stores} 与 Icons
+ * [INPUT]: 依赖 react 与 lib/{api,format,stores} 与 Icons；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 TransportBar 底部三段居中式精密播控与立体声电平表组件
  * [POS]: Editor 底部播控条，集中管理时间线抽屉开关、居中播控仪表簇、WSOLA 倍速直选菜单、立体声主电平与总音量
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -9,6 +9,7 @@ import type { PlaybackStatus, Timeline } from "../lib/api";
 import { clock, db, duration } from "../lib/format";
 import { playback } from "../lib/stores";
 import { IconCheck, IconPause, IconPlay, IconSkipBack, IconSkipForward, IconVolume, IconWaveform } from "./Icons";
+import { Slider } from "../ui/Slider";
 
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -173,16 +174,7 @@ export function TransportBar({
 				<StereoVu levelL={status.levelL ?? 0} levelR={status.levelR ?? 0} />
 				<label className="inline small-text">
 					<IconVolume size={14} className="muted" />
-					<input
-						type="range"
-						style={{ width: 84 }}
-						min={-20}
-						max={10}
-						step={0.5}
-						value={masterGainDb}
-						onChange={(event) => onMasterGain(Number(event.target.value))}
-						onDoubleClick={() => onMasterGain(0)}
-					/>
+					<Slider className="transport-gain" min={-20} max={10} step={0.5} value={masterGainDb} aria-label="成片音量" onChange={onMasterGain} onReset={() => onMasterGain(0)} />
 					<span className="value">{masterGainDb.toFixed(1)} dB</span>
 				</label>
 			</div>

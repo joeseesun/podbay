@@ -27,6 +27,7 @@ export interface Clip {
 	gainDb: number;
 	fadeIn: number;
 	fadeOut: number;
+	muted?: boolean;
 }
 
 /** 时间线上的一行：人声行放 voiceClips，音乐行放 clips */
@@ -37,6 +38,9 @@ export interface Track {
 	color: string | null;
 	gainDb: number;
 	muted: boolean;
+	locked?: boolean;
+	/** 整轨非破坏性播放/导出倍速（0.5–2.0），默认 1.0 */
+	speed?: number;
 	/** 这位说话人的美化处方，这一行的所有录音共用 */
 	enhance: EnhanceOptions;
 	/** 成片默认用处理后的声音；单个片段可用 PartSource 改 */
@@ -81,6 +85,7 @@ export interface VoiceClip {
 	fadeIn: number;
 	fadeOut: number;
 	source: PartSource;
+	muted?: boolean;
 }
 
 export interface Span {
@@ -261,7 +266,48 @@ export interface Settings {
 	pipeline?: PipelinePolicy;
 	/** 默认处理：新录音、新音轨与转写后的自动动作 */
 	defaults: ProcessingDefaults;
+	/** 和 AI 对谈：AI 的名字、音色、主持风格；key 留空用转写里豆包的 Key */
+	dialog: DialogSettings;
 }
+
+/** 和 AI 对谈的一种主持风格（提示词可改） */
+export interface DialogStyle {
+	id: string;
+	name: string;
+	prompt: string;
+}
+
+export interface DialogSettings {
+	botName: string;
+	voice: string;
+	style: string;
+	styles: DialogStyle[];
+	key: string;
+	prep: boolean;
+	director: boolean;
+}
+
+/** 开录参数（start_recording 与 start_dialog 共用） */
+export interface RecordRequest {
+	projectId: string;
+	sources: SourceSpec[];
+	at: number;
+	playAlong: boolean;
+	monitor: boolean;
+	promptSource: number;
+	includeRetro?: boolean;
+	/** 录进哪一行；不给 = 按音源名放到同名行 */
+	trackId?: string | null;
+}
+
+/** 对谈中后端推来的动态（dialog-event） */
+export type DialogEvent =
+	| { kind: "state"; state: "preparing" | "listening" | "user" | "ai" | "reconnecting" | "ended"; message: string | null }
+	| { kind: "user"; text: string; done: boolean }
+	| { kind: "ai"; text: string; done: boolean }
+	| { kind: "outline"; text: string }
+	| { kind: "cue"; text: string }
+	| { kind: "tokens"; total: number };
 
 export interface ProcessingDefaults {
 	/** 录完或导入人声后自动整理（对齐、降噪美化、转写、精简） */
@@ -558,9 +604,12 @@ export interface AppInfo {
 }
 
 export type VoiceTimbre = "natural" | "warm" | "clear";
+/** 界面提供自然人声 / 强力去背景两档；natural 仅作旧工程反序列化兼容 */
+export type DenoiseMode = "isolate" | "deep" | "natural";
 
 export interface EnhanceOptions {
 	denoise: boolean;
+	denoiseMode?: DenoiseMode;
 	strength: number;
 	highpass: boolean;
 	deess: boolean;
@@ -677,17 +726,14 @@ export const api = {
 	/** 听设备 0.8 秒，报告每个声道有没有声音、是否与前面的声道相同 */
 	probeInputChannels: (device: string) => invoke<ChannelProbe[]>("probe_input_channels", { device }),
 	listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
-	startRecording: (request: {
-		projectId: string;
-		sources: SourceSpec[];
-		at: number;
-		playAlong: boolean;
-		monitor: boolean;
-		promptSource: number;
-		includeRetro?: boolean;
-		/** 录进哪一行；不给 = 按音源名放到同名行 */
-		trackId?: string | null;
-	}) => invoke<number>("start_recording", { request }),
+	startRecording: (request: RecordRequest) => invoke<number>("start_recording", { request }),
+	/** 和 AI 对谈：先连上豆包，再开录（参数同 startRecording），AI 先说开场白；停止仍用 stopRecording */
+	startDialog: (record: RecordRequest, topic: string) =>
+		invoke<number>("start_dialog", { request: { record, topic } }),
+	/** 我说完了，让 AI 马上接话 */
+	dialogCommit: () => invoke<void>("dialog_commit"),
+	/** 试听音色：返回 data:audio/wav;base64,…（第一次生成，之后读缓存） */
+	dialogPreview: (voice: string) => invoke<string>("dialog_preview", { voice }),
 	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>
 		invoke<void>("set_record_source", { index, muted, gainDb }),
@@ -721,6 +767,8 @@ export const api = {
 	seek: (time: number) => invoke<void>("seek", { time }),
 	setMonitor: (projectId: string, mode: MonitorMode) => invoke<void>("set_monitor", { projectId, mode }),
 	setPlaybackSpeed: (speed: number) => invoke<number>("set_playback_speed", { speed }),
+	prepareTrackSpeed: (projectId: string, trackId?: string | null) =>
+		invoke<string>("prepare_track_speed", { projectId, trackId: trackId ?? null }),
 	playbackStatus: () => invoke<PlaybackStatus>("playback_status"),
 	cancelTask: (id: string) => invoke<void>("cancel_task", { id }),
 	detectFillers: (projectId: string) => invoke<ProjectView>("detect_fillers", { projectId }),

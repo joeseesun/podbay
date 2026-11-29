@@ -10,7 +10,8 @@ import { api, type EnhanceOptions, type ProcessingDefaults, type Settings } from
 /** 与后端 EnhanceOptions::default 一致 */
 export const DEFAULT_ENHANCE: EnhanceOptions = {
 	denoise: true,
-	strength: 0.5,
+	denoiseMode: "isolate",
+	strength: 0.75,
 	highpass: true,
 	deess: false,
 	compress: true,
@@ -23,8 +24,9 @@ export const DEFAULT_ENHANCE: EnhanceOptions = {
 /** 与后端 ProcessingDefaults::default 一致 */
 export const FALLBACK_DEFAULTS: ProcessingDefaults = {
 	autoTranscribe: true,
-	autoEnhance: true,
-	useEnhanced: true,
+	// 默认保留原声，与后端 ProcessingDefaults::default 一致
+	autoEnhance: false,
+	useEnhanced: false,
 	enhance: { ...DEFAULT_ENHANCE },
 	duck: true,
 	duckDb: -14,

@@ -105,6 +105,7 @@ pub fn merged_words(project: &Project) -> Vec<MergedWord> {
         .placements()
         .flat_map(|placed| {
             let clip = placed.clip;
+            let speed = placed.track.effective_speed();
             placed
                 .take
                 .words
@@ -115,8 +116,9 @@ pub fn merged_words(project: &Project) -> Vec<MergedWord> {
                     track: placed.track_index,
                     take: placed.take_index,
                     index,
-                    start: clip.shift() + word.start,
-                    end: clip.shift() + word.end.max(word.start).min(clip.source_out),
+                    start: clip.start + (word.start - clip.source_in) / speed,
+                    end: clip.start
+                        + (word.end.max(word.start).min(clip.source_out) - clip.source_in) / speed,
                     deleted: word.deleted,
                     filler: word.filler.is_some(),
                 })
@@ -327,8 +329,10 @@ fn build(project: &Project, duration: f64, removed: Vec<Range<f64>>) -> Timeline
     let music_end = project
         .tracks
         .iter()
-        .flat_map(|track| track.clips.iter())
-        .map(|clip| clip.start + clip.length())
+        .flat_map(|track| {
+            let speed = track.effective_speed();
+            track.clips.iter().map(move |clip| clip.end_at(speed))
+        })
         .fold(0.0, f64::max);
     Timeline {
         session_duration: duration,
@@ -442,5 +446,17 @@ mod tests {
         assert_eq!(timeline.removed, vec![Span::new(1.0, 3.0)]);
         assert_eq!(timeline.segments.len(), 2);
         assert!((timeline.voice_duration - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn track_speed_scales_duration_and_words() {
+        let mut proj = project(vec![word("fast", 2.0, 3.5, false)]);
+        proj.tracks[0].speed = 2.0;
+        let tl = compute(&proj, None);
+        assert!((tl.session_duration - 5.0).abs() < 1e-9);
+        assert!((tl.voice_duration - 5.0).abs() < 1e-9);
+        let words = merged_words(&proj);
+        assert!((words[0].start - 1.0).abs() < 1e-9);
+        assert!((words[0].end - 1.75).abs() < 1e-9);
     }
 }

@@ -1,7 +1,8 @@
 //! [INPUT]: 依赖 state::AppState、recorder（多轨会话与崩溃恢复）、soundcheck（试音分析与自动设增益）、clap_align（拍手对齐）、media 与 store
 //! [OUTPUT]: 导出录制台与双系统对齐相关全部 Tauri IPC 命令（list_input_devices、start_recording、stop_recording、run_soundcheck、align_by_clap、音效（10 格，可改名、换成自己的音频）等）
 //! [POS]: src-tauri 的录制台命令边界，从 commands.rs 拆出以控制单文件体积，并在 main.rs 注册。
-//!        录完每路音源成为一段录音（Take），经 Project::place_take 放到指定行或同名行，同一位说话人反复录时排在同一行
+//!        录完每路音源成为一段录音（Take），经 Project::place_take 放到指定行或同名行，同一位说话人反复录时排在同一行。
+//!        begin_recording 是开录的唯一实现（dialog 也用）；stop_recording 先收 dialog 的 AI 音轨（带文稿、单独一行、不降噪）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
 use std::path::PathBuf;
@@ -49,6 +50,22 @@ pub struct RecordRequest {
 /// 开始多轨录音或零写盘试音监听；`include_retro` 把试音期间的最近 60 秒带到录音开头
 #[tauri::command(async)]
 pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64> {
+    begin_recording(&app, request)
+}
+
+impl RecordRequest {
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+
+    /// 第一路音源的名字（和 AI 对谈时就是嘉宾）
+    pub fn first_name(&self) -> Option<&str> {
+        self.sources.first().map(|source| source.name.as_str())
+    }
+}
+
+/// 开录的唯一实现：录制台、剪辑台随时录音与和 AI 对谈共用。返回录音落在时间线上的起点（录音时间）
+pub fn begin_recording(app: &AppHandle, request: RecordRequest) -> CmdResult<f64> {
     let state = app.state::<AppState>();
     let mut slot = state.recorder.lock().unwrap();
     if slot.is_some() {
@@ -77,7 +94,7 @@ pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64>
         .source
         .store(request.prompt_source, Ordering::Relaxed);
     let mut session = recorder::start(
-        &app,
+        app,
         &target,
         request.sources,
         recorder::Options {
@@ -93,7 +110,7 @@ pub fn start_recording(app: AppHandle, request: RecordRequest) -> CmdResult<f64>
     )
     .or_fail()?;
     if play_along {
-        state.player.ensure_started(&app).or_fail()?;
+        state.player.ensure_started(app).or_fail()?;
         state.player.play(Some(request.at.max(0.0)));
     }
     session.track_id = request.track_id;
@@ -453,6 +470,8 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
     if session.play_along {
         state.player.pause();
     }
+    // 和 AI 对谈：先让 AI 停下、写完 AI 音轨，再收麦克风
+    let dialog = crate::dialog::finish(&state);
     let (project_id, offset, monitor) =
         (session.project_id.clone(), session.offset, session.monitor);
     let target = session.track_id.clone();
@@ -461,6 +480,9 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
     if monitor || discard.unwrap_or(false) {
         for take in &takes {
             let _ = std::fs::remove_file(&take.path);
+        }
+        if let Some(finished) = &dialog {
+            finished.discard();
         }
         return Ok(None);
     }
@@ -486,6 +508,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
             }
         }
         anyhow::ensure!(!imported.is_empty(), "没有录到声音");
+        let ai = dialog.map(|finished| finished.import(&assets)).transpose()?.flatten();
         let template = state.settings().defaults.row_template();
         let (_, view) = state.mutate(&app, &project_id, |project| {
             // 第一路音源进指定的行；其余音源按名字找同名行（同一位说话人接着录），找不到就新建
@@ -499,6 +522,11 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
                 };
                 let row = if index == 0 { target.as_deref() } else { None };
                 project.place_take(take, row, Some(offset), &template, &mut store::new_id);
+            }
+            // AI 的声音是干净的合成声：单独一行（按 AI 名字），不降噪，文稿已带上
+            if let Some(ai) = ai {
+                let row = Track { use_enhanced: false, ..template.clone() };
+                project.place_take(ai, None, Some(offset), &row, &mut store::new_id);
             }
             if !cues.is_empty() {
                 let clips: Vec<Clip> = cues
@@ -514,6 +542,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
                         gain_db: -2.0,
                         fade_in: 0.02,
                         fade_out: 0.08,
+                        ..Clip::default()
                     })
                     .collect();
                 if let Some(track) = project

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、Panels 的 ExportPanel 与 NotesPanel、PosterStudio、lib/{api,format,poster,stores,timeline,voiceprint}
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、Panels 的 ExportPanel 与 NotesPanel、PosterStudio、lib/{api,format,poster,stores,timeline,voiceprint}；依赖 ui/ 的 Checkbox
  * [OUTPUT]: 导出 PublishStage 发布台组件与 PublishItem 类型
  * [POS]: 工作台第三台（DESIGN.md §6）。统一持有当前封面草稿与音频导出配置，使「封面与海报」「成片与字幕（自动嵌入 ID3 封面/元数据）」与左栏「一键导出发布包」完全同步
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -16,6 +16,7 @@ import { DEFAULT_VOICEPRINT_STYLE } from "../lib/voiceprint";
 import { IconDownload, IconFileText, IconFolder, IconImage } from "./Icons";
 import { ExportPanel, NotesPanel } from "./Panels";
 import { type CoverDraft, PosterStudio } from "./PosterStudio";
+import { Checkbox } from "../ui/Checkbox";
 
 export type PublishItem = "audio" | "notes" | "poster";
 
@@ -298,59 +299,12 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 				<div className="publish-bundle">
 					<p className="publish-caption">一键发布包</p>
 					<div className="bundle-checks">
-						<label className={!hasAudio ? "disabled" : undefined}>
-							<input
-								type="checkbox"
-								checked={bundleChecks.audio && hasAudio}
-								disabled={!hasAudio}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, audio: e.target.checked }))}
-							/>
-							<span>成片音频（{exportOptions.format.toUpperCase()}）</span>
-						</label>
-						<label>
-							<input
-								type="checkbox"
-								checked={bundleChecks.cover}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, cover: e.target.checked }))}
-							/>
-							<span>1:1 播客封面 PNG</span>
-						</label>
-						<label className={!hasNotes ? "disabled" : undefined}>
-							<input
-								type="checkbox"
-								checked={bundleChecks.notes && hasNotes}
-								disabled={!hasNotes}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, notes: e.target.checked }))}
-							/>
-							<span>Show Notes 文案</span>
-						</label>
-						<label className={!hasTranscript ? "disabled" : undefined}>
-							<input
-								type="checkbox"
-								checked={bundleChecks.srt && hasTranscript}
-								disabled={!hasTranscript}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, srt: e.target.checked }))}
-							/>
-							<span>SRT 字幕</span>
-						</label>
-						<label className={chapters === 0 ? "disabled" : undefined}>
-							<input
-								type="checkbox"
-								checked={bundleChecks.chapters && chapters > 0}
-								disabled={chapters === 0}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, chapters: e.target.checked }))}
-							/>
-							<span>章节时间轴</span>
-						</label>
-						<label className={!hasTranscript ? "disabled" : undefined}>
-							<input
-								type="checkbox"
-								checked={bundleChecks.transcript && hasTranscript}
-								disabled={!hasTranscript}
-								onChange={(e) => setBundleChecks((c) => ({ ...c, transcript: e.target.checked }))}
-							/>
-							<span>纯文本逐字稿</span>
-						</label>
+						<Checkbox checked={bundleChecks.audio && hasAudio} disabled={!hasAudio} onChange={(on) => setBundleChecks((c) => ({ ...c, audio: on }))} label={<>成片音频（{exportOptions.format.toUpperCase()}）</>} />
+						<Checkbox checked={bundleChecks.cover} onChange={(on) => setBundleChecks((c) => ({ ...c, cover: on }))} label={<>1:1 播客封面 PNG</>} />
+						<Checkbox checked={bundleChecks.notes && hasNotes} disabled={!hasNotes} onChange={(on) => setBundleChecks((c) => ({ ...c, notes: on }))} label={<>Show Notes 文案</>} />
+						<Checkbox checked={bundleChecks.srt && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, srt: on }))} label={<>SRT 字幕</>} />
+						<Checkbox checked={bundleChecks.chapters && chapters > 0} disabled={chapters === 0} onChange={(on) => setBundleChecks((c) => ({ ...c, chapters: on }))} label={<>章节时间轴</>} />
+						<Checkbox checked={bundleChecks.transcript && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, transcript: on }))} label={<>纯文本逐字稿</>} />
 					</div>
 					<button
 						type="button"

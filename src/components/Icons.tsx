@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯 React SVG 矢量图标集
- * [OUTPUT]: 导出播客工作台全套线性图标组件（含向左/向右裁 IconTrimLeft/IconTrimRight、设置页用的调色板、信息、硬盘、芯片、云、显示器）
+ * [OUTPUT]: 导出播客工作台全套线性图标组件（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、缩放 IconZoomIn/IconZoomOut、波纹补位 IconRipple、设置页用的调色板、信息、硬盘、芯片、云、显示器）
  * [POS]: components/ 下的统一视觉图标原语，供 Home、Editor、Timeline、Panels、RecordStudio 与设置页复用
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -106,6 +106,14 @@ export const IconUpload = (p: IconProps) => (
 		<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
 		<polyline points="17 8 12 3 7 8" />
 		<line x1="12" x2="12" y1="3" y2="15" />
+	</Svg>
+);
+
+/** 对话气泡：设置页「AI 对谈」与录制台对谈舞台 */
+export const IconChat = (p: IconProps) => (
+	<Svg {...p}>
+		<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12Z" />
+		<path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
 	</Svg>
 );
 
@@ -408,5 +416,54 @@ export const IconList = (p: IconProps) => (
 		<line x1="3" x2="3.01" y1="6" y2="6" />
 		<line x1="3" x2="3.01" y1="12" y2="12" />
 		<line x1="3" x2="3.01" y1="18" y2="18" />
+	</Svg>
+);
+
+export const IconLock = (p: IconProps) => (
+	<Svg {...p}>
+		<rect x="4" y="11" width="16" height="10" rx="2" />
+		<path d="M8 11V7a4 4 0 0 1 8 0v4" />
+	</Svg>
+);
+
+export const IconUnlock = (p: IconProps) => (
+	<Svg {...p}>
+		<rect x="4" y="11" width="16" height="10" rx="2" />
+		<path d="M8 11V7a4 4 0 0 1 7.6-1.8" />
+	</Svg>
+);
+
+export const IconMagnet = (p: IconProps) => (
+	<Svg {...p}>
+		<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3L6 15" />
+		<path d="m5 8 4 4" />
+		<path d="m12 15 4 4" />
+	</Svg>
+);
+
+export const IconZoomOut = (p: IconProps) => (
+	<Svg {...p}>
+		<circle cx="11" cy="11" r="7" />
+		<line x1="21" x2="16.65" y1="21" y2="16.65" />
+		<line x1="8" x2="14" y1="11" y2="11" />
+	</Svg>
+);
+
+export const IconZoomIn = (p: IconProps) => (
+	<Svg {...p}>
+		<circle cx="11" cy="11" r="7" />
+		<line x1="21" x2="16.65" y1="21" y2="16.65" />
+		<line x1="11" x2="11" y1="8" y2="14" />
+		<line x1="8" x2="14" y1="11" y2="11" />
+	</Svg>
+);
+
+/** 波纹补位：左侧固定块与右侧块向左靠拢合拢空档 */
+export const IconRipple = (p: IconProps) => (
+	<Svg {...p}>
+		<rect x="3" y="6" width="5" height="12" rx="1.2" />
+		<rect x="16" y="6" width="5" height="12" rx="1.2" />
+		<path d="M14 12H10" />
+		<path d="m12 9.5-2.5 2.5L12 14.5" />
 	</Svg>
 );

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/useProject、InputPopover、Icons 与 TimelineCanvas 布局常量
+ * [INPUT]: 依赖 lib/api、lib/useProject、InputPopover、Icons 与 TimelineCanvas 布局常量；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 TrackHeaders 组件：新建音轨（不分人声音乐）、每行的命名、● 录到这一行（右键 ● 选补录用的麦）、静音、音量、⋯ 菜单（补录用的麦、插入人声音频、插入音乐、转写、声音处理、闪避、对齐微调、排序、删除）
  * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口。
  *        点人声轨的空白处 = 选中这条轨，右侧「声音」页定位到这位说话人的卡片（先选中、再处理）。不提供独奏与声像
@@ -9,11 +9,14 @@ import { useEffect, useRef, useState } from "react";
 import type { Project, Take, Track } from "../lib/api";
 import { type MenuAction, popupNativeMenu } from "../lib/nativeMenu";
 import { blankTrack } from "../lib/tracks";
+import { trackSpeed } from "../lib/timeline";
 import type { QuickRecording } from "../lib/useQuickRecord";
 import type { ProjectHandle } from "../lib/useProject";
 import { InputPopover } from "./InputPopover";
-import { IconMore, IconPlus, IconVolume, IconVolumeOff } from "./Icons";
+import { IconLock, IconMore, IconPlus, IconUnlock, IconVolume, IconVolumeOff } from "./Icons";
+import { MUTE_DB } from "../lib/timelineClips";
 import { laneHeight, RULER, trackColor } from "./TimelineCanvas";
+import { Slider } from "../ui/Slider";
 
 interface Props {
 	project: Project;
@@ -83,9 +86,11 @@ function Menu({
 
 /** 每行第二行的状态：几段录音（处理、转写进度）与几段音乐，用人话说 */
 function rowStatus(project: Project, track: Track): string {
+	const speed = trackSpeed(track);
+	const speedBadge = speed !== 1 ? `${speed.toFixed(2).replace(/0$/, "")}x` : "";
 	const music = track.clips.length > 0 ? `${track.clips.length} 段音乐` : "";
-	if (track.voiceClips.length === 0) return music || "空行 · 点 ● 录音";
-	return [voiceStatus(project, track), music].filter(Boolean).join(" · ");
+	if (track.voiceClips.length === 0) return [music || "空行 · 点 ● 录音", speedBadge].filter(Boolean).join(" · ");
+	return [voiceStatus(project, track), music, speedBadge].filter(Boolean).join(" · ");
 }
 
 function voiceStatus(project: Project, track: Track): string {
@@ -161,8 +166,11 @@ export function TrackHeaders({
 				const color = trackColor(project, track);
 				// 每一行都能录音、放人声音频和音乐；⋯ 只放不常用的，录音在 ● 上
 				const voice = track.voiceClips.length > 0;
-				// 只放常用、一看就懂的：放东西进来、转文字、调声音、排序、删除。录音在 ● 上
+				const locked = Boolean(track.locked);
+				// 只放常用、一看就懂的：放东西进来、转文字、调声音、锁定、排序、删除。录音在 ● 上
 				const actions: MenuAction[] = [
+					{ label: "选中整条音轨（调倍速 / 降噪）", run: () => onEnhance(track.id) },
+					{ label: locked ? "解锁这条音轨" : "锁定这条音轨", run: () => change(track.id, { locked: !locked }) },
 					{ label: "补录用的麦…", run: () => openInput(track.id) },
 					{ label: "插入录音文件…", run: () => onInsertAudio(track.id) },
 					{ label: "插入音乐或音效…", run: () => onImportMusic(track.id) },
@@ -178,7 +186,7 @@ export function TrackHeaders({
 						: []),
 					{ label: "上移一条", run: () => move(track.id, -1) },
 					{ label: "下移一条", run: () => move(track.id, 1) },
-					{ label: "删除这条音轨", run: () => remove(track.id), danger: true },
+					...(locked ? [] : [{ label: "删除这条音轨", run: () => remove(track.id), danger: true }]),
 				];
 				const live = liveRecording && (liveRecording.trackId ?? recordRowId) === track.id;
 				return (
@@ -188,8 +196,9 @@ export function TrackHeaders({
 							if (node) rows.current.set(track.id, node);
 							else rows.current.delete(track.id);
 						}}
-						className={`track-header ${selectedTrackId === track.id ? "selected" : ""} ${live ? "recording" : ""}`}
+						className={`track-header ${selectedTrackId === track.id ? "selected" : ""} ${locked ? "locked" : ""} ${live ? "recording" : ""}`}
 						style={{ height: laneHeight(track) }}
+						title="点击选中整条音轨（一键调节倍速、强力降噪与整轨音量）"
 						onContextMenu={(event) => {
 							event.preventDefault();
 							void openMenu(track.id, new DOMRect(event.clientX, event.clientY, 0, 0), actions);
@@ -205,6 +214,7 @@ export function TrackHeaders({
 							<input
 								className="th-name"
 								value={track.name}
+								disabled={locked}
 								aria-label="音轨名称"
 								onChange={(event) => change(track.id, { name: event.target.value }, "name")}
 							/>
@@ -214,7 +224,7 @@ export function TrackHeaders({
 								aria-pressed={Boolean(live)}
 								aria-label={live ? "停止录音" : "从播放头录进这条音轨"}
 								title={live ? "停止录音（再点一次、空格或 Esc）；右键调录音音量" : "从播放头录进这条音轨；右键选补录用的麦"}
-								disabled={Boolean(liveRecording) && !live}
+								disabled={locked || (Boolean(liveRecording) && !live)}
 								onClick={() => onRecordInto(track.id)}
 								onContextMenu={(event) => {
 									event.preventDefault();
@@ -233,6 +243,16 @@ export function TrackHeaders({
 								onClick={() => change(track.id, { muted: !track.muted })}
 							>
 								{track.muted ? <IconVolumeOff size={14} /> : <IconVolume size={14} />}
+							</button>
+							<button
+								type="button"
+								className={`toggle icon ${locked ? "on" : ""}`}
+								aria-pressed={locked}
+								aria-label={locked ? "解锁音轨" : "锁定音轨"}
+								title={locked ? "已锁定（不受全轨拆分、框选或删除影响），点一下解锁" : "锁定这条音轨，防止全轨拆分或误删"}
+								onClick={() => change(track.id, { locked: !locked })}
+							>
+								{locked ? <IconLock size={13} /> : <IconUnlock size={13} />}
 							</button>
 							<button
 								type="button"
@@ -258,18 +278,9 @@ export function TrackHeaders({
 						</div>
 						<label className="th-row th-slider">
 							<span>音量</span>
-							<input
-								type="range"
-								min={-30}
-								max={12}
-								step={0.5}
-								value={track.gainDb}
-								onChange={(event) => change(track.id, { gainDb: Number(event.target.value) }, "gain")}
-								onDoubleClick={() => change(track.id, { gainDb: 0 })}
-							/>
+							<Slider min={MUTE_DB} max={12} step={0.5} value={Math.max(MUTE_DB, track.gainDb)} aria-label={`${track.name} 音量`} onChange={(gainDb) => change(track.id, { gainDb }, "gain")} onReset={() => change(track.id, { gainDb: 0 })} />
 							<span className="value">
-								{track.gainDb > 0 ? "+" : ""}
-								{track.gainDb.toFixed(1)}
+								{track.gainDb <= MUTE_DB ? "静音" : `${track.gainDb > 0 ? "+" : ""}${track.gainDb.toFixed(1)}`}
 							</span>
 						</label>
 						<div className="th-row th-status muted">{rowStatus(project, track)}</div>

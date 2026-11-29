@@ -32,11 +32,25 @@ const ASIDE_GAP = 1.2;
 
 /** 按说话人分段。先切成「同一说话人连续的字」，再把夹在同一人话中间的短插话并进去，避免一字一段 */
 export function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] {
+	// 删掉的字不决定分段：归到它前面最近一个保留字的说话人（开头的归到后面第一个）。
+	// 否则外放录进的 AI 声音被串音剔除删掉后，夹在用户的字之间，会把用户的话切成一字一段
+	const kept = merged.map((word) => !wordOf(project, word).deleted);
+	const owner = merged.map((word) => word.track);
+	let last: number | null = null;
+	merged.forEach((_, index) => {
+		if (kept[index]) last = owner[index];
+		else if (last !== null) owner[index] = last;
+	});
+	let next: number | null = null;
+	for (let index = merged.length - 1; index >= 0; index--) {
+		if (kept[index]) next = owner[index];
+		else if (next !== null && !kept.slice(0, index).some(Boolean)) owner[index] = next;
+	}
 	const runs: Paragraph[] = [];
-	merged.forEach((word, index) => {
+	merged.forEach((_, index) => {
 		const last = runs[runs.length - 1];
-		if (last && last.track === word.track) last.to = index + 1;
-		else runs.push({ track: word.track, from: index, to: index + 1 });
+		if (last && last.track === owner[index]) last.to = index + 1;
+		else runs.push({ track: owner[index], from: index, to: index + 1 });
 	});
 	const aside = (at: number, speaker: number) => {
 		const run = runs[at];
@@ -55,19 +69,22 @@ export function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] 
 	const out: Paragraph[] = [];
 	let current: Paragraph | null = null;
 	let chars = 0;
+	/** 上一个保留字：停顿只量保留字之间 */
+	let previousKept: MergedWord | null = null;
 	runs.forEach((run, at) => {
 		if (current && aside(at, current.track)) {
 			current.to = run.to;
 			return;
 		}
 		for (let index = run.from; index < run.to; index++) {
-			const previous = merged[index - 1];
+			const previous = previousKept;
 			const previousText = previous ? wordOf(project, previous).text : "";
 			const breaks =
 				!current ||
 				run.track !== current.track ||
-				(previous && merged[index].start - previous.end > 1.6) ||
-				(chars > 160 && /[。！？.!?]$/.test(previousText));
+				(kept[index] && previous !== null && merged[index].start - previous.end > 1.6) ||
+				(kept[index] && chars > 160 && /[。！？.!?]$/.test(previousText));
+			if (kept[index]) previousKept = merged[index];
 			if (breaks) {
 				if (current) out.push(current);
 				current = { track: run.track, from: index, to: index + 1 };
