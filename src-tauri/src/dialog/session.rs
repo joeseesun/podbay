@@ -1,5 +1,5 @@
 //! [INPUT]: 依赖 tokio-tungstenite（WebSocket）、futures_util；依赖 protocol（事件形状）、speaker（放音与 AI 音轨）、asr::align::Segment；动态经 emit 回调交给调用方（mod.rs 推 dialog-event，测试里收集）
-//! [OUTPUT]: 导出 Config、Feed（推给前端的事件）、Outcome（停下后交给录音收尾的东西）、connect 与 run
+//! [OUTPUT]: 导出 Config、Feed（推给前端的事件）、Outcome（停下后交给录音收尾的东西）、connect、run 与 speak_once（只说一句，音色试听）
 //! [POS]: dialog 模块的编排层，一场对谈一个 tokio 任务。三路输入在一个 select 里：麦克风（recorder 的 Tap 转发，16 kHz）、
 //!        服务端事件、前端命令（让 AI 接话 / 停止）。断线时带上会话 id 重连，服务端接着前 20 轮聊；重连期间麦克风声音丢弃，录音不受影响。
 //!        AI 说话时（加 600 ms 尾巴）发给豆包的是静音：外放时 AI 听不见自己、不会把自己打断；代价是 AI 说话时插不了话。
@@ -95,6 +95,31 @@ pub async fn connect(config: &Config, resume: Option<&str>) -> anyhow::Result<(S
             }
         }
     }
+}
+
+/// 只说一句：连上、念 `config.opening`、收齐这段声音就关。音色试听用
+pub async fn speak_once(config: &Config) -> anyhow::Result<Vec<f32>> {
+    let (mut socket, _) = connect(config, None).await?;
+    socket.send(Message::text(protocol::say(&config.opening))).await?;
+    let mut samples = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let message = tokio::time::timeout_at(deadline, socket.next())
+            .await
+            .map_err(|_| anyhow::anyhow!("豆包没有在 15 秒内说完"))?
+            .ok_or_else(|| anyhow::anyhow!("豆包实时语音断开了"))??;
+        let Message::Text(text) = message else { continue };
+        match protocol::parse(&text) {
+            Incoming::AiAudio(chunk) => samples.extend(chunk),
+            Incoming::AiAudioDone { .. } | Incoming::ResponseDone { .. } if !samples.is_empty() => break,
+            Incoming::Error { code, message } => anyhow::bail!("豆包实时语音：{message}（{code}）"),
+            _ => {}
+        }
+    }
+    let _ = socket.send(Message::text(protocol::close())).await;
+    let _ = socket.close(None).await;
+    anyhow::ensure!(!samples.is_empty(), "豆包没有返回声音");
+    Ok(samples)
 }
 
 /// 一场对谈从开场白到停止。`socket` 是已经开好会话的连接
@@ -283,6 +308,21 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 真连豆包试听一个音色：DIALOG_KEY=… cargo test live_speak_once -- --ignored
+    #[tokio::test]
+    #[ignore]
+    async fn live_speak_once() {
+        let config = Config {
+            key: std::env::var("DIALOG_KEY").expect("DIALOG_KEY"),
+            voice: "zh_male_shenyeboke_uranus_bigtts".into(),
+            instructions: "你是播客主持人。".into(),
+            opening: "大家好，我是小泊，欢迎收听今天的节目。".into(),
+        };
+        let samples = speak_once(&config).await.unwrap();
+        eprintln!("preview {:.1}s", samples.len() as f64 / 24_000.0);
+        assert!(samples.len() > 24_000, "至少一秒");
+    }
 
     /// 真连豆包：DIALOG_KEY=… DIALOG_WAV=一段 16 kHz 单声道人声 cargo test live_dialog -- --ignored --nocapture
     /// 会从默认输出设备放出 AI 的声音

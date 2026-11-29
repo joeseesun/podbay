@@ -11,14 +11,14 @@ import { useCallback, useEffect, useState } from "react";
 import type { DialogEvent } from "./api";
 
 export const DIALOG_VOICES: Array<{ id: string; name: string; note: string }> = [
-	{ id: "zh_female_vv_uranus_bigtts", name: "Vivi", note: "女声 · 豆包主打，自然亲切" },
-	{ id: "zh_female_xiaohe_uranus_bigtts", name: "小何", note: "女声 · 温柔清楚" },
+	{ id: "zh_female_vv_uranus_bigtts", name: "Vivi", note: "女声 · 自然亲切" },
+	{ id: "zh_female_xiaohe_uranus_bigtts", name: "小何", note: "女声 · 温柔" },
 	{ id: "zh_male_m191_uranus_bigtts", name: "云舟", note: "男声 · 沉稳" },
-	{ id: "zh_male_taocheng_uranus_bigtts", name: "小天", note: "男声 · 年轻有活力" },
-	{ id: "zh_male_shenyeboke_uranus_bigtts", name: "深夜播客", note: "男声 · 低沉有磁性" },
-	{ id: "zh_female_zhixingnv_uranus_bigtts", name: "知性女声", note: "女声 · 知性从容" },
-	{ id: "zh_male_yuanboxiaoshu_uranus_bigtts", name: "渊博小叔", note: "男声 · 有学识感" },
-	{ id: "zh_male_cixingjieshuonan_uranus_bigtts", name: "磁性解说", note: "男声 · 解说腔" },
+	{ id: "zh_male_taocheng_uranus_bigtts", name: "小天", note: "男声 · 年轻" },
+	{ id: "zh_male_shenyeboke_uranus_bigtts", name: "深夜播客", note: "男声 · 低沉" },
+	{ id: "zh_female_zhixingnv_uranus_bigtts", name: "知性女声", note: "女声 · 知性" },
+	{ id: "zh_male_yuanboxiaoshu_uranus_bigtts", name: "渊博小叔", note: "男声 · 博学" },
+	{ id: "zh_male_cixingjieshuonan_uranus_bigtts", name: "磁性解说", note: "男声 · 磁性" },
 	{ id: "zh_female_kailangjiejie_uranus_bigtts", name: "开朗姐姐", note: "女声 · 爽朗" },
 	{ id: "zh_male_youyoujunzi_uranus_bigtts", name: "悠悠君子", note: "男声 · 温润" },
 	{ id: "zh_female_qinqienv_uranus_bigtts", name: "亲切女声", note: "女声 · 亲切" },

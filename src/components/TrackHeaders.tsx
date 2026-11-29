@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api、lib/useProject、InputPopover、Icons 与 TimelineCanvas 布局常量
+ * [INPUT]: 依赖 lib/api、lib/useProject、InputPopover、Icons 与 TimelineCanvas 布局常量；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 TrackHeaders 组件：新建音轨（不分人声音乐）、每行的命名、● 录到这一行（右键 ● 选补录用的麦）、静音、音量、⋯ 菜单（补录用的麦、插入人声音频、插入音乐、转写、声音处理、闪避、对齐微调、排序、删除）
  * [POS]: 时间线左侧控制区，与 TimelineCanvas 按高度逐行对齐；音轨色用名称前的小圆点表达，不用侧边竖条，菜单含按拍手自动对齐入口。
  *        点人声轨的空白处 = 选中这条轨，右侧「声音」页定位到这位说话人的卡片（先选中、再处理）。不提供独奏与声像
@@ -14,6 +14,7 @@ import type { ProjectHandle } from "../lib/useProject";
 import { InputPopover } from "./InputPopover";
 import { IconMore, IconPlus, IconVolume, IconVolumeOff } from "./Icons";
 import { laneHeight, RULER, trackColor } from "./TimelineCanvas";
+import { Slider } from "../ui/Slider";
 
 interface Props {
 	project: Project;
@@ -258,15 +259,7 @@ export function TrackHeaders({
 						</div>
 						<label className="th-row th-slider">
 							<span>音量</span>
-							<input
-								type="range"
-								min={-30}
-								max={12}
-								step={0.5}
-								value={track.gainDb}
-								onChange={(event) => change(track.id, { gainDb: Number(event.target.value) }, "gain")}
-								onDoubleClick={() => change(track.id, { gainDb: 0 })}
-							/>
+							<Slider min={-30} max={12} step={0.5} value={track.gainDb} aria-label={`${track.name} 音量`} onChange={(gainDb) => change(track.id, { gainDb }, "gain")} onReset={() => change(track.id, { gainDb: 0 })} />
 							<span className="value">
 								{track.gainDb > 0 ? "+" : ""}
 								{track.gainDb.toFixed(1)}

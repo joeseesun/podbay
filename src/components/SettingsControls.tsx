@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react 的 useState / useEffect；依赖 Icons 的 IconCheck、IconChevronDown；依赖 lib/api 的 AppInfo、Settings 类型
+ * [INPUT]: 依赖 react 的 useState / useEffect；依赖 Icons 的 IconCheck、IconChevronDown；依赖 lib/api 的 AppInfo、Settings 类型；依赖 ui/ 的 Switch
  * [OUTPUT]: 导出 SectionProps 类型与设置页原语 Block、TextField、ListField、Check、EngineCard、Disclosure、OptionRow
  * [POS]: 设置页的唯一控件层。各分区文件只组合这些原语，不自写表单样式。离散控件即改即存，文本控件失焦或回车提交；TextField 给 rows 时为多行
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -7,6 +7,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { AppInfo, Settings } from "../lib/api";
 import { IconCheck, IconChevronDown } from "./Icons";
+import { Switch } from "../ui/Switch";
 
 /* ============================== 分区契约 ============================== */
 
@@ -117,10 +118,7 @@ export function ListField({
 export function Check({ checked, onChange, label, note }: { checked: boolean; onChange: (checked: boolean) => void; label: ReactNode; note?: ReactNode }) {
 	return (
 		<div className="s-check">
-			<label>
-				<input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-				<span>{label}</span>
-			</label>
+			<Switch checked={checked} onChange={onChange} label={label} />
 			{note && <p className="s-hint s-check-note">{note}</p>}
 		</div>
 	);

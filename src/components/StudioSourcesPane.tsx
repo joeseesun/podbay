@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,stores}、StudioMeter、Icons
+ * [INPUT]: 依赖 lib/{api,format,stores}、StudioMeter、Icons；依赖 ui/ 的 Select、Slider、Switch
  * [OUTPUT]: 导出 StudioSourcesPane 录音室右侧音源/试音/补录/提词状态面板组件
  * [POS]: RecordStudio 的准备态侧边控制栏，集中管理设备热刷新、单轨静音与 -24~+18 dB 录音音量微调、去套框 4 秒自动设音量试音、折叠录制选项（录完自动整理、接着录 / 从播放头录）与远程连线指引
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -13,6 +13,9 @@ import { IconRefresh, IconX } from "./Icons";
 import type { RecordPosition } from "./RecordStudio";
 import type { PrompterMode } from "./Prompter";
 import { SoundcheckCard, StudioMeter } from "./StudioMeter";
+import { Switch } from "../ui/Switch";
+import { Slider } from "../ui/Slider";
+import { Select } from "../ui/Select";
 
 export type FollowState =
 	| { state: "off" }
@@ -141,19 +144,17 @@ export function StudioSourcesPane(props: Props) {
 									</button>
 								)}
 							</div>
-							<select
+							<Select
 								value={source.device}
 								disabled={recordingNow}
 								aria-label="输入设备"
-								onChange={(event) => props.onUpdateSource(index, { device: event.target.value, channel: null })}
-							>
-								{devices.map((item) => (
-									<option key={item.name} value={item.name}>
-										{item.name}（{item.channels}ch · {Math.round(item.sampleRate / 1000)}kHz
-										{item.isVirtual ? " · 虚拟/内录" : item.isBluetooth ? " · 蓝牙" : ""}）
-									</option>
-								))}
-							</select>
+								onChange={(device) => props.onUpdateSource(index, { device, channel: null })}
+								options={devices.map((item) => ({
+									value: item.name,
+									label: item.name,
+									note: `${item.channels} 声道 · ${Math.round(item.sampleRate / 1000)} kHz${item.isVirtual ? " · 虚拟/内录" : item.isBluetooth ? " · 蓝牙" : ""}`,
+								}))}
+							/>
 							{device?.isBluetooth && (
 								<div className="device-hint warn">蓝牙麦克风带宽较低（16 kHz），建议改用有线/USB 麦克风以获得广播级音质。</div>
 							)}
@@ -161,21 +162,16 @@ export function StudioSourcesPane(props: Props) {
 								<div className="device-hint ok">已识别为虚拟/内录声卡，适合独立录制微信/腾讯会议远程嘉宾声轨。</div>
 							)}
 							{device && device.channels > 1 && (
-								<select
-									value={source.channel ?? ""}
+								<Select
+									value={source.channel === null ? "" : String(source.channel)}
 									disabled={recordingNow}
 									aria-label="声道"
-									onChange={(event) =>
-										props.onUpdateSource(index, { channel: event.target.value === "" ? null : Number(event.target.value) })
-									}
-								>
-									<option value="">全部声道混合（一个人）</option>
-									{[...Array(device.channels).keys()].map((channel) => (
-										<option key={channel} value={channel}>
-											{channelLabel(device, channel)}
-										</option>
-									))}
-								</select>
+									onChange={(channel) => props.onUpdateSource(index, { channel: channel === "" ? null : Number(channel) })}
+									options={[
+										{ value: "", label: "全部声道混合（一个人）" },
+										...[...Array(device.channels).keys()].map((channel) => ({ value: String(channel), label: channelLabel(device, channel) })),
+									]}
+								/>
 							)}
 							{!recordingNow && canSplit(sources, index, devices) && (
 								<button type="button" className="device-hint split-hint" onClick={() => props.onSplitSource(index)}>
@@ -189,15 +185,7 @@ export function StudioSourcesPane(props: Props) {
 							)}
 							<label className="th-row th-slider" title="拖动调节麦克风录音音量，双击滑块一键归零">
 								<span>录音音量</span>
-								<input
-									type="range"
-									min={-24}
-									max={18}
-									step={1}
-									value={source.gainDb}
-									onChange={(event) => props.onGainChange(index, Number(event.target.value))}
-									onDoubleClick={() => props.onGainChange(index, 0)}
-								/>
+								<Slider min={-24} max={18} value={source.gainDb} aria-label="录音音量" onChange={(gain) => props.onGainChange(index, gain)} onReset={() => props.onGainChange(index, 0)} />
 								<span className="value">
 									{source.gainDb > 0 ? "+" : ""}
 									{source.gainDb} dB
@@ -212,15 +200,13 @@ export function StudioSourcesPane(props: Props) {
 								onResetClips={() => props.onResetClips(index)}
 							/>
 							{hasScript && sources.length > 1 && (
-								<label className="inline small-text">
-									<input
-										type="radio"
-										name="prompt-source"
-										checked={promptSource === index}
-										onChange={() => props.onChoosePromptSource(index)}
-									/>
-									提词器跟读听这一轨
-								</label>
+								<Switch
+									className="small-text"
+									size="compact"
+									checked={promptSource === index}
+									onChange={() => props.onChoosePromptSource(index)}
+									label="提词器跟读听这一轨"
+								/>
 							)}
 						</li>
 					);
@@ -281,33 +267,20 @@ export function StudioSourcesPane(props: Props) {
 					</button>
 					{optionsOpen && (
 						<div className="studio-options-body">
-							<label className="inline small-text">
-								<input
-									type="checkbox"
-									checked={autoTranscribe}
-									onChange={(event) => props.onAutoTranscribe(event.target.checked)}
-								/>
-								录完自动整理（转写与精简）
-							</label>
+							<Switch className="small-text" size="compact" checked={autoTranscribe} onChange={props.onAutoTranscribe} label="录完自动整理（转写与精简）" />
 							{hasVoice && (
 								<>
-									<label className="inline small-text">
-										<input type="radio" checked={position === "append"} onChange={() => props.onPosition("append")} />
-										接着录（接在已有内容后面，同一个人排在同一行）
-									</label>
-									<label className="inline small-text">
-										<input type="radio" checked={position === "playhead"} onChange={() => props.onPosition("playhead")} />
-										从播放头（{clock(playback.get().time)}）开始录
-									</label>
-									<label className="inline small-text">
-										<input type="checkbox" checked={playAlong} onChange={(event) => props.onPlayAlong(event.target.checked)} />
-										录音时播放已有音轨（请戴耳机）
-									</label>
+									<div className="segmented small" role="radiogroup" aria-label="录在哪">
+										<button type="button" role="radio" aria-checked={position === "append"} className={position === "append" ? "active" : ""} onClick={() => props.onPosition("append")} title="接在已有内容后面，同一个人排在同一行">
+											接着录
+										</button>
+										<button type="button" role="radio" aria-checked={position === "playhead"} className={position === "playhead" ? "active" : ""} onClick={() => props.onPosition("playhead")}>
+											从播放头 {clock(playback.get().time)}
+										</button>
+									</div>
+									<Switch className="small-text" size="compact" checked={playAlong} onChange={props.onPlayAlong} label="录音时播放已有音轨（请戴耳机）" />
 									{position === "playhead" && playback.get().time > 0.3 && (
-										<label className="inline small-text">
-											<input type="checkbox" checked={preroll} onChange={(event) => props.onPreroll(event.target.checked)} />
-											开启 3 秒前置预听（Pre-roll 接语气）
-										</label>
+										<Switch className="small-text" size="compact" checked={preroll} onChange={props.onPreroll} label="开启 3 秒前置预听" />
 									)}
 									{timeline.removed.length > 0 && playAlong && (
 										<p className="muted small-text">提示：播放头后若已有剪辑，新录音与已有音轨对齐会有偏差。</p>

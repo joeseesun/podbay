@@ -91,7 +91,8 @@ components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工�
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（音乐片段在原始录音视图也能点选和拖，两端各自换到视图轴，跨过剪切区也首尾相接）（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
 components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边
-components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态写这期主题、挑主持风格与声音（直接存设置）、戴耳机与计费提示；录音态滚动显示一问一答与状态（AI 在说 / 在听 / 重连），「让 AI 接话」
+components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态只有三样——这期主题、风格 chip、声音（VoicePicker），一行提示；录音态滚动显示一问一答与状态（AI 在说 / 在听 / 重连），「让 AI 接话」
+components/VoicePicker.tsx: AI 对谈的声音卡片（名字 + 特点 + ▶ 试听），默认露 4 个、其余在「更多声音」；试听走 api.dialogPreview（第一次生成后缓存）。舞台与设置共用
 components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行（右键 ● 打开 InputPopover 选补录用的麦）、静音、音量、录音与音乐段数）；⋯ 向上弹、右键原地弹系统原生菜单（补录用的麦、插入录音文件、插入音乐或音效、转成文字、降噪与音色、拍手对齐、闪避、上移下移、删除这条音轨），只列看得懂的动作；点行空白处选中这一行
 components/ClipInspector.tsx: 音乐片段检查器（标题带拆分、删除；基础：音量、淡入、淡出滑块 + 数值框；所在音轨：说话时压低）
 components/VoiceClipInspector.tsx: 人声片段检查器（标题带拆分、删除；基础：音量、淡入、淡出；声音：跟随整行/处理后/原声），与 ClipInspector 同一套字段

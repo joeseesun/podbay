@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,commands,notify,nativeMenu,voiceprint}、VoiceprintModal、lib/ai 的就绪判定与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,commands,notify,nativeMenu,voiceprint}、VoiceprintModal、lib/ai 的就绪判定与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出节目库组件 Home
  * [POS]: 无节目打开时的入口（DESIGN.md §7）。侧栏上段切换/右键管理播客（新建一期、播客设置、原地重命名、复制设置、访达显示、删除）、下段按阶段筛选；
  *        主区自上而下是「新建」四卡、「继续」上次的节目、全部节目列表（右键支持跨播客移动）。
@@ -21,6 +21,7 @@ import type { SettingsLink } from "./SettingsView";
 import { TrashView } from "./TrashView";
 import { VoiceprintModal, VoiceprintThumb } from "./VoiceprintModal";
 import type { Stage } from "./WorkbenchBar";
+import { Select } from "../ui/Select";
 
 const AUDIO_EXTENSIONS = ["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif", "caf", "mp4", "mov", "webm", "mkv"];
 
@@ -645,11 +646,17 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 								<IconSearch size={13} />
 								<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索节目" aria-label="搜索节目" />
 							</label>
-							<select className="home-sort" value={sortBy} onChange={(event) => setSortBy(event.target.value as SortKey)} aria-label="排序方式">
-								<option value="updated">最近编辑</option>
-								<option value="name">按名称</option>
-								<option value="duration">按时长</option>
-							</select>
+							<Select
+								className="home-sort"
+								value={sortBy}
+								aria-label="排序方式"
+								onChange={(sort) => setSortBy(sort as SortKey)}
+								options={[
+									{ value: "updated", label: "最近编辑" },
+									{ value: "name", label: "按名称" },
+									{ value: "duration", label: "按时长" },
+								]}
+							/>
 						</>
 					)}
 					{info && (

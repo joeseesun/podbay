@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、ModelInfo、AsrService；依赖 lib/ai 的 useAiCatalog；依赖 ServiceEditor；依赖 lib/stores 的 tasks、onTask、useStore；依赖 SettingsControls 原语与 Icons
+ * [INPUT]: 依赖 lib/api 的 api、errorText、ModelInfo、AsrService；依赖 lib/ai 的 useAiCatalog；依赖 ServiceEditor；依赖 lib/stores 的 tasks、onTask、useStore；依赖 SettingsControls 原语与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出 SettingsAsr 分区组件
  * [POS]: 设置页「转写」分区：先选引擎（本机 / 云端）。本机模型列表含 Qwen3-ASR 与 Whisper，并标出复用自哪个软件；
  *        云端列出 asr::cloud 的服务（豆包只要 API Key），选中项就地展开 ServiceEditor；最后是识别偏好
@@ -12,6 +12,7 @@ import { onTask, tasks, useStore } from "../lib/stores";
 import { IconCheck, IconCloud, IconCpu } from "./Icons";
 import { ServiceEditor } from "./ServiceEditor";
 import { Block, Check, EngineCard, ListField, OptionRow, type SectionProps } from "./SettingsControls";
+import { Select } from "../ui/Select";
 
 const LANGUAGES: Array<[string, string]> = [
 	["zh", "中文"],
@@ -230,13 +231,12 @@ export function SettingsAsr(props: SectionProps) {
 			<Block title="识别偏好">
 				<label className="s-field">
 					<span className="s-label">默认说话语言</span>
-					<select value={settings.language} onChange={(event) => void save({ language: event.target.value })}>
-						{LANGUAGES.map(([id, label]) => (
-							<option key={id} value={id}>
-								{label}
-							</option>
-						))}
-					</select>
+					<Select
+						value={settings.language}
+						aria-label="默认说话语言"
+						onChange={(language) => void save({ language })}
+						options={LANGUAGES.map(([id, label]) => ({ value: id, label }))}
+					/>
 				</label>
 				<Check
 					checked={settings.verbatim}

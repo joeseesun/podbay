@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖 react 与 Icons 的书签、列表、搜索图标
+ * [INPUT]: 依赖 react 与 Icons 的书签、列表、搜索图标；依赖 ui/ 的 Switch
  * [OUTPUT]: 导出 TranscriptToolbar 组件与 TranscriptFont 类型
  * [POS]: 剪辑台文稿区顶部的视图工具条：目录开关、字数统计、「显示删改」开关、Aa 所见即所得排版弹层（字体/字号）、查找与加标记
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
 import { IconBookmark, IconChevronDown, IconList, IconSearch } from "./Icons";
+import { Switch } from "../ui/Switch";
 
 export type TranscriptFont = "sans" | "wenkai" | "serif";
 
@@ -80,10 +81,7 @@ export function TranscriptToolbar({
 			<span className="muted small-text">{stats}</span>
 			<div className="spacer" />
 			{/* 一个开关：开着显示删掉的字（划线），关着只看剪后的稿子 */}
-			<label className="toolbar-switch small-text" title="显示被剪掉的字（划线）">
-				<input type="checkbox" checked={!hideDeleted} onChange={(event) => onHideDeleted(!event.target.checked)} />
-				显示删改
-			</label>
+			<Switch className="toolbar-switch small-text" size="compact" title="显示被剪掉的字（划线）" checked={!hideDeleted} onChange={(show) => onHideDeleted(!show)} label="显示删改" />
 
 			<div ref={popRef} className="menu-anchor">
 				<button

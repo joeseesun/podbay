@@ -1333,10 +1333,8 @@
 	user-select: none;
 }
 
-/* 滑块已走过的部分用正文色，未走过的用线色：一眼看出位置 */
-input[type="range"].ins-range {
+.ui-slider.ins-range {
 	width: 100%;
-	background: linear-gradient(to right, var(--text-strong) var(--pct, 0%), var(--line-strong) var(--pct, 0%));
 }
 
 .ins-num {

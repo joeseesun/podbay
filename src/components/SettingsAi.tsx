@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 api、errorText、Settings、AgentConnection；依赖 lib/ai 的目录与就绪判定；依赖 ServiceEditor；依赖 SettingsControls 原语与 Icons
+ * [INPUT]: 依赖 lib/api 的 api、errorText、Settings、AgentConnection；依赖 lib/ai 的目录与就绪判定；依赖 ServiceEditor；依赖 SettingsControls 原语与 Icons；依赖 ui/ 的 Select
  * [OUTPUT]: 导出 SettingsAi 分区组件
  * [POS]: 设置页「AI」分区（照 Capwise 的模型设置）。三块：默认模型（服务商与本机助手的模型里选一个）、
  *        云端服务商（已添加的逐个展开编辑，「添加服务商」按中转 / 服务商 / 本机分组挑）、本机 AI 助手（ACP：进分区与启动时自动连上找得到的助手，每个助手可选模型、设为默认、断开；没装的可「获取并连接」）。
@@ -12,6 +12,7 @@ import { type AgentConnection, api, errorText, type LlmProvider, type ServiceSto
 import { IconCheck, IconChevronDown, IconPlus } from "./Icons";
 import { ServiceEditor } from "./ServiceEditor";
 import { Block, Disclosure, OptionRow, type SectionProps } from "./SettingsControls";
+import { Select } from "../ui/Select";
 
 /* ============================== 默认模型 ============================== */
 
@@ -201,19 +202,13 @@ function Agents({ settings, save, catalog }: SectionProps & { catalog: ReturnTyp
 					) : connected ? (
 						<>
 							{connected.models.length > 0 ? (
-								<select
+								<Select
 									className="agent-model"
 									aria-label={`${preset.name} 使用的模型`}
 									value={connected.model}
-									onChange={(event) => void run(preset.id, () => api.setAgentModel(preset.id, event.target.value))}
-								>
-									<option value="">助手默认模型</option>
-									{connected.models.map((model) => (
-										<option key={model.id} value={model.id}>
-											{model.name}
-										</option>
-									))}
-								</select>
+									onChange={(model) => void run(preset.id, () => api.setAgentModel(preset.id, model))}
+									options={[{ value: "", label: "助手默认模型" }, ...connected.models.map((model) => ({ value: model.id, label: model.name }))]}
+								/>
 							) : (
 								<span className="ok-text small-text">
 									<IconCheck size={12} /> 已连接

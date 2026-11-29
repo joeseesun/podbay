@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/api 的 DialogSettings/DialogStyle；依赖 lib/dialog 的 DIALOG_VOICES；依赖 SettingsControls 的 Block/OptionRow/TextField/SectionProps
+ * [INPUT]: 依赖 lib/api 的 DialogSettings/DialogStyle；依赖 lib/dialog 的 DIALOG_VOICES；依赖 VoicePicker；依赖 SettingsControls 的 Block/OptionRow/TextField/SectionProps
  * [OUTPUT]: 导出 SettingsDialog 分区与 dialogSettings（补齐缺省字段）
  * [POS]: 设置页「AI 对谈」分区：AI 主持人的名字与音色、主持风格（预设可改提示词、可新建删除，至少留一个）、
  *        豆包 Key（留空沿用 设置 › 转写 里豆包的 Key）。录制台的「AI 对谈」舞台读同一份设置，那里只换风格和音色
@@ -7,6 +7,7 @@
  */
 import type { DialogSettings, DialogStyle, Settings } from "../lib/api";
 import { DIALOG_VOICES } from "../lib/dialog";
+import { VoicePicker } from "./VoicePicker";
 import { Block, OptionRow, type SectionProps, TextField } from "./SettingsControls";
 
 /** 旧设置没有 dialog 字段时的兜底（真正的默认预设由后端给出） */
@@ -34,16 +35,10 @@ export function SettingsDialog({ settings, save }: SectionProps) {
 		<>
 			<Block title="AI 主持人" desc="录制台选「AI 对谈」时，AI 当主持人提问、追问，你当嘉宾回答。录完是两条对齐的音轨，AI 那条自带文稿。">
 				<TextField label="名字" value={dialog.botName} placeholder="小泊" onCommit={(botName) => set({ botName: botName || "小泊" })} hint="开场白里的自称，也是 AI 那条音轨的名字。" />
-				<label className="s-field">
+				<div className="s-field">
 					<span className="s-label">声音</span>
-					<select value={dialog.voice} onChange={(event) => set({ voice: event.target.value })}>
-						{DIALOG_VOICES.map((voice) => (
-							<option key={voice.id} value={voice.id}>
-								{voice.name}（{voice.note}）
-							</option>
-						))}
-					</select>
-				</label>
+					<VoicePicker value={dialog.voice} onChange={(voice) => set({ voice })} />
+				</div>
 			</Block>
 
 			<Block title="主持风格" desc="风格只改语气和追问方式；「一次只问一个问题、把时间留给嘉宾」这些规则总是生效。">

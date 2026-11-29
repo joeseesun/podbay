@@ -96,6 +96,7 @@ fn main() {
             record_commands::start_recording,
             dialog::start_dialog,
             dialog::dialog_commit,
+            dialog::dialog_preview,
             record_commands::set_record_source,
             record_commands::run_soundcheck,
             record_commands::play_soundcheck,

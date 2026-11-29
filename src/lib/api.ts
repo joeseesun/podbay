@@ -720,6 +720,8 @@ export const api = {
 		invoke<number>("start_dialog", { request: { record, topic } }),
 	/** 我说完了，让 AI 马上接话 */
 	dialogCommit: () => invoke<void>("dialog_commit"),
+	/** 试听音色：返回 data:audio/wav;base64,…（第一次生成，之后读缓存） */
+	dialogPreview: (voice: string) => invoke<string>("dialog_preview", { voice }),
 	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>
 		invoke<void>("set_record_source", { index, muted, gainDb }),

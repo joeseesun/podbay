@@ -1,6 +1,6 @@
 //! [INPUT]: 依赖 record_commands::begin_recording / stop_recording（开录与放弃）、state::AppState（tap、dialog 槽位、设置）、show::load（播客名）、
 //!          settings::DialogSettings、media::finalize_take、asr::align::segments_to_words、store
-//! [OUTPUT]: 导出 Tauri 命令 start_dialog、dialog_commit，Handle（AppState 里正在进行的对谈），finish 与 Finished（交给 stop_recording 收尾）
+//! [OUTPUT]: 导出 Tauri 命令 start_dialog、dialog_commit、dialog_preview（音色试听，生成一次后缓存），Handle（AppState 里正在进行的对谈），finish 与 Finished（交给 stop_recording 收尾）
 //! [POS]: 「和 AI 对谈」的入口（PRODUCT 新功能，第一期：AI 当主持人、只给主题、豆包端到端实时语音全双工）。
 //!        先连上豆包开好会话再开录，掩盖连接耗时；开录后同时开始放音，两边的 t=0 对齐。
 //!        停止不另设命令：stop_recording 先调 finish 收 AI 音轨，再收麦克风，一次 mutate 放进两行。
@@ -56,13 +56,7 @@ pub async fn start_dialog(app: AppHandle, request: DialogRequest) -> CmdResult<f
     }
     let settings = state.settings();
     let dialog = &settings.dialog;
-    let key = Some(dialog.key.trim())
-        .filter(|key| !key.is_empty())
-        .unwrap_or_else(|| settings.asr_services.key("doubao"))
-        .to_string();
-    if key.is_empty() {
-        return Err("还没有豆包 API Key：在 设置 › 转写 配好豆包，或在 设置 › AI 对谈 单独填一个".into());
-    }
+    let key = dialog_key(&settings)?;
     let style = dialog.style_prompt();
     // 这期所属播客：名字、定位、主播。读不到就不提
     let show = state
@@ -116,6 +110,63 @@ pub async fn start_dialog(app: AppHandle, request: DialogRequest) -> CmdResult<f
     let task = tauri::async_runtime::spawn(session::run(emit, config, socket, session_id, speaker, mic_rx, command_rx));
     *state.dialog.lock().unwrap() = Some(Handle { commands, task, bot: dialog.bot_name.trim().to_string() });
     Ok(offset)
+}
+
+/// 对谈用的豆包 Key：AI 对谈里单独填的优先，留空用转写里豆包的
+fn dialog_key(settings: &crate::settings::Settings) -> Result<String, String> {
+    let key = Some(settings.dialog.key.trim())
+        .filter(|key| !key.is_empty())
+        .unwrap_or_else(|| settings.asr_services.key("doubao"))
+        .to_string();
+    if key.is_empty() {
+        return Err("还没有豆包 API Key：在 设置 › 转写 配好豆包，或在 设置 › AI 对谈 单独填一个".into());
+    }
+    Ok(key)
+}
+
+/// 试听一个音色：让它说一句自我介绍。第一次真去豆包生成（几百 token），存进 数据目录/cache/voice-preview/，之后直接读。
+/// 返回 data:audio/wav;base64,… 给前端直接播
+#[tauri::command]
+pub async fn dialog_preview(app: AppHandle, voice: String) -> CmdResult<String> {
+    use base64::Engine as _;
+    if voice.is_empty() || !voice.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err("音色 id 不合法".into());
+    }
+    let state = app.state::<AppState>();
+    let dir = state.data_dir.join("cache").join("voice-preview");
+    let path = dir.join(format!("{voice}.wav"));
+    if !path.exists() {
+        let settings = state.settings();
+        let line = format!("大家好，我是{}，欢迎收听今天的节目。", settings.dialog.bot_name.trim());
+        let config = Config { key: dialog_key(&settings)?, voice: voice.clone(), instructions: "你是播客主持人。".into(), opening: line };
+        let samples = session::speak_once(&config).await.or_fail()?;
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        std::fs::write(&path, pcm16_wav(&samples, protocol::OUTPUT_RATE)).map_err(|error| error.to_string())?;
+    }
+    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+    Ok(format!("data:audio/wav;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// 单声道 16 位 PCM WAV（WebView 都能播；浮点 WAV 不一定）
+fn pcm16_wav(samples: &[f32], rate: u32) -> Vec<u8> {
+    let data = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    out
 }
 
 /// 空格：我说完了，AI 马上接话

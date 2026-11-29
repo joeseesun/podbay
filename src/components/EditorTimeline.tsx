@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、QuickInputMenu、TrackHeaders、TimelineCanvas 与 Icons
+ * [INPUT]: 依赖 lib/{api,format,useProject,voiceClips}、QuickInputMenu、TrackHeaders、TimelineCanvas 与 Icons；依赖 ui/ 的 Slider、Switch
  * [OUTPUT]: 导出 EditorTimeline 可拖拽高度的多轨时间线面板组件
  * [POS]: Editor 底部波形工作区，封装高度分隔条、剪辑工具条（拆分 (S)、向左裁 (Q)、向右裁 (W)、删除 (⌫)、＋ 插入音频；录音中显示计时与停止）、「原始录音 / 加工后」视图切换、视图切换、选区动作与画布联动；片段属性在右侧检查器；把 Editor 选中的人声轨转交给音轨头高亮
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -12,6 +12,8 @@ import type { ProjectHandle } from "../lib/useProject";
 import { IconMaximize, IconPlay, IconPlus, IconScissors, IconTrash, IconTrimLeft, IconTrimRight } from "./Icons";
 import { TimelineCanvas, type ViewMode } from "./TimelineCanvas";
 import { TrackHeaders } from "./TrackHeaders";
+import { Slider } from "../ui/Slider";
+import { Switch } from "../ui/Switch";
 
 interface Props {
 	project: Project;
@@ -188,21 +190,11 @@ export function EditorTimeline({
 							加工后
 						</button>
 					</div>
-					<label className="inline small-text">
-						<input type="checkbox" checked={follow} onChange={(event) => onFollow(event.target.checked)} />
-						跟随播放
-					</label>
-					<label className="inline zoom small-text">
+					<Switch className="small-text" size="compact" checked={follow} onChange={onFollow} label="跟随播放" />
+					<span className="inline zoom small-text">
 						缩放
-						<input
-							type="range"
-							min={Math.log(2)}
-							max={Math.log(400)}
-							step={0.01}
-							value={Math.log(pps)}
-							onChange={(event) => onPps(Math.exp(Number(event.target.value)))}
-						/>
-					</label>
+						<Slider min={Math.log(2)} max={Math.log(400)} step={0.01} value={Math.log(pps)} onChange={(value) => onPps(Math.exp(value))} aria-label="缩放" />
+					</span>
 					<button type="button" className="ghost small icon-btn" onClick={onFit} title="缩放时间线以适应整个节目 (⌘0)">
 						<IconMaximize size={12} /> 适合窗口
 					</button>

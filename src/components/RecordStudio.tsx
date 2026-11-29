@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,dialog,format,notify,stores,markdown} 与 AiComposeDialog、DialogStage、LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,dialog,format,notify,stores,markdown} 与 AiComposeDialog、DialogStage、LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase、RecordPosition 类型
  * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供麦克风胶囊与直出主麦音量滑块、
  *        按需展开「音效」（10 格，1–9、0）；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」。
@@ -45,6 +45,7 @@ import { OutlineStage, parseTopics } from "./OutlineStage";
 import { Prompter, type PrompterMode, type PrompterTarget, sentenceStarts } from "./Prompter";
 import { SoundboardBar } from "./SoundboardBar";
 import { type FollowState, StudioSourcesPane } from "./StudioSourcesPane";
+import { Slider } from "../ui/Slider";
 
 export interface RecordedOptions {
 	autoTranscribe: boolean;
@@ -798,16 +799,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 											title={`${source.name} 录音音量（当前 ${source.gainDb > 0 ? "+" : ""}${source.gainDb} dB，双击滑块归零）`}
 										>
 											<IconVolume size={11} />
-											<input
-												type="range"
-												min={-24}
-												max={18}
-												step={1}
-												value={source.gainDb}
-												aria-label={`${source.name} 录音音量`}
-												onChange={(event) => changeGain(index, Number(event.target.value))}
-												onDoubleClick={() => changeGain(index, 0)}
-											/>
+											<Slider min={-24} max={18} value={source.gainDb} aria-label={`${source.name} 录音音量`} onChange={(gain) => changeGain(index, gain)} onReset={() => changeGain(index, 0)} />
 											<span className="value">
 												{source.gainDb > 0 ? "+" : ""}
 												{source.gainDb}
@@ -876,7 +868,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 										{mode === "steady" && (
 											<label className="inline small-text">
 												语速
-												<input type="range" min={100} max={400} step={10} value={cpm} onChange={(e) => setCpm(Number(e.target.value))} />
+												<Slider min={100} max={400} step={10} value={cpm} onChange={setCpm} aria-label="语速" />
 												<span className="value">{cpm}</span>
 											</label>
 										)}
@@ -1134,16 +1126,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							}
 						>
 							<IconVolume size={13} />
-							<input
-								type="range"
-								min={-24}
-								max={18}
-								step={1}
-								value={sources[0].gainDb}
-								aria-label="主麦录音音量"
-								onChange={(event) => changeGain(0, Number(event.target.value))}
-								onDoubleClick={() => changeGain(0, 0)}
-							/>
+							<Slider min={-24} max={18} value={sources[0].gainDb} aria-label="主麦录音音量" onChange={(gain) => changeGain(0, gain)} onReset={() => changeGain(0, 0)} />
 							<span className="value">
 								{sources[0].gainDb > 0 ? "+" : ""}
 								{sources[0].gainDb} dB

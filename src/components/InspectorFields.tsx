@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 react 的 useEffect、useState；依赖 Icons
+ * [INPUT]: 依赖 react 的 useEffect、useState；依赖 Icons；依赖 ui/ 的 Slider、Switch
  * [OUTPUT]: 导出 InspectorTitle、Section、SliderField、ChoiceField、ToggleField、Disclosure
  * [POS]: 检查器的字段原语（DESIGN.md §4.7）。所有属性都用同一套版式：左标签 56px、中间滑块、右边可直接输入的数值框（带单位），
  *        双击标签复位；分区之间用细线分隔，不套卡片。参考剪映「基础」页（滑块 + 时长输入）与 Figma 属性面板（左标签、紧凑、可扫读）
@@ -7,6 +7,8 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { IconChevronDown } from "./Icons";
+import { Slider } from "../ui/Slider";
+import { Switch } from "../ui/Switch";
 
 /** 检查器顶部：标题、副标题与右侧图标按钮 */
 export function InspectorTitle({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
@@ -82,7 +84,6 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 		if (Number.isFinite(parsed)) onChange(clamp(parsed));
 		setDraft(null);
 	};
-	const pct = max > min ? ((clamp(value) - min) / (max - min)) * 100 : 0;
 	return (
 		<div className={`ins-field ${disabled ? "disabled" : ""}`} title={title}>
 			<span
@@ -92,8 +93,7 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 			>
 				{label}
 			</span>
-			<input
-				type="range"
+			<Slider
 				className="ins-range"
 				min={min}
 				max={max}
@@ -101,9 +101,8 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 				value={clamp(value)}
 				disabled={disabled}
 				aria-label={label}
-				style={{ "--pct": `${pct}%` } as React.CSSProperties}
-				onChange={(event) => onChange(Number(event.target.value))}
-				onDoubleClick={() => resetTo !== undefined && onChange(resetTo)}
+				onChange={onChange}
+				onReset={resetTo !== undefined ? () => onChange(resetTo) : undefined}
 			/>
 			<label className="ins-num">
 				<input
@@ -168,7 +167,7 @@ export function ToggleField({ label, hint, checked, onChange }: { label: string;
 				{label}
 				{hint && <span className="muted small-text"> · {hint}</span>}
 			</span>
-			<input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+			<Switch checked={checked} onChange={onChange} aria-label={typeof label === "string" ? label : undefined} />
 		</label>
 	);
 }

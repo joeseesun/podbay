@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、MusicLibrary 与 Icons
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、lib/{api,format,stores,timeline}、MusicLibrary 与 Icons；依赖 ui/ 的 Select、Slider、Switch
  * [OUTPUT]: 导出 MusicSection、ExportPanel 与转出的 NotesPanel
  * [POS]: 面板集合。MusicSection 是检查器「本期」页的背景配乐（音乐轨音量与闪避、内置 20 首曲库）；NotesPanel、ExportPanel 装在发布台
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -14,6 +14,9 @@ import type { ProjectHandle } from "../lib/useProject";
 import { IconDownload, IconFolder } from "./Icons";
 import { Section } from "./InspectorFields";
 import { MusicLibrary } from "./MusicLibrary";
+import { Switch } from "../ui/Switch";
+import { Slider } from "../ui/Slider";
+import { Select } from "../ui/Select";
 
 export { NotesPanel } from "./NotesPanel";
 
@@ -47,51 +50,32 @@ export function MusicSection({
 						<div key={track.id} className="music-track-controls">
 							<label className="slider-row" title="调整背景音乐整体音量，双击归零">
 								<span>{track.name}</span>
-								<input
-									type="range"
-									min={-24}
-									max={6}
-									step={1}
-									value={track.gainDb}
-									aria-label={`${track.name} 音量`}
-									onChange={(event) => setGain(track.id, Number(event.target.value))}
-									onDoubleClick={() => setGain(track.id, -6)}
-								/>
+								<Slider min={-24} max={6} value={track.gainDb} aria-label={`${track.name} 音量`} onChange={(gain) => setGain(track.id, gain)} onReset={() => setGain(track.id, -6)} />
 								<span className="value">
 									{track.gainDb > 0 ? "+" : ""}
 									{track.gainDb} dB
 								</span>
 							</label>
 							<div className="slider-row">
-								<label className="inline">
-									<input
-										type="checkbox"
-										checked={track.duck}
-										onChange={(event) =>
-											commit({
-												...project,
-												tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, duck: event.target.checked } : item)),
-											})
-										}
-									/>
-									说话时自动压低
-								</label>
-								<input
-									type="range"
+								<Switch
+									checked={track.duck}
+									label="说话时自动压低"
+									onChange={(duck) =>
+										commit({
+											...project,
+											tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, duck } : item)),
+										})
+									}
+								/>
+								<Slider
 									min={-30}
 									max={-3}
-									step={1}
 									value={track.duckDb}
 									disabled={!track.duck}
 									aria-label={`${track.name} 压低幅度`}
-									onChange={(event) =>
+									onChange={(duckDb) =>
 										commit(
-											{
-												...project,
-												tracks: project.tracks.map((item) =>
-													item.id === track.id ? { ...item, duckDb: Number(event.target.value) } : item,
-												),
-											},
+											{ ...project, tracks: project.tracks.map((item) => (item.id === track.id ? { ...item, duckDb } : item)) },
 											{ coalesce: `duck-${track.id}` },
 										)
 									}
@@ -274,12 +258,17 @@ export function ExportPanel({
 							<strong>编码格式</strong>
 							<span>主流播客平台优先 MP3，归档留存选 WAV</span>
 						</div>
-						<select value={options.format} onChange={(event) => set({ format: event.target.value as ExportOptions["format"] })}>
-							<option value="mp3">MP3（播客通用）</option>
-							<option value="m4a">M4A / AAC</option>
-							<option value="wav">WAV 24-bit（无损）</option>
-							<option value="flac">FLAC（无损压缩）</option>
-						</select>
+						<Select
+							value={options.format}
+							aria-label="编码格式"
+							onChange={(format) => set({ format: format as ExportOptions["format"] })}
+							options={[
+								{ value: "mp3", label: "MP3", note: "播客通用" },
+								{ value: "m4a", label: "M4A / AAC" },
+								{ value: "wav", label: "WAV 24-bit", note: "无损" },
+								{ value: "flac", label: "FLAC", note: "无损压缩" },
+							]}
+						/>
 					</div>
 
 					{(options.format === "mp3" || options.format === "m4a") && (
@@ -288,13 +277,12 @@ export function ExportPanel({
 								<strong>比特率</strong>
 								<span>立体声推荐 192 kbps，单声道 96 kbps 足够清晰</span>
 							</div>
-							<select value={options.bitrate} onChange={(event) => set({ bitrate: Number(event.target.value) })}>
-								<option value={96}>96 kbps</option>
-								<option value={128}>128 kbps</option>
-								<option value={192}>192 kbps（推荐）</option>
-								<option value={256}>256 kbps</option>
-								<option value={320}>320 kbps</option>
-							</select>
+							<Select
+								value={String(options.bitrate)}
+								aria-label="比特率"
+								onChange={(bitrate) => set({ bitrate: Number(bitrate) })}
+								options={[96, 128, 192, 256, 320].map((rate) => ({ value: String(rate), label: `${rate} kbps`, note: rate === 192 ? "推荐" : undefined }))}
+							/>
 						</div>
 					)}
 
@@ -319,20 +307,18 @@ export function ExportPanel({
 							<span>两遍精确测量并限制真峰值 −1.0 dBTP，避免平台二次压限</span>
 						</div>
 						<div className="row-nowrap">
-							<label className="pub-check">
-								<input type="checkbox" checked={options.normalize} onChange={(event) => set({ normalize: event.target.checked })} />
-								<span>启用</span>
-							</label>
-							<select
-								value={options.targetLufs}
+							<Switch checked={options.normalize} onChange={(normalize) => set({ normalize })} label="启用" />
+							<Select
+								value={String(options.targetLufs)}
 								disabled={!options.normalize}
 								aria-label="目标响度"
-								onChange={(event) => set({ targetLufs: Number(event.target.value) })}
-							>
-								<option value={-16}>−16 LUFS</option>
-								<option value={-19}>−19 LUFS</option>
-								<option value={-14}>−14 LUFS</option>
-							</select>
+								onChange={(lufs) => set({ targetLufs: Number(lufs) })}
+								options={[
+									{ value: "-16", label: "−16 LUFS", note: "播客常用" },
+									{ value: "-19", label: "−19 LUFS", note: "单声道" },
+									{ value: "-14", label: "−14 LUFS", note: "音乐平台" },
+								]}
+							/>
 						</div>
 					</div>
 					<div className="pub-row">
@@ -344,15 +330,7 @@ export function ExportPanel({
 									: "WAV 格式仅写入文本标签，不支持内嵌封面图"}
 							</span>
 						</div>
-						<label className="pub-check">
-							<input
-								type="checkbox"
-								checked={embedCover && supportsCover}
-								disabled={!supportsCover}
-								onChange={(event) => onEmbedCoverChange(event.target.checked)}
-							/>
-							<span>嵌入封面</span>
-						</label>
+						<Switch checked={embedCover && supportsCover} disabled={!supportsCover} onChange={onEmbedCoverChange} label="嵌入封面" />
 					</div>
 				</div>
 
