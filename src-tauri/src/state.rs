@@ -59,6 +59,8 @@ pub struct AppState {
     pub tap: Arc<recorder::Tap>,
     pub retro: Arc<Retro>,
     pub follower: Mutex<Option<crate::follower::Follower>>,
+    /// 正在进行的「和 AI 对谈」
+    pub dialog: Mutex<Option<crate::dialog::Handle>>,
     pub tasks: Tasks,
     /// 播放器当前的试听模式。不落盘：重开节目回到成片
     monitor: Mutex<Monitor>,
@@ -79,6 +81,7 @@ impl AppState {
             tap: Arc::new(recorder::Tap::default()),
             retro: Arc::new(Retro::default()),
             follower: Mutex::new(None),
+            dialog: Mutex::new(None),
             tasks: Tasks::default(),
             monitor: Mutex::new(Monitor::Product),
         })

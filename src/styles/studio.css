@@ -679,3 +679,141 @@
 	inset: 0;
 	display: flex;
 }
+
+/* ============================== 和 AI 对谈舞台 ============================== */
+/* 准备态：居中一张窄表单；录音态：上面状态条，下面一问一答滚动。AI 的话用浅底色，你的话不加底色 */
+.dialog-stage {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.dialog-setup {
+	width: min(560px, 100% - 48px);
+	margin: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	overflow-y: auto;
+	padding: 24px 0;
+}
+
+.dialog-setup h3 {
+	margin: 0;
+}
+
+.dialog-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.dialog-field > span {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--muted);
+}
+
+.dialog-field textarea {
+	resize: vertical;
+	min-height: 72px;
+}
+
+.dialog-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+
+.dialog-tips {
+	margin: 4px 0 0;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.dialog-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px max(24px, 6vw);
+	border-bottom: 1px solid var(--line);
+	font-size: 13px;
+}
+
+.dialog-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--muted);
+}
+
+.dialog-dot.ai {
+	background: var(--accent);
+	animation: rec-pulse 1.2s ease-in-out infinite;
+}
+
+.dialog-dot.listening,
+.dialog-dot.user {
+	background: var(--ok);
+}
+
+.dialog-lines {
+	flex: 1;
+	overflow-y: auto;
+	padding: 20px max(24px, 9vw) 40px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.dialog-wait {
+	margin: auto;
+}
+
+.dialog-line {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-width: 760px;
+}
+
+.dialog-line.ai {
+	align-self: flex-start;
+	padding: 10px 14px;
+	border-radius: var(--radius);
+	background: var(--bg-deep);
+}
+
+.dialog-line.user {
+	align-self: flex-end;
+	text-align: right;
+	padding: 0 4px;
+}
+
+.dialog-line p {
+	margin: 0;
+	font-size: 17px;
+	line-height: 1.7;
+}
+
+.dialog-line.pending p {
+	color: var(--muted);
+}
+
+.dialog-who {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.dialog-style-edit {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 4px 0 8px 28px;
+}

@@ -687,6 +687,7 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 					commit={commit}
 					onPhase={onPhase}
 					onSettings={() => onSettings("asr")}
+					onDialogSettings={() => onSettings("dialog")}
 					onManageSounds={() => onSettings("sounds")}
 					onClose={() => setStage("edit")}
 					onRecorded={(view, options) => {

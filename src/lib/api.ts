@@ -261,7 +261,44 @@ export interface Settings {
 	pipeline?: PipelinePolicy;
 	/** 默认处理：新录音、新音轨与转写后的自动动作 */
 	defaults: ProcessingDefaults;
+	/** 和 AI 对谈：AI 的名字、音色、主持风格；key 留空用转写里豆包的 Key */
+	dialog: DialogSettings;
 }
+
+/** 和 AI 对谈的一种主持风格（提示词可改） */
+export interface DialogStyle {
+	id: string;
+	name: string;
+	prompt: string;
+}
+
+export interface DialogSettings {
+	botName: string;
+	voice: string;
+	style: string;
+	styles: DialogStyle[];
+	key: string;
+}
+
+/** 开录参数（start_recording 与 start_dialog 共用） */
+export interface RecordRequest {
+	projectId: string;
+	sources: SourceSpec[];
+	at: number;
+	playAlong: boolean;
+	monitor: boolean;
+	promptSource: number;
+	includeRetro?: boolean;
+	/** 录进哪一行；不给 = 按音源名放到同名行 */
+	trackId?: string | null;
+}
+
+/** 对谈中后端推来的动态（dialog-event） */
+export type DialogEvent =
+	| { kind: "state"; state: "listening" | "user" | "ai" | "reconnecting" | "ended"; message: string | null }
+	| { kind: "user"; text: string; done: boolean }
+	| { kind: "ai"; text: string; done: boolean }
+	| { kind: "tokens"; total: number };
 
 export interface ProcessingDefaults {
 	/** 录完或导入人声后自动整理（对齐、降噪美化、转写、精简） */
@@ -677,17 +714,12 @@ export const api = {
 	/** 听设备 0.8 秒，报告每个声道有没有声音、是否与前面的声道相同 */
 	probeInputChannels: (device: string) => invoke<ChannelProbe[]>("probe_input_channels", { device }),
 	listInputDevices: () => invoke<InputDevice[]>("list_input_devices"),
-	startRecording: (request: {
-		projectId: string;
-		sources: SourceSpec[];
-		at: number;
-		playAlong: boolean;
-		monitor: boolean;
-		promptSource: number;
-		includeRetro?: boolean;
-		/** 录进哪一行；不给 = 按音源名放到同名行 */
-		trackId?: string | null;
-	}) => invoke<number>("start_recording", { request }),
+	startRecording: (request: RecordRequest) => invoke<number>("start_recording", { request }),
+	/** 和 AI 对谈：先连上豆包，再开录（参数同 startRecording），AI 先说开场白；停止仍用 stopRecording */
+	startDialog: (record: RecordRequest, topic: string) =>
+		invoke<number>("start_dialog", { request: { record, topic } }),
+	/** 我说完了，让 AI 马上接话 */
+	dialogCommit: () => invoke<void>("dialog_commit"),
 	alignByClap: (projectId: string) => invoke<ClapAlignResponse>("align_by_clap", { projectId }),
 	setRecordSource: (index: number, muted: boolean, gainDb: number) =>
 		invoke<void>("set_record_source", { index, muted, gainDb }),

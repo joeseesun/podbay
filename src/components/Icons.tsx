@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 无外部依赖，纯 React SVG 矢量图标集
- * [OUTPUT]: 导出播客工作台全套线性图标组件（含向左/向右裁 IconTrimLeft/IconTrimRight、设置页用的调色板、信息、硬盘、芯片、云、显示器）
+ * [OUTPUT]: 导出播客工作台全套线性图标组件（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、设置页用的调色板、信息、硬盘、芯片、云、显示器）
  * [POS]: components/ 下的统一视觉图标原语，供 Home、Editor、Timeline、Panels、RecordStudio 与设置页复用
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -106,6 +106,14 @@ export const IconUpload = (p: IconProps) => (
 		<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
 		<polyline points="17 8 12 3 7 8" />
 		<line x1="12" x2="12" y1="3" y2="15" />
+	</Svg>
+);
+
+/** 对话气泡：设置页「AI 对谈」与录制台对谈舞台 */
+export const IconChat = (p: IconProps) => (
+	<Svg {...p}>
+		<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12Z" />
+		<path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
 	</Svg>
 );
 

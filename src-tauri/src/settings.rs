@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 llm 的服务商目录与 asr::cloud 的豆包地址做迁移；依赖 serde 落盘
- * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、ProcessingDefaults（默认处理，row_template 给新行）、PipelinePolicy 与 load/save/migrate
+ * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、ProcessingDefaults（默认处理，row_template 给新行）、PipelinePolicy、DialogSettings/DialogStyle（和 AI 对谈：名字、音色、五种风格预设、可选单独 Key）与 load/save/migrate
  * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。大模型与云端转写都按服务 id 存地址、模型与 Key；
  *        旧版单一大模型配置与豆包 App ID 读入时迁移一次（认地址靠 llm::provider_for_address）。PipelinePolicy 由 pipeline 读取
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -187,6 +187,57 @@ pub struct Settings {
     pub hf_mirror: bool,
     pub pipeline: PipelinePolicy,
     pub defaults: ProcessingDefaults,
+    pub dialog: DialogSettings,
+}
+
+/// 「和 AI 对谈」的一种主持风格：名字 + 提示词，用户可改、可新建
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogStyle {
+    pub id: String,
+    pub name: String,
+    pub prompt: String,
+}
+
+/// 「和 AI 对谈」：AI 叫什么、用哪个音色、默认哪种风格；Key 留空就用转写里豆包的 Key
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DialogSettings {
+    pub bot_name: String,
+    pub voice: String,
+    pub style: String,
+    pub styles: Vec<DialogStyle>,
+    pub key: String,
+}
+
+impl Default for DialogSettings {
+    fn default() -> Self {
+        let style = |id: &str, name: &str, prompt: &str| DialogStyle { id: id.into(), name: name.into(), prompt: prompt.into() };
+        Self {
+            bot_name: "小泊".into(),
+            voice: "zh_female_vv_uranus_bigtts".into(),
+            style: "warm".into(),
+            styles: vec![
+                style("warm", "温和访谈", "温和、真诚、有好奇心。多鼓励嘉宾讲具体经历和感受，适时共情，让嘉宾放松地说下去。"),
+                style("sharp", "犀利追问", "直接、敏锐。抓住嘉宾观点里模糊或矛盾的地方追问，要数据、要例子、要反例，但始终尊重嘉宾。"),
+                style("partner", "知识型搭档", "像懂行的同行搭档。适度补充背景知识和相关案例，再把问题抛回给嘉宾，帮听众把概念讲明白。"),
+                style("casual", "轻松闲聊", "轻松、幽默、接地气。像朋友聊天，可以开玩笑、聊题外话，但会自然地把话题拉回主线。"),
+                style("review", "深度复盘", "冷静、有结构。按时间线或因果帮嘉宾复盘一件事：起因、决策、转折、结果和教训，每一步都问「当时为什么这么想」。"),
+            ],
+            key: String::new(),
+        }
+    }
+}
+
+impl DialogSettings {
+    pub fn style_prompt(&self) -> String {
+        self.styles
+            .iter()
+            .find(|style| style.id == self.style)
+            .or_else(|| self.styles.first())
+            .map(|style| style.prompt.clone())
+            .unwrap_or_default()
+    }
 }
 
 impl Default for Settings {
@@ -213,6 +264,7 @@ impl Default for Settings {
             hf_mirror: false,
             pipeline: PipelinePolicy::default(),
             defaults: ProcessingDefaults::default(),
+            dialog: DialogSettings::default(),
         }
     }
 }

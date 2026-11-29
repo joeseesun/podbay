@@ -20,7 +20,7 @@ styles/timeline.css: 分隔条、波形画布、音轨头、播控条、电平�
 styles/studio.css: 录制台的电平表（含通用 .meter）、试音体检卡、波形舞台、提纲卡片（含添加话题与原地编辑）与音效栏
 styles/settings.css: 全屏设置页（168px 图标导航 + 720px 内容列）与分区控件（含播客分区的封面色块、音效列表、AI 服务列表与 ServiceEditor）
 styles/settings-appearance.css: 外观分区的主题缩略卡与强调色色块
-lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/EnhanceReport/VoiceTimbre/MonitorMode、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装
+lib/api.ts: 全量 Tauri IPC 类型定义（含 EnhanceOptions/EnhanceReport/VoiceTimbre/MonitorMode、BuiltinMusicTrack、流水线记录 PipelineRecord、Show/ShowLibrary/CoverStyle、VoiceprintFeatures、回溯/削波降增益/安全写入/拍手对齐）与异步调用封装；RecordRequest 供 startRecording 与 startDialog 共用，DialogSettings/DialogEvent
 lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes），把生成的文本时间戳转为结构化节目章节
 lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
@@ -28,6 +28,8 @@ lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/as
 lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）
 lib/sources.ts: 录制台音源纯函数：autoSources（有几支麦配几条，按 probe 跳过静音设备、合并相同声道）、withNewDevices（新插的麦）、addSourceTo / splitStereo（双声道拆左右）、channelLabel、MirrorWatch（两条声音一样的检测）
 lib/sources.test.ts: 音源纯函数单测
+lib/dialog.ts: 和 AI 对谈的前端读模型：12 个试通的豆包全双工音色、applyDialogEvent 把 dialog-event 折成一行一句的对话记录、useDialogFeed（开录前就订阅，reset 清空上一场）
+lib/dialog.test.ts: 对话记录折叠与状态单测
 lib/inputs.ts: 每位说话人用哪支麦的唯一记录处：按音轨名存本机 localStorage（设备名只在这台电脑有意义），跨节目沿用；录制台开录时每路写回，剪辑台补录前按行名取；pickInput 在设备拔掉时退回主麦、再退回系统默认麦并说出来
 lib/inputs.test.ts: 按名字记麦、只改一行、旧版主麦兼容与 pickInput 退回规则单测
 lib/defaults.test.ts: 新音轨取默认处理、旧设置回落默认值的单测
@@ -68,13 +70,13 @@ lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
 components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示
 components/VoiceprintModal.tsx: 背景纹理缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
-components/Icons.tsx: 零依赖线性 SVG 图标集（含向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
+components/Icons.tsx: 零依赖线性 SVG 图标集（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
 components/MusicLibrary.tsx: 内置 Capwise 20 首商用曲库面板：按场景筛选、原地试听、自动加片头/铺底/收尾并开启说话压低背景音乐；录音停止后自动启动流水线
 components/useEditorShortcuts.ts: 工作台全局快捷键钩子（播放、剪切、标记、倍速、面板开合、切台、按住 A 临时听原声、S 拆分选中的音乐或人声片段、Q / W 把选中片段裁到播放头、⌫ 剪掉选中的已拆分人声片段、Esc 取消选中），监听只绑定一次
 components/WorkbenchBar.tsx: 工作台标题栏与 deriveBar（按节目阶段给出状态文字与唯一主动作；流水线进度或停下的步骤优先；失败的原因与修复方法放在状态文字的悬停说明里）
 components/usePipeline.ts: 剪辑台与流水线的唯一接线：拉记录、精简完成吐司、首次「较确定」修改时问一次，提供开始/取消/重试/继续
 components/WorkbenchBar.test.ts: deriveBar 各阶段状态与主动作单测
-components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题；进来时按 autoSources 有几支麦配几条音轨（无线麦接收器按发射器拆左右，上次组合在设备都在时恢复），准备时每 3 秒查新插的麦；底部 RecordTracks 音轨区代替原来的波形细条
+components/RecordStudio.tsx: 录制台（默认「接着录」，可指定录进哪一行）：准备态纯净全宽舞台 + 底栏麦克风胶囊与直出音量滑块（按需弹出音频/试音/多麦/补录面板）、渐进回溯开关；录制态顶栏带实时音量滑块，点击开始立刻开录且保持当前主题；进来时按 autoSources 有几支麦配几条音轨（无线麦接收器按发射器拆左右，上次组合在设备都在时恢复），准备时每 3 秒查新插的麦；底部 RecordTracks 音轨区代替原来的波形细条；第四个舞台「AI 对谈」（DialogStage）开录走 api.startDialog，对谈中空格 = 让 AI 接话、不能暂停
 components/RecordTracks.tsx: 录制台底部音轨区：左边音轨头（色点、名字、哪支麦哪个声道、电平），右边每条音轨滚动的实时波形、刻度与录音头；准备时也在走
 components/PublishStage.tsx: 发布台：左侧单集摘要、发布清单与「一键发布包」勾选导出；统一托管封面草稿与导出配置，使封面工作室、ID3 嵌入封面导出与一键发布包完全同步
 components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·背景纹理·上传图片底图与柔化遮罩滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
@@ -89,6 +91,7 @@ components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工�
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（音乐片段在原始录音视图也能点选和拖，两端各自换到视图轴，跨过剪切区也首尾相接）（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
 components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边
+components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态写这期主题、挑主持风格与声音（直接存设置）、戴耳机与计费提示；录音态滚动显示一问一答与状态（AI 在说 / 在听 / 重连），「让 AI 接话」
 components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行（右键 ● 打开 InputPopover 选补录用的麦）、静音、音量、录音与音乐段数）；⋯ 向上弹、右键原地弹系统原生菜单（补录用的麦、插入录音文件、插入音乐或音效、转成文字、降噪与音色、拍手对齐、闪避、上移下移、删除这条音轨），只列看得懂的动作；点行空白处选中这一行
 components/ClipInspector.tsx: 音乐片段检查器（标题带拆分、删除；基础：音量、淡入、淡出滑块 + 数值框；所在音轨：说话时压低）
 components/VoiceClipInspector.tsx: 人声片段检查器（标题带拆分、删除；基础：音量、淡入、淡出；声音：跟随整行/处理后/原声），与 ClipInspector 同一套字段
@@ -110,11 +113,12 @@ components/StudioMeter.tsx: 广电级黄金区电平表（按真实 dB 百分比
 components/StudioSourcesPane.tsx: 录制台准备态音源面板：设备、单轨静音、-24~+18 dB 录音音量、多轨试音选择、折叠「录制选项」（录完自动整理、接着录 / 从播放头录）；双声道设备按「左声道 · 发射器 1」命名，可一键拆成左右两条，两条电平一直一样时提示接收器在单声道模式
 components/SoundboardBar.tsx: 录制台「音效」栏：10 格，快捷键 1–9、0（收起时仍可用），「管理」跳设置「音效」分区
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
-components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库
+components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库；含「AI 对谈」分区
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow（radio=false 时只是一行状态 + 动作）、Disclosure、Saved）
 components/SettingsSounds.tsx: 设置「音效」分区：10 格逐个改名、试听、换成自己的音频、恢复内置；数据存在数据目录 soundboard/，所有播客通用
 components/SettingsAppearance.tsx: 外观分区：主题卡（SVG 迷你工作台，固定色值表达那个主题，跟随系统沿对角线分浅深）与强调色
 components/SettingsAsr.tsx: 转写分区：本机 / 云端引擎卡；本机模型单选列表（Qwen3-ASR 与 Whisper，标出复用来源，可下载）；云端服务单选，选中项展开 ServiceEditor；识别偏好
+components/SettingsDialog.tsx: 设置「AI 对谈」分区：AI 名字与音色、主持风格（预设可改提示词、可新建删除）、可选单独的豆包 Key；dialogSettings 补齐旧设置缺的字段
 components/SettingsAi.tsx: AI 分区（照 Capwise）：默认模型、云端服务商（已添加逐个展开编辑，按分组添加）、本机 AI 助手（自动连接、选模型、设为默认、断开、获取并连接）
 components/ServiceEditor.tsx: 一个云端服务的编辑面板（AI 与转写共用）：API Key 与获取链接、地址、模型（常用 + 获取模型列表可搜索）、测试、移除
 components/TrashView.tsx: 节目库「最近删除」主区：恢复、彻底删除（先确认）、清空；保留 30 天

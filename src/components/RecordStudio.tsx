@@ -1,12 +1,15 @@
 /**
- * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,format,notify,stores,markdown} 与 AiComposeDialog、LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
+ * [INPUT]: 依赖 Tauri 事件与对话框、lib/{api,dialog,format,notify,stores,markdown} 与 AiComposeDialog、DialogStage、LiveWaveformStage、OutlineStage、Prompter、SoundboardBar、StudioSourcesPane
  * [OUTPUT]: 导出 RecordStudio 录制台组件与 RecordedOptions、RecordPhase、RecordPosition 类型
  * [POS]: 工作台第一台（DESIGN.md §5），嵌在工作台标题栏之下。准备态保留纯净全宽舞台，底栏提供麦克风胶囊与直出主麦音量滑块、
  *        按需展开「音效」（10 格，1–9、0）；点击开始即刻开录且保持当前主题，录音态仅在顶部展示 28px 计时器、迷你电平/实时音量滑块与每 5 秒「已安全写入 MM:SS」。
- *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行
+ *        录在哪：默认「接着录」（接在目标行或全部人声末尾），或从播放头；从音轨头「录到这一行」进来时带 targetTrackId，录完进那一行。
+ *        第四个舞台「AI 对谈」（DialogStage）：开录改走 api.startDialog，停止照旧；对谈中空格 = 让 AI 接话、不能暂停
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { RecordTracks } from "./RecordTracks";
+import { DialogStage } from "./DialogStage";
+import { useDialogFeed } from "../lib/dialog";
 import { addSourceTo, autoSources, isExternalMic, MirrorWatch, monoDevices, splitStereo, withNewDevices } from "../lib/sources";
 import { processingDefaults, updateDefaults } from "../lib/defaults";
 import { listen } from "@tauri-apps/api/event";
@@ -55,6 +58,8 @@ interface Props {
 	onClose: () => void;
 	onRecorded: (view: ProjectView, options: RecordedOptions) => void;
 	onSettings: () => void;
+	/** 打开设置 › AI 对谈 */
+	onDialogSettings?: () => void;
 	/** 打开设置 › 音效 */
 	onManageSounds?: () => void;
 	onPhase?: (phase: RecordPhase) => void;
@@ -68,7 +73,7 @@ export type RecordPosition = "append" | "playhead";
 
 export type RecordPhase = "setup" | "recording" | "stopping";
 type Phase = RecordPhase;
-type StageTab = "wave" | "outline" | "prompter";
+type StageTab = "wave" | "outline" | "prompter" | "dialog";
 
 const MAX_WAVE_HISTORY = 1200; // 60 seconds at 20Hz
 
@@ -111,10 +116,22 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 	return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
 }
 
-export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onManageSounds, onPhase, targetTrackId = null, onClearTarget }: Props) {
+export function RecordStudio({ project, timeline, commit, onClose, onRecorded, onSettings, onDialogSettings, onManageSounds, onPhase, targetTrackId = null, onClearTarget }: Props) {
 	const script = project.script ?? "";
 	const hasScript = script.trim().length > 0;
 	const [stageTab, setStageTab] = useState<StageTab>(() => initialStageFor(script));
+	// 和 AI 对谈：这期的主题按节目记在本机；要在开录前就订阅动态，开场白来得很快
+	const dialogMode = stageTab === "dialog";
+	const [dialogTopic, setDialogTopic] = useState(() => stored(`dialog.topic.${project.id}`, ""));
+	const [dialogFeed, resetDialogFeed] = useDialogFeed(dialogMode);
+	const changeDialogTopic = (topic: string) => {
+		setDialogTopic(topic);
+		try {
+			localStorage.setItem(`dialog.topic.${project.id}`, JSON.stringify(topic));
+		} catch {
+			// 存不下就算了
+		}
+	};
 	const [devices, setDevices] = useState<InputDevice[]>([]);
 	const [sources, setSources] = useState<SourceSpec[]>([]);
 	const [promptSource, setPromptSource] = useState(0);
@@ -532,16 +549,18 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				const useRetro = includeRetro && (!hasVoice || position === "append") && buffered >= 1;
 				const retroSecs = useRetro ? Math.min(60, buffered) : 0;
 				rememberInputs(sourcesRef.current);
-				const offset = await api.startRecording({
+				const request = {
 					projectId: project.id,
 					sources: sourcesRef.current,
 					at,
-					playAlong: playAlong && hasVoice,
+					playAlong: playAlong && hasVoice && !dialogMode,
 					monitor: false,
 					promptSource: promptSourceRef.current,
-					includeRetro: useRetro,
+					includeRetro: useRetro && !dialogMode,
 					trackId: targetTrack?.id ?? null,
-				});
+				};
+				if (dialogMode) resetDialogFeed();
+				const offset = dialogMode ? await api.startDialog(request, dialogTopic) : await api.startRecording(request);
 				recordOffsetRef.current = offset;
 				if (useRetro && retroSecs > 0) {
 					const keepCount = Math.min(waveHistoryRef.current.length, Math.round(retroSecs * 20));
@@ -566,7 +585,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				setRehearsing(false);
 				setPhase("recording");
 			}),
-		[buffered, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id, targetTrack, timeline],
+		[buffered, dialogMode, dialogTopic, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id, resetDialogFeed, targetTrack, timeline],
 	);
 
 	useEffect(() => {
@@ -686,6 +705,10 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 				cancelCountdown();
 			} else if (event.key === "Escape" && audioOpen) {
 				setAudioOpen(false);
+			} else if (event.key === " " && phase === "recording" && dialogMode) {
+				// 对谈中不能暂停（两条音轨会错开）：空格 = 我说完了，AI 马上接话
+				event.preventDefault();
+				void api.dialogCommit();
 			} else if (event.key === " " && phase === "recording") {
 				event.preventDefault();
 				void togglePause();
@@ -702,7 +725,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [audioOpen, cancelCountdown, countdown, dropMarker, phase, togglePause, triggerRetake]);
+	}, [audioOpen, cancelCountdown, countdown, dialogMode, dropMarker, phase, togglePause, triggerRetake]);
 
 	const importScript = async (file: File) => {
 		const raw = await file.text();
@@ -815,6 +838,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							<button type="button" className={stageTab === "prompter" ? "active" : ""} onClick={() => setStageTab("prompter")}>
 								跟读提词
 							</button>
+							<button type="button" className={dialogMode ? "active" : ""} onClick={() => setStageTab("dialog")}>
+								AI 对谈
+							</button>
 						</div>
 						<div className="spacer" />
 						{stageTab === "prompter" && hasScript && !editing && mode === "steady" && (
@@ -872,7 +898,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 								)}
 							</div>
 						)}
-						{stageTab !== "wave" && (
+						{stageTab !== "wave" && !dialogMode && (
 							<>
 								<button type="button" className="ghost small icon-btn" onClick={() => setComposing(true)}>
 									<IconSparkles size={13} /> {stageTab === "outline" ? "AI 写提纲" : "AI 写稿"}
@@ -902,7 +928,16 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 
 			<div className="studio-body">
 				<section className="stage">
-					{editing && stageTab !== "wave" ? (
+					{dialogMode ? (
+						<DialogStage
+							recording={phase !== "setup"}
+							topic={dialogTopic}
+							onTopic={changeDialogTopic}
+							feed={dialogFeed}
+							onCommit={() => void api.dialogCommit()}
+							onSettings={onDialogSettings ?? onSettings}
+						/>
+					) : editing && stageTab !== "wave" ? (
 						<div className="script-edit">
 						<textarea
 							className="script-editor"
@@ -1141,10 +1176,11 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						<button
 							type="button"
 							className="record-button big"
-							disabled={sources.length === 0 || countdown !== null || checkingSc}
+							disabled={sources.length === 0 || countdown !== null || checkingSc || (dialogMode && !dialogTopic.trim())}
 							onClick={start}
+							title={dialogMode && !dialogTopic.trim() ? "先写一句这期想聊的主题" : undefined}
 						>
-							<span className="dot" /> 开始录音
+							<span className="dot" /> {dialogMode ? "开始对谈" : "开始录音"}
 						</button>
 					)}
 					{phase === "recording" && (
@@ -1186,9 +1222,11 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							<button type="button" className="secondary" onClick={triggerRetake} title="打口误重录标记并回退当前句 (R)">
 								重录 <kbd>R</kbd>
 							</button>
-							<button type="button" className="secondary" onClick={() => void togglePause()} title="暂停 / 继续 (Space)">
-								{paused ? "继续" : "暂停"} <kbd>Space</kbd>
-							</button>
+							{!dialogMode && (
+								<button type="button" className="secondary" onClick={() => void togglePause()} title="暂停 / 继续 (Space)">
+									{paused ? "继续" : "暂停"} <kbd>Space</kbd>
+								</button>
+							)}
 							<button type="button" className="primary big icon-btn" onClick={() => void stop(false, false)}>
 								<IconStop size={14} /> 停止并保存
 							</button>
@@ -1200,7 +1238,9 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					{
 						<span className="studio-hint muted small-text">
 							{phase === "recording"
-								? "Space 暂停 · R 重录 · M 章节 · H 金句"
+								? dialogMode
+									? "Space 让 AI 接话 · M 章节 · H 金句"
+									: "Space 暂停 · R 重录 · M 章节 · H 金句"
 								: stageTab === "prompter"
 									? "点字跳转 · ↑↓ 切句"
 									: "准备就绪 · 防丢档已开"}

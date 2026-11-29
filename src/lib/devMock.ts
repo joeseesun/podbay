@@ -110,6 +110,16 @@ let settings: Settings = {
 	agentsDisconnected: [],
 	defaults: { ...FALLBACK_DEFAULTS },
 	hfMirror: true,
+	dialog: {
+		botName: "小泊",
+		voice: "zh_female_vv_uranus_bigtts",
+		style: "warm",
+		styles: [
+			{ id: "warm", name: "温和访谈", prompt: "温和、真诚、有好奇心。" },
+			{ id: "sharp", name: "犀利追问", prompt: "直接、敏锐，抓住模糊处追问。" },
+		],
+		key: "",
+	},
 };
 
 const aiCatalog: AiCatalog = {
@@ -419,6 +429,8 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	set_soundboard_name: () => undefined,
 	preview_soundboard: () => undefined,
 	start_recording: () => 0,
+	start_dialog: () => 0,
+	dialog_commit: () => null,
 	stop_recording: (args) => (args.discard ? null : project("p0")),
 	set_record_source: () => null,
 	pause_recording: () => null,

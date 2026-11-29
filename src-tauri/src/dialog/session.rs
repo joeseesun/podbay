@@ -1,0 +1,295 @@
+//! [INPUT]: 依赖 tokio-tungstenite（WebSocket）、futures_util；依赖 protocol（事件形状）、speaker（放音与 AI 音轨）、asr::align::Segment；动态经 emit 回调交给调用方（mod.rs 推 dialog-event，测试里收集）
+//! [OUTPUT]: 导出 Config、Feed（推给前端的事件）、Outcome（停下后交给录音收尾的东西）、connect 与 run
+//! [POS]: dialog 模块的编排层，一场对谈一个 tokio 任务。三路输入在一个 select 里：麦克风（recorder 的 Tap 转发，16 kHz）、
+//!        服务端事件、前端命令（让 AI 接话 / 停止）。断线时带上会话 id 重连，服务端接着前 20 轮聊；重连期间麦克风声音丢弃，录音不受影响。
+//!        用户开口而 AI 还在说：清掉没放完的声音并 response.cancel（插话）
+//! [PROTOCOL]: Update this header on change, then check GEMINI.md
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use futures_util::{SinkExt as _, StreamExt as _};
+use serde::Serialize;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+use super::protocol::{self, FRAME_SAMPLES, Incoming};
+use super::speaker::Speaker;
+use crate::asr::align::Segment;
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+pub struct Config {
+    pub key: String,
+    pub voice: String,
+    pub instructions: String,
+    pub opening: String,
+}
+
+/// 推给录制台的对谈动态
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Feed {
+    /// listening / user / ai / reconnecting / ended
+    State { state: &'static str, message: Option<String> },
+    User { text: String, done: bool },
+    Ai { text: String, done: bool },
+    Tokens { total: u64 },
+}
+
+pub enum Command {
+    /// 用户说完了，让 AI 马上接话
+    Commit,
+    Stop,
+}
+
+pub struct Outcome {
+    pub wav: PathBuf,
+    pub frames: u64,
+    /// AI 每段话在 AI 音轨里的起止与文字
+    pub segments: Vec<Segment>,
+}
+
+/// 连上并开好会话，返回 socket 与会话 id
+pub async fn connect(config: &Config, resume: Option<&str>) -> anyhow::Result<(Socket, String)> {
+    let mut request = protocol::URL.into_client_request()?;
+    let mut key = HeaderValue::from_str(config.key.trim()).map_err(|_| anyhow::anyhow!("豆包 API Key 含有无效字符"))?;
+    key.set_sensitive(true);
+    request.headers_mut().insert("x-api-key", key);
+    request.headers_mut().insert("x-api-request-id", HeaderValue::from_str(&uuid::Uuid::new_v4().to_string())?);
+    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(request))
+        .await
+        .map_err(|_| anyhow::anyhow!("连接豆包实时语音超时"))?
+        .map_err(|error| match error {
+            tokio_tungstenite::tungstenite::Error::Http(response) => match response.status().as_u16() {
+                401 => anyhow::anyhow!("豆包拒绝了这个 API Key"),
+                403 => anyhow::anyhow!("这个 API Key 没有开通「端到端实时语音大模型」，请到火山引擎控制台开通"),
+                status => anyhow::anyhow!("豆包实时语音连接失败（{status}）"),
+            },
+            other => anyhow::anyhow!("连不上豆包实时语音：{other}"),
+        })?;
+    socket.send(Message::text(protocol::session_create(&config.instructions, &config.voice, resume))).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let message = tokio::time::timeout_at(deadline, socket.next())
+            .await
+            .map_err(|_| anyhow::anyhow!("豆包实时语音没有回应"))?
+            .ok_or_else(|| anyhow::anyhow!("豆包实时语音断开了"))??;
+        if let Message::Text(text) = message {
+            match protocol::parse(&text) {
+                Incoming::Created { session_id } => return Ok((socket, session_id)),
+                Incoming::Error { code, message } => anyhow::bail!("豆包实时语音：{message}（{code}）"),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// 一场对谈从开场白到停止。`socket` 是已经开好会话的连接
+pub async fn run(
+    emit: impl Fn(Feed) + Send + 'static,
+    config: Config,
+    socket: Socket,
+    mut session_id: String,
+    speaker: Speaker,
+    mut mic: mpsc::UnboundedReceiver<Vec<f32>>,
+    mut commands: mpsc::UnboundedReceiver<Command>,
+) -> anyhow::Result<Outcome> {
+    let (mut sink, mut stream) = socket.split();
+    let mut texts: HashMap<String, String> = HashMap::new();
+    let mut partial: HashMap<String, String> = HashMap::new();
+    let mut scripted = Some(config.opening.clone());
+    let mut carry: Vec<f32> = Vec::new();
+    let mut tokens = 0u64;
+    sink.send(Message::text(protocol::say(&config.opening))).await?;
+    emit(Feed::State { state: "listening", message: None });
+
+    'session: loop {
+        tokio::select! {
+            chunk = mic.recv() => {
+                let Some(chunk) = chunk else { break 'session };
+                carry.extend(chunk);
+                while carry.len() >= FRAME_SAMPLES {
+                    let frame: Vec<f32> = carry.drain(..FRAME_SAMPLES).collect();
+                    if sink.send(Message::text(protocol::append(&frame))).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            command = commands.recv() => match command {
+                Some(Command::Commit) => { let _ = sink.send(Message::text(protocol::commit())).await; }
+                Some(Command::Stop) => {
+                    let _ = sink.send(Message::text(protocol::close())).await;
+                    // 最多等 3 秒 session.closed，再不回就直接走
+                    let wait = tokio::time::sleep(Duration::from_secs(3));
+                    tokio::pin!(wait);
+                    loop {
+                        tokio::select! {
+                            _ = &mut wait => break,
+                            message = stream.next() => match message {
+                                Some(Ok(Message::Text(text))) => if protocol::parse(&text) == Incoming::Closed { break },
+                                Some(Ok(_)) => {}
+                                _ => break,
+                            },
+                        }
+                    }
+                    break 'session;
+                }
+                None => break 'session,
+            },
+            message = stream.next() => {
+                let event = match message {
+                    Some(Ok(Message::Text(text))) => protocol::parse(&text),
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                        // 断线：带上会话 id 重连，最多三次
+                        emit(Feed::State { state: "reconnecting", message: Some("连接断了，正在重连…".into()) });
+                        speaker.clear();
+                        let mut reconnected = None;
+                        for attempt in 1..=3u64 {
+                            tokio::time::sleep(Duration::from_secs(attempt)).await;
+                            if let Ok(pair) = connect(&config, Some(&session_id)).await {
+                                reconnected = Some(pair);
+                                break;
+                            }
+                        }
+                        let Some((socket, id)) = reconnected else {
+                            emit(Feed::State { state: "ended", message: Some("重连失败，AI 先离开了；录音还在继续".into()) });
+                            // 不再连，但继续把声音放完、等用户停止
+                            while let Some(command) = commands.recv().await {
+                                if matches!(command, Command::Stop) { break; }
+                            }
+                            break 'session;
+                        };
+                        session_id = id;
+                        (sink, stream) = socket.split();
+                        while mic.try_recv().is_ok() {}
+                        carry.clear();
+                        emit(Feed::State { state: "listening", message: Some("AI 重新连上了".into()) });
+                        continue;
+                    }
+                    Some(Ok(_)) => continue,
+                };
+                match event {
+                    Incoming::UserStarted => {
+                        if speaker.busy() {
+                            speaker.clear();
+                            let _ = sink.send(Message::text(protocol::cancel())).await;
+                        }
+                        emit(Feed::State { state: "user", message: None });
+                    }
+                    Incoming::UserPartial(text) => emit(Feed::User { text, done: false }),
+                    Incoming::UserDone(text) => {
+                        emit(Feed::User { text, done: true });
+                        emit(Feed::State { state: "listening", message: None });
+                    }
+                    Incoming::AiAudioStarted { response_id, scripted: is_scripted } => {
+                        if is_scripted && let Some(text) = scripted.take() {
+                            texts.insert(response_id.clone(), text.clone());
+                            emit(Feed::Ai { text, done: true });
+                        }
+                        speaker.begin(&response_id);
+                        emit(Feed::State { state: "ai", message: None });
+                    }
+                    Incoming::AiAudio(samples) => speaker.push(samples),
+                    Incoming::AiAudioDone { response_id } => speaker.end(&response_id),
+                    Incoming::AiTextDelta { response_id, delta } => {
+                        let text = partial.entry(response_id).or_default();
+                        text.push_str(&delta);
+                        emit(Feed::Ai { text: text.clone(), done: false });
+                    }
+                    Incoming::AiTextDone { response_id, text } => {
+                        emit(Feed::Ai { text: text.clone(), done: true });
+                        texts.insert(response_id, text);
+                    }
+                    Incoming::ResponseDone { tokens: used } => {
+                        tokens += used;
+                        emit(Feed::Tokens { total: tokens });
+                    }
+                    Incoming::Error { code, message } => {
+                        emit(Feed::State { state: "listening", message: Some(format!("{message}（{code}）")) });
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // 放完队列里剩下的半句不等了：停下就是停下
+    speaker.clear();
+    let (wav, frames, marks) = tokio::task::spawn_blocking(move || speaker.stop()).await??;
+    let mut segments: Vec<Segment> = marks
+        .into_iter()
+        .filter_map(|(id, (start, end))| {
+            let text = texts.remove(&id).or_else(|| partial.remove(&id))?;
+            let end = end.unwrap_or(start);
+            (!text.trim().is_empty() && end > start).then_some(Segment { start, end, text })
+        })
+        .collect();
+    segments.sort_by(|a, b| a.start.total_cmp(&b.start));
+    emit(Feed::State { state: "ended", message: None });
+    Ok(Outcome { wav, frames, segments })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 真连豆包：DIALOG_KEY=… DIALOG_WAV=一段 16 kHz 单声道人声 cargo test live_dialog -- --ignored --nocapture
+    /// 会从默认输出设备放出 AI 的声音
+    #[tokio::test]
+    #[ignore]
+    async fn live_dialog_round_trip() {
+        let key = std::env::var("DIALOG_KEY").expect("DIALOG_KEY");
+        let wav = std::env::var("DIALOG_WAV").expect("DIALOG_WAV");
+        // 16 kHz 单声道 int16 WAV：找到 data 块直接读
+        let bytes = std::fs::read(&wav).unwrap();
+        let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let speech: Vec<f32> = bytes[data..].chunks_exact(2).map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.0).collect();
+        let brief = super::super::protocol::Brief { bot: "小泊", guest: "乔木", show: "", about: "", topic: "怎么坚持输出", style: "温和" };
+        let config = Config {
+            key,
+            voice: "zh_female_vv_uranus_bigtts".into(),
+            instructions: protocol::instructions(&brief),
+            opening: protocol::opening(&brief),
+        };
+        let (socket, id) = connect(&config, None).await.unwrap();
+        let out = std::env::temp_dir().join("dialog-live-test.wav");
+        let speaker = Speaker::start(&out).unwrap();
+        let (mic_tx, mic_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let feed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = feed.clone();
+        let task = tokio::spawn(run(move |f| sink.lock().unwrap().push(f), config, socket, id, speaker, mic_rx, cmd_rx));
+        // 等开场白放完，再按真实节奏说一句，最后静音等 AI 回答
+        let silence = vec![0.0f32; 320];
+        let mut clock = tokio::time::interval(Duration::from_millis(20));
+        for _ in 0..(12_000 / 20) {
+            clock.tick().await;
+            mic_tx.send(silence.clone()).unwrap();
+        }
+        for frame in speech.chunks(320) {
+            clock.tick().await;
+            mic_tx.send(frame.to_vec()).unwrap();
+        }
+        for _ in 0..(15_000 / 20) {
+            clock.tick().await;
+            mic_tx.send(silence.clone()).unwrap();
+        }
+        cmd_tx.send(Command::Stop).unwrap();
+        let outcome = task.await.unwrap().unwrap();
+        for f in feed.lock().unwrap().iter().filter(|f| matches!(f, Feed::User { done: true, .. } | Feed::Ai { done: true, .. } | Feed::Tokens { .. })) {
+            eprintln!("{f:?}");
+        }
+        for segment in &outcome.segments {
+            eprintln!("AI {:.2}–{:.2}s {}", segment.start, segment.end, segment.text);
+        }
+        eprintln!("AI file {} frames ≈ {:.1}s", outcome.frames, outcome.frames as f64 / 48_000.0);
+        assert!(outcome.segments.len() >= 2, "开场白 + 至少一次回应");
+        assert!(outcome.frames as f64 / 48_000.0 > 25.0, "AI 文件按放音时钟写，含静音");
+    }
+}
