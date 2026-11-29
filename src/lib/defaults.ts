@@ -10,7 +10,8 @@ import { api, type EnhanceOptions, type ProcessingDefaults, type Settings } from
 /** 与后端 EnhanceOptions::default 一致 */
 export const DEFAULT_ENHANCE: EnhanceOptions = {
 	denoise: true,
-	strength: 0.5,
+	denoiseMode: "isolate",
+	strength: 0.75,
 	highpass: true,
 	deess: false,
 	compress: true,

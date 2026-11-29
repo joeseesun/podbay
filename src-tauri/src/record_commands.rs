@@ -542,6 +542,7 @@ pub fn stop_recording(app: AppHandle, discard: Option<bool>) -> CmdResult<Option
                         gain_db: -2.0,
                         fade_in: 0.02,
                         fade_out: 0.08,
+                        ..Clip::default()
                     })
                     .collect();
                 if let Some(track) = project

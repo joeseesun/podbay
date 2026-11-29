@@ -147,6 +147,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const mirrorWatch = useRef(new MirrorWatch());
 	const [elapsed, setElapsed] = useState(0);
 	const [paused, setPaused] = useState(false);
+	const [starting, setStarting] = useState(false);
 	const hasVoice = project.tracks.some((track) => track.voiceClips.length > 0);
 	const targetTrack = project.tracks.find((track) => track.id === targetTrackId) ?? null;
 	const [position, setPosition] = useState<RecordPosition>(targetTrackId ? "playhead" : "append");
@@ -533,58 +534,63 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 	const begin = useCallback(
 		() =>
 			enqueue(async () => {
-				if (prerollActive) {
-					setPrerollActive(false);
-					await api.pause().catch(() => undefined);
+				setStarting(true);
+				try {
+					if (prerollActive) {
+						setPrerollActive(false);
+						await api.pause().catch(() => undefined);
+					}
+					if (monitoring.current) {
+						monitoring.current = false;
+						await withTimeout(api.stopRecording(true), 8000, "停止试音监听超时，请重开录制台再试").catch((failure) => {
+							if (String(failure).includes("超时")) throw failure;
+							return null;
+						});
+					}
+					// 接着录：接在目标行（没指定就是全部人声）的末尾
+					const rowEnd = targetTrack ? Math.max(0, ...targetTrack.voiceClips.map((clip) => clip.start + clip.sourceOut - clip.sourceIn)) : null;
+					const at = position === "playhead" ? playback.get().time : rowEnd !== null ? sessionToOutput(timeline, rowEnd) : timeline.voiceDuration;
+					const useRetro = includeRetro && (!hasVoice || position === "append") && buffered >= 1;
+					const retroSecs = useRetro ? Math.min(60, buffered) : 0;
+					rememberInputs(sourcesRef.current);
+					const request = {
+						projectId: project.id,
+						sources: sourcesRef.current,
+						at,
+						playAlong: playAlong && hasVoice && !dialogMode,
+						monitor: false,
+						promptSource: promptSourceRef.current,
+						includeRetro: useRetro && !dialogMode,
+						trackId: targetTrack?.id ?? null,
+					};
+					if (dialogMode) resetDialogFeed();
+					const offset = dialogMode ? await api.startDialog(request, dialogTopic) : await api.startRecording(request);
+					recordOffsetRef.current = offset;
+					if (useRetro && retroSecs > 0) {
+						const keepCount = Math.min(waveHistoryRef.current.length, Math.round(retroSecs * 20));
+						const tail = waveHistoryRef.current.slice(-keepCount);
+						const base = tail[0]?.time ?? 0;
+						waveHistoryRef.current = tail.map((sample, i) => ({
+							...sample,
+							time: Math.max(0, sample.time - base || i * 0.05),
+						}));
+					} else {
+						waveHistoryRef.current = [];
+					}
+					latestSafeRef.current = 0;
+					setSafeWritten(0);
+					setBuffered(0);
+					setIncludeRetro(false);
+					setClipCounts(sourcesRef.current.map(() => 0));
+					setLiveMarkers([]);
+					setCueCount(0);
+					setElapsed(retroSecs);
+					setPaused(false);
+					setRehearsing(false);
+					setPhase("recording");
+				} finally {
+					setStarting(false);
 				}
-				if (monitoring.current) {
-					monitoring.current = false;
-					await withTimeout(api.stopRecording(true), 8000, "停止试音监听超时，请重开录制台再试").catch((failure) => {
-						if (String(failure).includes("超时")) throw failure;
-						return null;
-					});
-				}
-				// 接着录：接在目标行（没指定就是全部人声）的末尾
-				const rowEnd = targetTrack ? Math.max(0, ...targetTrack.voiceClips.map((clip) => clip.start + clip.sourceOut - clip.sourceIn)) : null;
-				const at = position === "playhead" ? playback.get().time : rowEnd !== null ? sessionToOutput(timeline, rowEnd) : timeline.voiceDuration;
-				const useRetro = includeRetro && (!hasVoice || position === "append") && buffered >= 1;
-				const retroSecs = useRetro ? Math.min(60, buffered) : 0;
-				rememberInputs(sourcesRef.current);
-				const request = {
-					projectId: project.id,
-					sources: sourcesRef.current,
-					at,
-					playAlong: playAlong && hasVoice && !dialogMode,
-					monitor: false,
-					promptSource: promptSourceRef.current,
-					includeRetro: useRetro && !dialogMode,
-					trackId: targetTrack?.id ?? null,
-				};
-				if (dialogMode) resetDialogFeed();
-				const offset = dialogMode ? await api.startDialog(request, dialogTopic) : await api.startRecording(request);
-				recordOffsetRef.current = offset;
-				if (useRetro && retroSecs > 0) {
-					const keepCount = Math.min(waveHistoryRef.current.length, Math.round(retroSecs * 20));
-					const tail = waveHistoryRef.current.slice(-keepCount);
-					const base = tail[0]?.time ?? 0;
-					waveHistoryRef.current = tail.map((sample, i) => ({
-						...sample,
-						time: Math.max(0, sample.time - base || i * 0.05),
-					}));
-				} else {
-					waveHistoryRef.current = [];
-				}
-				latestSafeRef.current = 0;
-				setSafeWritten(0);
-				setBuffered(0);
-				setIncludeRetro(false);
-				setClipCounts(sourcesRef.current.map(() => 0));
-				setLiveMarkers([]);
-				setCueCount(0);
-				setElapsed(retroSecs);
-				setPaused(false);
-				setRehearsing(false);
-				setPhase("recording");
 			}),
 		[buffered, dialogMode, dialogTopic, enqueue, hasVoice, includeRetro, playAlong, position, prerollActive, project.id, resetDialogFeed, targetTrack, timeline],
 	);
@@ -923,6 +929,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 					{dialogMode ? (
 						<DialogStage
 							recording={phase !== "setup"}
+							starting={starting}
 							topic={dialogTopic}
 							onTopic={changeDialogTopic}
 							feed={dialogFeed}
@@ -1160,11 +1167,20 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						<button
 							type="button"
 							className="record-button big"
-							disabled={sources.length === 0 || countdown !== null || checkingSc || (dialogMode && !dialogTopic.trim())}
+							disabled={sources.length === 0 || countdown !== null || checkingSc || starting || (dialogMode && !dialogTopic.trim())}
 							onClick={start}
 							title={dialogMode && !dialogTopic.trim() ? "先写一句这期想聊的主题" : undefined}
 						>
-							<span className="dot" /> {dialogMode ? "开始对谈" : "开始录音"}
+							{dialogMode && starting ? (
+								<>
+									<span className="voice-spin" aria-hidden />
+									{dialogFeed.state === "preparing" ? "正在备课…" : "正在连接…"}
+								</>
+							) : (
+								<>
+									<span className="dot" /> {dialogMode ? "开始对谈" : "开始录音"}
+								</>
+							)}
 						</button>
 					)}
 					{phase === "recording" && (

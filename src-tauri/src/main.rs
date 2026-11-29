@@ -116,6 +116,7 @@ fn main() {
             commands::seek,
             commands::set_monitor,
             commands::set_playback_speed,
+            commands::prepare_track_speed,
             commands::playback_status,
             commands::cancel_task,
             commands::detect_fillers,

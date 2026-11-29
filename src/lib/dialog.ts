@@ -36,20 +36,26 @@ export interface DialogLine {
 }
 
 export interface DialogFeed {
-	state: "idle" | "listening" | "user" | "ai" | "reconnecting" | "ended";
-	/** 最近一条提示（重连、出错） */
+	state: "idle" | "preparing" | "listening" | "user" | "ai" | "reconnecting" | "ended";
+	/** 最近一条提示（备课中、重连、出错） */
 	message: string | null;
 	lines: DialogLine[];
+	outline: string | null;
+	cue: string | null;
 	tokens: number;
 }
 
-export const EMPTY_FEED: DialogFeed = { state: "idle", message: null, lines: [], tokens: 0 };
+export const EMPTY_FEED: DialogFeed = { state: "idle", message: null, lines: [], outline: null, cue: null, tokens: 0 };
 
 /** 一条动态折进对话记录。纯函数，便于单测 */
 export function applyDialogEvent(feed: DialogFeed, event: DialogEvent): DialogFeed {
 	switch (event.kind) {
 		case "state":
 			return { ...feed, state: event.state, message: event.message ?? (event.state === "listening" ? null : feed.message) };
+		case "outline":
+			return { ...feed, outline: event.text };
+		case "cue":
+			return { ...feed, cue: event.text };
 		case "tokens":
 			return { ...feed, tokens: event.total };
 		case "user":

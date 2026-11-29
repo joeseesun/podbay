@@ -16,7 +16,14 @@ describe("applyDialogEvent", () => {
 	});
 
 	it("状态与用量", () => {
-		let feed = applyDialogEvent(EMPTY_FEED, { kind: "state", state: "reconnecting", message: "连接断了" });
+		let feed = applyDialogEvent(EMPTY_FEED, { kind: "state", state: "preparing", message: "正在用 DeepSeek 备课…" });
+		expect(feed.state).toBe("preparing");
+		expect(feed.message).toBe("正在用 DeepSeek 备课…");
+		feed = applyDialogEvent(feed, { kind: "outline", text: "## 核心主线\n- 追问起点" });
+		expect(feed.outline).toContain("核心主线");
+		feed = applyDialogEvent(feed, { kind: "cue", text: "追问她第一次辞职时的细节" });
+		expect(feed.cue).toBe("追问她第一次辞职时的细节");
+		feed = applyDialogEvent(feed, { kind: "state", state: "reconnecting", message: "连接断了" });
 		expect(feed.message).toBe("连接断了");
 		feed = applyDialogEvent(feed, { kind: "state", state: "listening", message: null });
 		expect(feed.message).toBeNull();

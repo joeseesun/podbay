@@ -1,7 +1,8 @@
-//! [INPUT]: 依赖 tokio-tungstenite（WebSocket）、futures_util；依赖 protocol（事件形状）、speaker（放音与 AI 音轨）、asr::align::Segment；动态经 emit 回调交给调用方（mod.rs 推 dialog-event，测试里收集）
-//! [OUTPUT]: 导出 Config、Feed（推给前端的事件）、Outcome（停下后交给录音收尾的东西）、connect、run 与 speak_once（只说一句，音色试听）
-//! [POS]: dialog 模块的编排层，一场对谈一个 tokio 任务。三路输入在一个 select 里：麦克风（recorder 的 Tap 转发，16 kHz）、
-//!        服务端事件、前端命令（让 AI 接话 / 停止）。断线时带上会话 id 重连，服务端接着前 20 轮聊；重连期间麦克风声音丢弃，录音不受影响。
+//! [INPUT]: 依赖 tokio-tungstenite（WebSocket）、futures_util；依赖 protocol（事件形状）、director（后台导演循环）、speaker（放音与 AI 音轨）、asr::align::Segment；动态经 emit 回调交给调用方（mod.rs 推 dialog-event，测试里收集）
+//! [OUTPUT]: 导出 Config、Feed（推给前端的事件，含 Outline / Cue）、Outcome（停下后交给录音收尾的东西）、connect、run 与 speak_once（只说一句，音色试听）
+//! [POS]: dialog 模块的编排层，一场对谈一个 tokio 任务。三路输入（+ 可选后台导演提词）在一个 select 里：麦克风（recorder 的 Tap 转发，16 kHz）、
+//!        服务端事件、前端命令（让 AI 接话 / 停止）以及后台导演（在 AI 没开口时经 session.update 悄悄更新人设）。
+//!        断线时带上会话 id 重连，服务端接着前 20 轮聊（使用已包含最新导演提示的 config.instructions）；重连期间麦克风声音丢弃，录音不受影响。
 //!        AI 说话时（加 600 ms 尾巴）发给豆包的是静音：外放时 AI 听不见自己、不会把自己打断；代价是 AI 说话时插不了话。
 //!        动态与排查日志（Feed::Log）都经 emit 回调交出
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -19,6 +20,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+use super::director::{self, DirectorConfig, DirectorMessage, DirectorSnapshot, Turn, Who};
 use super::protocol::{self, FRAME_SAMPLES, Incoming};
 use super::speaker::Speaker;
 use crate::asr::align::Segment;
@@ -30,16 +32,19 @@ pub struct Config {
     pub voice: String,
     pub instructions: String,
     pub opening: String,
+    pub director: Option<DirectorConfig>,
 }
 
 /// 推给录制台的对谈动态
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Feed {
-    /// listening / user / ai / reconnecting / ended
+    /// preparing / listening / user / ai / reconnecting / ended
     State { state: &'static str, message: Option<String> },
     User { text: String, done: bool },
     Ai { text: String, done: bool },
+    Outline { text: String },
+    Cue { text: String },
     Tokens { total: u64 },
     /// 排查用的一行日志：mod.rs 写进 数据目录/logs/dialog.log，不发给前端
     #[serde(skip)]
@@ -125,7 +130,7 @@ pub async fn speak_once(config: &Config) -> anyhow::Result<Vec<f32>> {
 /// 一场对谈从开场白到停止。`socket` 是已经开好会话的连接
 pub async fn run(
     emit: impl Fn(Feed) + Send + 'static,
-    config: Config,
+    mut config: Config,
     socket: Socket,
     mut session_id: String,
     speaker: Speaker,
@@ -138,6 +143,25 @@ pub async fn run(
     let mut scripted = Some(config.opening.clone());
     let mut carry: Vec<f32> = Vec::new();
     let mut tokens = 0u64;
+    let base_instructions = config.instructions.clone();
+    let mut turns: Vec<Turn> = Vec::new();
+    let started_at = tokio::time::Instant::now();
+    let mut pending_user_chars = 0usize;
+    let mut ai_speaking = false;
+    let mut pending_update: Option<String> = None;
+
+    let (dir_tx, mut dir_rx) = mpsc::unbounded_channel::<DirectorMessage>();
+    let (trigger_tx, director_task) = if let Some(dir_cfg) = config.director.take() {
+        let (tx, rx) = tokio::sync::watch::channel::<Option<DirectorSnapshot>>(None);
+        let task = tokio::spawn(director::run_loop(dir_cfg, rx, dir_tx));
+        emit(Feed::Log("background director started".into()));
+        (Some(tx), Some(task))
+    } else {
+        drop(dir_tx);
+        (None, None)
+    };
+    let mut director_active = director_task.is_some();
+
     // AI 在说话（加一小段尾巴）时，发给豆包的是静音而不是麦克风：外放时 AI 不会听见自己、把自己打断。
     // 代价是 AI 说话时用户插不了话；麦克风的录音本身不受影响
     let mut ai_until = tokio::time::Instant::now();
@@ -153,6 +177,23 @@ pub async fn run(
             _ = report.tick() => {
                 emit(Feed::Log(format!("mic chunks {mic_chunks}, frames sent {frames_sent} (gated {gated}), events {events}")));
             }
+            msg = dir_rx.recv(), if director_active => match msg {
+                Some(DirectorMessage::Cue { action, cue }) => {
+                    let next = protocol::with_director_cue(&base_instructions, &cue);
+                    config.instructions = next.clone();
+                    emit(Feed::Cue { text: cue.clone() });
+                    emit(Feed::Log(format!("director cue ({action}): {cue}")));
+                    if ai_speaking {
+                        pending_update = Some(next);
+                    } else if let Err(error) = sink.send(Message::text(protocol::session_update(&next))).await {
+                        emit(Feed::Log(format!("session.update failed: {error}")));
+                    } else {
+                        emit(Feed::Log("session.update sent".into()));
+                    }
+                }
+                Some(DirectorMessage::Log(line)) => emit(Feed::Log(line)),
+                None => director_active = false,
+            },
             chunk = mic.recv() => {
                 let Some(chunk) = chunk else {
                     emit(Feed::Log("mic channel closed".into()));
@@ -242,6 +283,8 @@ pub async fn run(
                         };
                         session_id = id;
                         (sink, stream) = socket.split();
+                        ai_speaking = false;
+                        pending_update = None;
                         while mic.try_recv().is_ok() {}
                         carry.clear();
                         emit(Feed::State { state: "listening", message: Some("AI 重新连上了".into()) });
@@ -253,11 +296,26 @@ pub async fn run(
                     Incoming::UserStarted => emit(Feed::State { state: "user", message: None }),
                     Incoming::UserPartial(text) => emit(Feed::User { text, done: false }),
                     Incoming::UserDone(text) => {
-                        emit(Feed::User { text, done: true });
+                        emit(Feed::User { text: text.clone(), done: true });
                         emit(Feed::State { state: "listening", message: None });
+                        if !text.trim().is_empty() {
+                            let elapsed_secs = started_at.elapsed().as_secs();
+                            turns.push(Turn { who: Who::User, text: text.clone(), at_secs: elapsed_secs });
+                            pending_user_chars += text.chars().filter(|c| !c.is_whitespace()).count();
+                            if let Some(tx) = &trigger_tx
+                                && director::should_trigger(&text, pending_user_chars)
+                            {
+                                pending_user_chars = 0;
+                                let _ = tx.send(Some(DirectorSnapshot { turns: turns.clone(), elapsed_secs }));
+                            }
+                        }
                     }
                     Incoming::AiAudioStarted { response_id, scripted: is_scripted } => {
+                        ai_speaking = true;
                         if is_scripted && let Some(text) = scripted.take() {
+                            if !text.trim().is_empty() {
+                                turns.push(Turn { who: Who::Ai, text: text.clone(), at_secs: started_at.elapsed().as_secs() });
+                            }
                             texts.insert(response_id.clone(), text.clone());
                             emit(Feed::Ai { text, done: true });
                         }
@@ -265,20 +323,52 @@ pub async fn run(
                         emit(Feed::State { state: "ai", message: None });
                     }
                     Incoming::AiAudio(samples) => speaker.push(samples),
-                    Incoming::AiAudioDone { response_id } => speaker.end(&response_id),
+                    Incoming::AiAudioDone { response_id } => {
+                        speaker.end(&response_id);
+                        ai_speaking = false;
+                        if let Some(next) = pending_update.take() {
+                            if let Err(error) = sink.send(Message::text(protocol::session_update(&next))).await {
+                                emit(Feed::Log(format!("session.update failed: {error}")));
+                            } else {
+                                emit(Feed::Log("session.update sent (flushed)".into()));
+                            }
+                        }
+                    }
                     Incoming::AiTextDelta { response_id, delta } => {
                         let text = partial.entry(response_id).or_default();
                         text.push_str(&delta);
                         emit(Feed::Ai { text: text.clone(), done: false });
                     }
                     Incoming::AiTextDone { response_id, text } => {
+                        if !text.trim().is_empty() {
+                            turns.push(Turn { who: Who::Ai, text: text.clone(), at_secs: started_at.elapsed().as_secs() });
+                        }
                         emit(Feed::Ai { text: text.clone(), done: true });
                         texts.insert(response_id, text);
                     }
                     Incoming::ResponseDone { tokens: used } => {
                         tokens += used;
                         emit(Feed::Tokens { total: tokens });
+                        ai_speaking = false;
+                        if let Some(next) = pending_update.take() {
+                            if let Err(error) = sink.send(Message::text(protocol::session_update(&next))).await {
+                                emit(Feed::Log(format!("session.update failed: {error}")));
+                            } else {
+                                emit(Feed::Log("session.update sent (flushed)".into()));
+                            }
+                        }
                     }
+                    Incoming::Canceled => {
+                        ai_speaking = false;
+                        if let Some(next) = pending_update.take() {
+                            if let Err(error) = sink.send(Message::text(protocol::session_update(&next))).await {
+                                emit(Feed::Log(format!("session.update failed: {error}")));
+                            } else {
+                                emit(Feed::Log("session.update sent (flushed)".into()));
+                            }
+                        }
+                    }
+                    Incoming::Updated => emit(Feed::Log("session.updated confirmed".into())),
                     Incoming::Error { code, message } => {
                         emit(Feed::State { state: "listening", message: Some(format!("{message}（{code}）")) });
                     }
@@ -286,6 +376,11 @@ pub async fn run(
                 }
             }
         }
+    }
+
+    drop(trigger_tx);
+    if let Some(handle) = director_task {
+        handle.abort();
     }
 
     // 放完队列里剩下的半句不等了：停下就是停下
@@ -318,10 +413,46 @@ mod tests {
             voice: "zh_male_shenyeboke_uranus_bigtts".into(),
             instructions: "你是播客主持人。".into(),
             opening: "大家好，我是小泊，欢迎收听今天的节目。".into(),
+            director: None,
         };
         let samples = speak_once(&config).await.unwrap();
         eprintln!("preview {:.1}s", samples.len() as f64 / 24_000.0);
         assert!(samples.len() > 24_000, "至少一秒");
+    }
+
+    /// 真连豆包探测 session.update 是否返回 session.updated：DIALOG_KEY=… cargo test live_session_update -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_session_update() {
+        let config = Config {
+            key: std::env::var("DIALOG_KEY").expect("DIALOG_KEY"),
+            voice: "zh_female_vv_uranus_bigtts".into(),
+            instructions: "你是播客主持人。".into(),
+            opening: "你好".into(),
+            director: None,
+        };
+        let (mut socket, session_id) = connect(&config, None).await.unwrap();
+        eprintln!("connected session {session_id}");
+        socket.send(Message::text(protocol::session_update("你是播客主持人，下一轮追问具体故事。"))).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut confirmed = false;
+        while tokio::time::Instant::now() < deadline {
+            if let Ok(Some(Ok(Message::Text(text)))) = tokio::time::timeout_at(deadline, socket.next()).await {
+                eprintln!("recv: {text}");
+                match protocol::parse(&text) {
+                    Incoming::Updated => {
+                        confirmed = true;
+                        break;
+                    }
+                    Incoming::Error { code, message } => panic!("session.update error {code}: {message}"),
+                    _ => {}
+                }
+            } else {
+                break;
+            }
+        }
+        let _ = socket.send(Message::text(protocol::close())).await;
+        assert!(confirmed, "未收到 session.updated 确认");
     }
 
     /// 真连豆包：DIALOG_KEY=… DIALOG_WAV=一段 16 kHz 单声道人声 cargo test live_dialog -- --ignored --nocapture
@@ -334,13 +465,14 @@ mod tests {
         // 16 kHz 单声道 int16 WAV：找到 data 块直接读
         let bytes = std::fs::read(&wav).unwrap();
         let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
-        let speech: Vec<f32> = bytes[data..].chunks_exact(2).map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.0).collect();
+        let speech: Vec<f32> = bytes[data..].as_chunks::<2>().0.iter().map(|p| f32::from(i16::from_le_bytes(*p)) / 32768.0).collect();
         let brief = super::super::protocol::Brief { bot: "小泊", guest: "乔木", show: "", about: "", topic: "怎么坚持输出", style: "温和" };
         let config = Config {
             key,
             voice: "zh_female_vv_uranus_bigtts".into(),
-            instructions: protocol::instructions(&brief),
+            instructions: protocol::instructions(&brief, None),
             opening: protocol::opening(&brief),
+            director: None,
         };
         let (socket, id) = connect(&config, None).await.unwrap();
         let out = std::env::temp_dir().join("dialog-live-test.wav");

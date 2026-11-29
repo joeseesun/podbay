@@ -200,6 +200,10 @@ pub struct DialogStyle {
     pub prompt: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// 「和 AI 对谈」：AI 叫什么、用哪个音色、默认哪种风格；Key 留空就用转写里豆包的 Key
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -209,6 +213,10 @@ pub struct DialogSettings {
     pub style: String,
     pub styles: Vec<DialogStyle>,
     pub key: String,
+    #[serde(default = "default_true")]
+    pub prep: bool,
+    #[serde(default = "default_true")]
+    pub director: bool,
 }
 
 impl Default for DialogSettings {
@@ -226,6 +234,8 @@ impl Default for DialogSettings {
                 style("review", "深度复盘", "冷静、有结构。按时间线或因果帮嘉宾复盘一件事：起因、决策、转折、结果和教训，每一步都问「当时为什么这么想」。"),
             ],
             key: String::new(),
+            prep: true,
+            director: true,
         }
     }
 }
@@ -375,5 +385,16 @@ mod tests {
         };
         migrate(&mut settings);
         assert!(settings.llm_services.endpoint("custom").is_some());
+    }
+
+    #[test]
+    fn dialog_prep_and_director_default_true_and_preserve_false() {
+        let legacy: Settings = serde_json::from_str(r#"{"dialog":{"botName":"小泊"}}"#).unwrap();
+        assert!(legacy.dialog.prep);
+        assert!(legacy.dialog.director);
+
+        let disabled: Settings = serde_json::from_str(r#"{"dialog":{"prep":false,"director":false}}"#).unwrap();
+        assert!(!disabled.dialog.prep);
+        assert!(!disabled.dialog.director);
     }
 }

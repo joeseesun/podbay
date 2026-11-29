@@ -1,9 +1,8 @@
 /**
- * [INPUT]: 依赖 dfn（DeepFilterNet3 默认降噪与底噪实测）、cap_rnnoise（回落降噪）、ffmpeg 滤镜管线、wav::{AudioAsset, SAMPLE_RATE, WavWriter}
- * [OUTPUT]: 导出 VoiceTimbre、EnhanceOptions、EnhanceReport、build_filter_chain、measure_k_weighted_lufs、loudness_spread_db、denoise（RNNoise）与 enhance
- * [POS]: podcast-core 的人声美化烘焙链（VOICE.md 三层架构迁移前的过渡形态）：降噪 → 整形 → 响度对齐 → 真峰值限幅。
- *        「先不伤害」：底噪已低于目标时不降噪；音量起伏不大时不跑电平骑手；默认音色为原味。
- *        降噪默认用编进二进制的 DeepFilterNet3，力度 = 衰减上限；初始化失败才回落 RNNoise。
+ * [INPUT]: 依赖 apple_iso（macOS 系统人声隔离）、dfn（DeepFilterNet3）、gate（尾音保护非语音间隙门限）、leveler（语音感知+停顿锁定电平骑手）、cap_rnnoise（回落降噪）、ffmpeg 滤镜管线、wav::{AudioAsset, SAMPLE_RATE, WavWriter}
+ * [OUTPUT]: 导出 VoiceTimbre、DenoiseMode、EnhanceOptions、EnhanceReport、build_filter_chain、measure_k_weighted_lufs、loudness_spread_db、denoise（RNNoise）与 enhance
+ * [POS]: podcast-core 的人声美化烘焙链：降噪/人声隔离（自然人声 Isolate / 强力去背景 Deep）→ 语音感知防淡出电平骑手 → 整形 → 响度对齐 → 真峰值限幅。
+ *        默认自然人声模式直接用相位一致的 Apple AUSoundIsolation（非 macOS 回落纯 DFN3），不叠加硬切门限，保留字头字尾与自然空气感；
  *        EnhanceReport 带回前后底噪与响度，宿主据此做同响度对比（原声轨按 original_trim_db 补偿）
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -15,8 +14,21 @@ use anyhow::bail;
 use cap_rnnoise::{DELAY_SAMPLES, DenoiseState, FRAME_SIZE};
 use serde::{Deserialize, Serialize};
 
-use crate::{dfn, ffmpeg};
+use crate::{apple_iso, dfn, ffmpeg, gate, leveler};
 use crate::wav::{AudioAsset, SAMPLE_RATE, WavWriter};
+
+/// 降噪与背景音隔离模式
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DenoiseMode {
+    /// 自然人声（默认）：macOS 使用相位一致的系统人声隔离（零门限切尾音，保留自然质感）；非 macOS 回落纯 DFN3
+    #[default]
+    Isolate,
+    /// 强力去背景：系统隔离 + 轻柔 DeepFilterNet3 + 尾音保护瞬态门限，专治切菜声、重度音乐与嘈杂现场
+    Deep,
+    /// 历史兼容档：旧工程反序列化保留（等价温和 DFN3，界面已收敛为前两档）
+    Natural,
+}
 
 /// 人声质感预设（灵感源自开源播客插件 PodcastPlugins：用听感词代替 EQ 频点参数）。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,11 +44,11 @@ pub enum VoiceTimbre {
 }
 
 /// 美化处方。随人声轨保存在节目文件里（Track::enhance）。
-/// `strength` 是总力度 0–1：降噪的目标底噪从 −60 dB（自然）到 −70 dB（干净）
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct EnhanceOptions {
     pub denoise: bool,
+    pub denoise_mode: DenoiseMode,
     pub strength: f32,
     pub highpass: bool,
     pub deess: bool,
@@ -51,7 +63,8 @@ impl Default for EnhanceOptions {
     fn default() -> Self {
         Self {
             denoise: true,
-            strength: 0.5,
+            denoise_mode: DenoiseMode::Isolate,
+            strength: 0.75,
             highpass: true,
             deess: false,
             compress: true,
@@ -85,20 +98,17 @@ pub struct EnhanceReport {
     pub options: EnhanceOptions,
 }
 
-/// 轻柔胶水压缩（放在自动电平骑手之后，避免把远近声压差硬压糊）。
+/// 轻柔透明的播客胶水压缩（跟在纯 Rust 停顿保持电平骑手之后，轻推峰谷而不压扁音色）。
 const COMPRESSOR: &str =
-    "acompressor=threshold=0.18:ratio=2:attack=15:release=180:knee=2.828:makeup=1";
+    "acompressor=threshold=0.22:ratio=1.6:attack=20:release=220:knee=4:makeup=1";
 
-/// 借鉴 master_me 的自动电平骑手：200 ms 检测窗 + ~1.4 秒平滑 + -44 dBFS 门限（既救起轻声嘉宾又避免抬起停顿底噪）。
-const LEVELER: &str = "dynaudnorm=f=200:g=7:p=0.7:m=6:t=0.006:b=1";
-
-/// 目标真峰值上限：-1.0 dBTP（10^(-1/20)），4 倍过采样检测（VOICE.md §7.2）。
+/// 目标真峰值上限：−1.0 dBTP（10^(-1/20)），4 倍过采样检测（VOICE.md §7.2）。
 const TRUE_PEAK_LIMIT: f32 = 0.891_251;
 
-/// 音量起伏超过它才跑电平骑手。干净稳定的录音不动（VOICE.md §2.2：dynaudnorm 对不需要拉平的声音也动手）
+/// 音量起伏超过它才跑电平骑手。干净稳定的录音不动（VOICE.md §2.2）
 const LEVELER_SPREAD_DB: f32 = 8.0;
 
-/// 按广播级处理顺序组装单遍 FFmpeg 滤镜链：防喷高通 → 质感 EQ → 去齿音 → 自动电平骑手 → 胶水压缩。
+/// 按广播级处理顺序组装单遍 FFmpeg 滤镜链：防喷高通 → 质感 EQ → 去齿音 → 轻柔胶水压缩（电平骑手已改用纯 Rust 停顿锁定制动）。
 pub fn build_filter_chain(options: &EnhanceOptions) -> String {
     let mut chain = Vec::new();
     if options.highpass {
@@ -121,9 +131,6 @@ pub fn build_filter_chain(options: &EnhanceOptions) -> String {
     }
     if options.deess {
         chain.push("deesser=i=0.35:m=0.45:f=0.55".to_string());
-    }
-    if options.leveler {
-        chain.push(LEVELER.to_string());
     }
     if options.compress {
         chain.push(COMPRESSOR.to_string());
@@ -440,7 +447,7 @@ fn write_leveled_limited(
 
 /* ============================== 烘焙链 ============================== */
 
-/// 降噪阶段：底噪达标则跳过；否则 DeepFilterNet3，初始化或推理失败时回落 RNNoise
+/// 降噪与背景音隔离阶段：按 `DenoiseMode` 选择系统隔离 / 双引擎深度净化 / 自然 DFN3，必要时串联前瞻 VAD 静音收口
 fn denoise_stage(
     source: &AudioAsset,
     output: &Path,
@@ -456,43 +463,202 @@ fn denoise_stage(
     let Some(floor) = report.floor_before_db else {
         return Ok(false);
     };
-    // 目标底噪指成品里的底噪：响度对齐会把底噪一起抬高，先把这段增益算进去
+    let s = if options.strength.is_finite() {
+        options.strength.clamp(0.0, 1.0)
+    } else {
+        0.75
+    };
+    if s <= 0.01 {
+        return Ok(false);
+    }
+
     let makeup = match (options.normalize, report.lufs_original) {
         (true, Some(lufs)) => (options.target_lufs - lufs).clamp(-12.0, 24.0),
         _ => 0.0,
     };
-    let Some(limit) = dfn::atten_limit_db(floor + makeup, options.strength) else {
-        return Ok(false);
-    };
-    progress(0.0, "降噪中");
-    let dfn_result = dfn::denoise(
-        source,
-        output,
-        limit,
-        &mut |value| progress(value * 0.55, "降噪中"),
-        cancel,
-    );
-    match dfn_result {
-        Ok(()) => report.engine = "deepfilternet3".into(),
-        Err(error) => {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(error);
+
+    match options.denoise_mode {
+        DenoiseMode::Natural => {
+            let Some(limit) = dfn::atten_limit_db(floor + makeup, s) else {
+                return Ok(false);
+            };
+            progress(0.0, "自然降噪中");
+            let dfn_result = dfn::denoise_with_options(
+                source,
+                output,
+                limit,
+                0.0,
+                &mut |value| progress(value * 0.55, "自然降噪中"),
+                cancel,
+            );
+            match dfn_result {
+                Ok(()) => report.engine = "deepfilternet3".into(),
+                Err(error) => {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(error);
+                    }
+                    denoise(
+                        source,
+                        output,
+                        0.7 + 0.3 * s,
+                        &mut |value| progress(value * 0.55, "降噪中"),
+                        cancel,
+                    )?;
+                    report.engine = "rnnoise".into();
+                }
             }
-            // 回落：RNNoise 只有干湿比，力度映射到 0.7–1.0
+            Ok(true)
+        }
+        DenoiseMode::Isolate => {
+            if apple_iso::is_available() {
+                progress(0.0, "隔离人声与环境背景");
+                // 默认 0.75 → 95.5% 相位一致混合，既保留微弱自然空气感与完整尾音，又可干净压除切菜等背景声；100% 时全湿隔离
+                let wet = if s >= 0.98 {
+                    100.0
+                } else {
+                    (82.0 + 18.0 * s).clamp(82.0, 100.0)
+                };
+                if apple_iso::denoise(
+                    source,
+                    output,
+                    wet,
+                    true,
+                    &mut |v| progress(v * 0.55, "隔离人声与环境背景"),
+                    cancel,
+                )
+                .is_ok()
+                {
+                    report.engine = "apple_voice_isolation".into();
+                    return Ok(true);
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    bail!("已取消");
+                }
+            }
+
+            // 非 macOS 回退纯 DeepFilterNet3（关闭 post_filter 金属感与强门限，保住自然尾音）
+            progress(0.0, "自然人声降噪中");
+            let limit = (30.0 + 70.0 * s).clamp(30.0, 100.0);
+            if dfn::denoise_with_options(
+                source,
+                output,
+                limit,
+                0.0,
+                &mut |v| progress(v * 0.55, "自然人声降噪中"),
+                cancel,
+            )
+            .is_ok()
+            {
+                report.engine = "deepfilternet3".into();
+                return Ok(true);
+            }
+            if cancel.load(Ordering::Relaxed) {
+                bail!("已取消");
+            }
             denoise(
                 source,
                 output,
-                0.7 + 0.3 * options.strength.clamp(0.0, 1.0),
-                &mut |value| progress(value * 0.55, "降噪中"),
+                0.75 + 0.25 * s,
+                &mut |v| progress(v * 0.55, "降噪中"),
                 cancel,
             )?;
             report.engine = "rnnoise".into();
+            Ok(true)
+        }
+        DenoiseMode::Deep => {
+            let stage1 = output.with_extension("deep1.tmp.wav");
+            let stage2 = output.with_extension("deep2.tmp.wav");
+            let res = (|| -> anyhow::Result<()> {
+                let mut used_apple = false;
+                if apple_iso::is_available() {
+                    progress(0.0, "深度人声隔离 (1/3)");
+                    if apple_iso::denoise(
+                        source,
+                        &stage1,
+                        100.0,
+                        true,
+                        &mut |v| progress(v * 0.25, "深度人声隔离 (1/3)"),
+                        cancel,
+                    )
+                    .is_ok()
+                    {
+                        used_apple = true;
+                    } else if cancel.load(Ordering::Relaxed) {
+                        bail!("已取消");
+                    }
+                }
+
+                let stage2_in = if used_apple {
+                    Some(AudioAsset::open(&stage1)?)
+                } else {
+                    None
+                };
+                let dfn_source = stage2_in.as_ref().unwrap_or(source);
+                let dfn_base = if used_apple { 0.25 } else { 0.0 };
+                let dfn_span = if used_apple { 0.20 } else { 0.45 };
+                progress(dfn_base, "清除残余背景音 (2/3)");
+                let limit = (35.0 + 65.0 * s).clamp(35.0, 100.0);
+                let beta = (0.015 * s).clamp(0.0, 0.015);
+                let dfn_ok = dfn::denoise_with_options(
+                    dfn_source,
+                    &stage2,
+                    limit,
+                    beta,
+                    &mut |v| progress(dfn_base + v * dfn_span, "清除残余背景音 (2/3)"),
+                    cancel,
+                )
+                .is_ok();
+
+                if dfn_ok {
+                    report.engine = if used_apple {
+                        "apple_voice_isolation+dfn3".into()
+                    } else {
+                        "deepfilternet3".into()
+                    };
+                } else {
+                    if cancel.load(Ordering::Relaxed) {
+                        bail!("已取消");
+                    }
+                    denoise(
+                        dfn_source,
+                        &stage2,
+                        1.0,
+                        &mut |v| progress(dfn_base + v * dfn_span, "深度降噪中"),
+                        cancel,
+                    )?;
+                    report.engine = if used_apple {
+                        "apple_voice_isolation+rnnoise".into()
+                    } else {
+                        "rnnoise".into()
+                    };
+                }
+                progress(0.45, "清理停顿间隙底噪 (3/3)");
+                let gate_in = AudioAsset::open(&stage2)?;
+                gate::suppress_non_speech(
+                    &gate_in,
+                    output,
+                    gate::GateParams {
+                        vad_threshold: 0.35,
+                        floor_atten_db: -14.0 - 10.0 * s,
+                        lookahead_ms: 50,
+                        hold_ms: 420,
+                        release_ms: 320,
+                        min_floor_db: -74.0,
+                    },
+                    &mut |v| progress(0.45 + v * 0.10, "清理停顿间隙底噪 (3/3)"),
+                    cancel,
+                )?;
+                Ok(())
+            })();
+            let _ = std::fs::remove_file(&stage1);
+            let _ = std::fs::remove_file(&stage2);
+            res?;
+            Ok(true)
         }
     }
-    Ok(true)
 }
 
-/// 美化一条人声：降噪 → 整形（高通/音色/去齿音/电平骑手/压缩）→ 响度对齐 → 真峰值限幅。
+/// 美化一条人声：降噪 → 停顿锁定电平骑手 → 整形（高通/音色/去齿音/轻柔压缩）→ 响度对齐 → 真峰值限幅。
 /// `repaired` 给出时，降噪后的中间结果保留在那里（「听被拿掉的声音」用）；未降噪则不写该文件
 pub fn enhance(
     ffmpeg_path: &Path,
@@ -506,6 +672,7 @@ pub fn enhance(
     let source = AudioAsset::open(input)?;
     let frames = source.frames();
     let denoised = output.with_extension("denoise.tmp.wav");
+    let leveled_tmp = output.with_extension("level.tmp.wav");
     let shaped = output.with_extension("shape.tmp.wav");
     let mut report = EnhanceReport {
         floor_before_db: dfn::noise_floor_db(&source),
@@ -517,20 +684,45 @@ pub fn enhance(
     let result = (|| {
         let did_denoise =
             denoise_stage(&source, &denoised, options, &mut report, progress, cancel)?;
-        let stage_input = if did_denoise { denoised.as_path() } else { input };
+        let denoise_out = if did_denoise {
+            denoised.as_path()
+        } else {
+            input
+        };
         if cancel.load(Ordering::Relaxed) {
             bail!("已取消");
         }
-        progress(0.60, "润色人声与稳音量");
+
         let leveled = options.leveler
             && report
                 .spread_before_db
                 .is_some_and(|spread| spread > LEVELER_SPREAD_DB);
         report.leveled = leveled;
-        let chain = build_filter_chain(&EnhanceOptions {
-            leveler: leveled,
-            ..*options
-        });
+        if leveled {
+            progress(0.55, "平衡音量起伏");
+            let level_in = if did_denoise {
+                Some(AudioAsset::open(&denoised)?)
+            } else {
+                None
+            };
+            leveler::ride_vocal_level(
+                level_in.as_ref().unwrap_or(&source),
+                &leveled_tmp,
+                leveler::LevelerParams::default(),
+                &mut |v| progress(0.55 + v * 0.10, "平衡音量起伏"),
+                cancel,
+            )?;
+        }
+        let stage_input = if leveled {
+            leveled_tmp.as_path()
+        } else {
+            denoise_out
+        };
+        if cancel.load(Ordering::Relaxed) {
+            bail!("已取消");
+        }
+        progress(0.65, "润色人声与稳音量");
+        let chain = build_filter_chain(options);
         ffmpeg::run(
             ffmpeg_path,
             [
@@ -576,6 +768,7 @@ pub fn enhance(
         Ok(())
     })();
     let _ = std::fs::remove_file(&denoised);
+    let _ = std::fs::remove_file(&leveled_tmp);
     let _ = std::fs::remove_file(&shaped);
     result.map(|()| report)
 }
@@ -602,6 +795,7 @@ mod tests {
         let legacy_json = r#"{"denoise":true,"strength":0.9,"highpass":true,"deess":false,"compress":true,"normalize":true,"targetLufs":-16.0}"#;
         let parsed: EnhanceOptions = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(parsed.timbre, VoiceTimbre::Natural);
+        assert_eq!(parsed.denoise_mode, DenoiseMode::Isolate);
         assert!(parsed.leveler);
         assert!((parsed.strength - 0.9).abs() < 1e-6);
     }
@@ -628,7 +822,9 @@ mod tests {
         });
         assert!(warm_chain.contains("equalizer=f=145"));
         assert!(warm_chain.contains("equalizer=f=260"));
-        assert!(warm_chain.contains("dynaudnorm="));
+        // 电平骑手已迁至纯 Rust leveler，不再走会切尾音的 FFmpeg dynaudnorm
+        assert!(!warm_chain.contains("dynaudnorm="));
+        assert!(warm_chain.contains("acompressor=threshold=0.22"));
 
         let clear = EnhanceOptions {
             timbre: VoiceTimbre::Clear,

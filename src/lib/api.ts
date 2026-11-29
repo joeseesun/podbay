@@ -27,6 +27,7 @@ export interface Clip {
 	gainDb: number;
 	fadeIn: number;
 	fadeOut: number;
+	muted?: boolean;
 }
 
 /** 时间线上的一行：人声行放 voiceClips，音乐行放 clips */
@@ -37,6 +38,9 @@ export interface Track {
 	color: string | null;
 	gainDb: number;
 	muted: boolean;
+	locked?: boolean;
+	/** 整轨非破坏性播放/导出倍速（0.5–2.0），默认 1.0 */
+	speed?: number;
 	/** 这位说话人的美化处方，这一行的所有录音共用 */
 	enhance: EnhanceOptions;
 	/** 成片默认用处理后的声音；单个片段可用 PartSource 改 */
@@ -81,6 +85,7 @@ export interface VoiceClip {
 	fadeIn: number;
 	fadeOut: number;
 	source: PartSource;
+	muted?: boolean;
 }
 
 export interface Span {
@@ -278,6 +283,8 @@ export interface DialogSettings {
 	style: string;
 	styles: DialogStyle[];
 	key: string;
+	prep: boolean;
+	director: boolean;
 }
 
 /** 开录参数（start_recording 与 start_dialog 共用） */
@@ -295,9 +302,11 @@ export interface RecordRequest {
 
 /** 对谈中后端推来的动态（dialog-event） */
 export type DialogEvent =
-	| { kind: "state"; state: "listening" | "user" | "ai" | "reconnecting" | "ended"; message: string | null }
+	| { kind: "state"; state: "preparing" | "listening" | "user" | "ai" | "reconnecting" | "ended"; message: string | null }
 	| { kind: "user"; text: string; done: boolean }
 	| { kind: "ai"; text: string; done: boolean }
+	| { kind: "outline"; text: string }
+	| { kind: "cue"; text: string }
 	| { kind: "tokens"; total: number };
 
 export interface ProcessingDefaults {
@@ -595,9 +604,12 @@ export interface AppInfo {
 }
 
 export type VoiceTimbre = "natural" | "warm" | "clear";
+/** 界面提供自然人声 / 强力去背景两档；natural 仅作旧工程反序列化兼容 */
+export type DenoiseMode = "isolate" | "deep" | "natural";
 
 export interface EnhanceOptions {
 	denoise: boolean;
+	denoiseMode?: DenoiseMode;
 	strength: number;
 	highpass: boolean;
 	deess: boolean;
@@ -755,6 +767,8 @@ export const api = {
 	seek: (time: number) => invoke<void>("seek", { time }),
 	setMonitor: (projectId: string, mode: MonitorMode) => invoke<void>("set_monitor", { projectId, mode }),
 	setPlaybackSpeed: (speed: number) => invoke<number>("set_playback_speed", { speed }),
+	prepareTrackSpeed: (projectId: string, trackId?: string | null) =>
+		invoke<string>("prepare_track_speed", { projectId, trackId: trackId ?? null }),
 	playbackStatus: () => invoke<PlaybackStatus>("playback_status"),
 	cancelTask: (id: string) => invoke<void>("cancel_task", { id }),
 	detectFillers: (projectId: string) => invoke<ProjectView>("detect_fillers", { projectId }),

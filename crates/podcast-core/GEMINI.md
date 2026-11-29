@@ -4,12 +4,16 @@
 Member list
 Cargo.toml: Crate 依赖（含 git 固定到 v0.5.6 的 deep_filter，tract 推理，模型编进二进制）与 `voice_bench` 听感基准示例入口配置
 src/lib.rs: 核心库模块导出清单
-src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、美化处方）、VoiceClip（Take 放在行上的一段，start 为录音时间）、音乐 Clip（start 为成片时间）、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）；place_take 放新录音时把它占的时间从手动剪切里扣掉（补录要能被听到）
-src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射；merged_words 经 VoiceClip 把 Take 的字放到录音时间轴上
-src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避；Monitor 试听模式（成片 / 同响度原声 / 被拿掉的声音），导出固定成片；任何一行都可同时有录音片段（进人声总线，按 VoiceClip 选素材、乘片段音量与淡入淡出）与音乐片段（进音乐总线、按这一行闪避）；只看静音与音量，没有独奏与声像
+src/apple_iso.rs: macOS 系统级 Apple AUSoundIsolation（aufx/vois/appl）离线硬件加速人声隔离引擎（设 HQ 参数先于初始化以对齐 4440 帧延迟，内部 100% 湿声外加零延迟线性混音保相位一致），非 macOS 回退不可用
+src/gate.rs: 基于 RNNoise VAD + dB 域平滑前瞻的非语音间隙残余底噪门限（420 ms 长保持 + 320 ms 柔和释放 + −72..−74 dBFS 止步下限保护尾音，仅在强力去背景模式串联，过滤 10–20 ms 孤立瞬态敲击）
+src/leveler.rs: 语音感知 + 停顿锁定纯 Rust 电平骑手（温和修正 ±5 dB 音量起伏，句尾停顿期锁住末尾增益 ≥ 500 ms 再平滑过渡，杜绝尾音淡出与静音抽吸）
+src/speed.rs: 整轨非破坏性倍速原语（0.5x–2.0x 规整、cache_key/filename、FFmpeg atempo / 纯 Rust WSOLA 离线渲染）
+src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、锁定 locked、非破坏性倍速 speed、美化处方）、VoiceClip（Take 放在行上的一段，含 muted、length_at/end_at，start 为录音时间）、音乐 Clip（含 muted/length_at/end_at，start 为成片时间）、MUTE_DB(-60 dB 以下归零) 与 db_to_gain、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）；place_take 放新录音时把它占的时间从手动剪切里扣掉（补录要能被听到）
+src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射；merged_words 经 VoiceClip 与 Track::effective_speed 把 Take 的字映射到时间轴
+src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避；支持 Track::speed 优先走变速缓存（缺省平滑回退原速）；Monitor 试听模式（成片 / 同响度原声 / 被拿掉的声音），导出固定成片；任何一行都可同时有录音片段（进人声总线，按 VoiceClip 选素材、支持单段 muted/MUTE_DB 真静音、乘片段音量与淡入淡出）与音乐片段（进音乐总线、支持单段 muted/MUTE_DB、按这一行闪避）；只看静音与音量，没有独奏与声像
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放
-src/enhance.rs: 人声美化烘焙链（底噪达标则不降噪 → DeepFilterNet3 / 回落 RNNoise → 音色 EQ → 起伏超 8 dB 才骑行 → 软压缩 → BS.1770 响度对齐 → 4 倍过采样真峰值 −1 dBTP 限幅），返回 EnhanceReport 实测结果
-src/dfn.rs: DeepFilterNet3 进程内流式降噪（逐 hop 推理、延迟补偿、逐采样等长）、底噪实测与「目标底噪 → 衰减上限」映射
+src/enhance.rs: 人声美化烘焙链（自然人声 Isolate / 强力去背景 Deep 两档主推及历史 Natural 兼容 → 停顿锁定 leveler 骑行 → 音色 EQ → 轻柔压缩 → BS.1770 响度对齐 → 4 倍过采样真峰值 −1 dBTP 限幅），返回 EnhanceReport 实测结果
+src/dfn.rs: DeepFilterNet3 进程内流式降噪（支持 post_filter_beta 后置滤波、逐 hop 推理、延迟补偿、逐采样等长）、底噪实测与不漏非稳态噪的衰减上限映射
 src/transcript.rs: 逐字稿分段、SRT/WebVTT 字幕及小宇宙/Apple Podcasts 章节时间轴导出
 src/voiceprint.rs: 声纹画确定性特征提取（96 分箱能量、主说话人、24 分箱音高分布与交替统计）
 src/cuts.rs: 字词与口水词边界防切字保护剪辑规划

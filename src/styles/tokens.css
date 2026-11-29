@@ -544,9 +544,10 @@ textarea:focus-visible {
 }
 
 .segmented button.active {
-	background: var(--raise);
-	color: var(--text-strong);
-	box-shadow: var(--shadow-sm);
+	background: var(--accent);
+	color: var(--accent-ink);
+	font-weight: 600;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 .segmented.small button {

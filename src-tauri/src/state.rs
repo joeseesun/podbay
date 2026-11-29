@@ -62,6 +62,7 @@ pub struct AppState {
     /// 正在进行的「和 AI 对谈」
     pub dialog: Mutex<Option<crate::dialog::Handle>>,
     pub tasks: Tasks,
+    speed_lock: Mutex<()>,
     /// 播放器当前的试听模式。不落盘：重开节目回到成片
     monitor: Mutex<Monitor>,
 }
@@ -83,6 +84,7 @@ impl AppState {
             follower: Mutex::new(None),
             dialog: Mutex::new(None),
             tasks: Tasks::default(),
+            speed_lock: Mutex::new(()),
             monitor: Mutex::new(Monitor::Product),
         })
     }
@@ -135,10 +137,84 @@ impl AppState {
 
     fn lookup<'a>(&'a self, dir: &'a Path) -> impl Fn(&str) -> Option<Arc<AudioAsset>> + 'a {
         move |name: &str| {
+            if let Some((pct, base)) = podcast_core::speed::parse_cache_key(name) {
+                let path = store::cache_dir(dir)
+                    .join("speed")
+                    .join(format!("{pct}x-{base}"));
+                if !path.is_file() {
+                    return None;
+                }
+                return self.asset(&path).ok();
+            }
             let path = store::assets_dir(dir).join(name);
             self.asset(&path)
                 .map_err(|error| eprintln!("asset {}: {error:#}", path.display()))
                 .ok()
+        }
+    }
+
+    /// 为需要倍速播放/导出的音轨预渲染并缓存变速不变调 WAV（放入 cache/speed/）
+    pub fn ensure_speed_assets(
+        &self,
+        project: &Project,
+        dir: &Path,
+        track_filter: Option<&str>,
+    ) -> anyhow::Result<usize> {
+        use std::collections::HashSet;
+        let _guard = self.speed_lock.lock().unwrap();
+        let ffmpeg = self.ffmpeg().ok();
+        let speed_dir = store::cache_dir(dir).join("speed");
+        let assets_dir = store::assets_dir(dir);
+        let mut jobs: Vec<(String, f32)> = Vec::new();
+        let mut seen: HashSet<(String, u32)> = HashSet::new();
+
+        for track in &project.tracks {
+            if track_filter.is_some_and(|id| id != track.id) {
+                continue;
+            }
+            let norm = podcast_core::speed::normalize_speed(track.speed);
+            if podcast_core::speed::is_normal_speed(norm) {
+                continue;
+            }
+            let pct = (norm * 100.0).round() as u32;
+            let mut push = |name: &str| {
+                if !name.is_empty() && seen.insert((name.to_string(), pct)) {
+                    jobs.push((name.to_string(), norm));
+                }
+            };
+            for vc in &track.voice_clips {
+                if let Some(take) = project.take(&vc.take) {
+                    push(&take.asset);
+                    if let Some(fx) = take.enhanced_asset.as_deref() {
+                        push(fx);
+                    }
+                    if let Some(rep) = take.repaired_asset.as_deref() {
+                        push(rep);
+                    }
+                }
+            }
+            for mc in &track.clips {
+                push(&mc.asset);
+            }
+        }
+
+        let mut rendered = 0usize;
+        for (asset, speed) in jobs {
+            let src = assets_dir.join(&asset);
+            let dst = speed_dir.join(podcast_core::speed::cache_filename(&asset, speed));
+            if src.is_file() && !dst.is_file() {
+                podcast_core::speed::render_speed_wav(ffmpeg.as_deref(), &src, &dst, speed)?;
+                self.assets.lock().unwrap().remove(&dst);
+                rendered += 1;
+            }
+        }
+        Ok(rendered)
+    }
+
+    pub fn refresh_player(&self, id: &str) {
+        let mut projects = self.projects.lock().unwrap();
+        if let Some(loaded) = projects.get_mut(id) {
+            self.player.update(id, Arc::new(self.mixer_for(loaded)));
         }
     }
 
@@ -230,8 +306,14 @@ impl AppState {
         ))
     }
 
-    /// 导出用的混音器：永远是成片，不受试听模式影响
+    /// 导出用的混音器：永远是成片，不受试听模式影响；构建前先同步补齐变速缓存
     pub fn build_mixer(&self, id: &str) -> anyhow::Result<Mixer> {
+        let (project, dir) = {
+            let mut projects = self.projects.lock().unwrap();
+            let loaded = self.load(&mut projects, id)?;
+            (loaded.project.clone(), loaded.dir.clone())
+        };
+        let _ = self.ensure_speed_assets(&project, &dir, None)?;
         let mut projects = self.projects.lock().unwrap();
         let loaded = self.load(&mut projects, id)?;
         Ok(Mixer::build(

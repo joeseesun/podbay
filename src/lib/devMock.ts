@@ -119,6 +119,8 @@ let settings: Settings = {
 			{ id: "sharp", name: "犀利追问", prompt: "直接、敏锐，抓住模糊处追问。" },
 		],
 		key: "",
+		prep: true,
+		director: true,
 	},
 };
 
@@ -456,6 +458,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		mockSpeed = Number(args.speed ?? 1);
 		return mockSpeed;
 	},
+	prepare_track_speed: () => "mock-speed",
 	playback_status: () => ({ time: 0, playing: false, duration: 60, speed: mockSpeed, levelL: 0, levelR: 0 }),
 	pending_recovery: () => null,
 	test_llm: () => "连接成功",

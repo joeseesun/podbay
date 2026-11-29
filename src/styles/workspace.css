@@ -1471,6 +1471,102 @@
 	gap: 6px;
 }
 
+.voice-mode-desc {
+	margin: -2px 0 2px 62px;
+	font-size: 11px;
+	line-height: 1.45;
+	color: var(--muted);
+}
+
+.voice-progress {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.voice-progress-track {
+	flex: 1;
+	height: 5px;
+	border-radius: 999px;
+	background: var(--bg-deep);
+	overflow: hidden;
+}
+
+.voice-progress-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--accent);
+	transition: width 0.15s ease;
+}
+
+.voice-summary-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 9px;
+	border-radius: var(--radius-sm);
+	background: var(--bg-deep);
+	border: 1px solid var(--line);
+	font-size: 11.5px;
+}
+
+.voice-summary-bar .ok {
+	color: var(--ok);
+	font-weight: 600;
+}
+
+.voice-monitor-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 9px;
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--amber) 14%, transparent);
+	border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent);
+	font-size: 11.5px;
+	color: var(--text-strong);
+}
+
+.voice-action-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.voice-action-row > button {
+	flex: 1;
+}
+
+.speed-presets {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: 4px;
+}
+
+.speed-presets button {
+	padding: 4px 0;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	border-radius: 6px;
+	border: 1px solid var(--line);
+	background: var(--bg-deep);
+	color: var(--muted);
+}
+
+.speed-presets button:hover:not(:disabled) {
+	color: var(--text);
+	border-color: var(--line-2);
+}
+
+.speed-presets button.active {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-ink);
+	font-weight: 600;
+}
+
 /* 段落里对方的短插话：用对方的颜色、小一号，不另起一段 */
 .transcript .w.aside {
 	color: var(--aside);

@@ -8,7 +8,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { llmReady } from "../lib/ai";
-import { api, errorText, type FfmpegStatus, type ProcessingDefaults, type VoiceTimbre } from "../lib/api";
+import { api, type DenoiseMode, errorText, type FfmpegStatus, type ProcessingDefaults, type VoiceTimbre } from "../lib/api";
 import { FALLBACK_DEFAULTS } from "../lib/defaults";
 import { notify } from "../lib/notify";
 import { onTask, tasks, useStore } from "../lib/stores";
@@ -18,6 +18,11 @@ import { Slider } from "../ui/Slider";
 import { Select } from "../ui/Select";
 
 /* ============================== 默认处理 ============================== */
+
+const DENOISE_MODES: Array<[DenoiseMode, string, string]> = [
+	["isolate", "自然人声", "保留原声饱满音色与自然尾音，智能过滤背景音、键盘与切菜声（推荐）"],
+	["deep", "强力去背景", "双重 AI 净化＋瞬态敲击拦截，专治重度环境声、大声音乐与嘈杂现场"],
+];
 
 const TIMBRES: Array<[VoiceTimbre, string, string]> = [
 	["natural", "原味", "不改音色"],
@@ -60,6 +65,19 @@ export function SettingsEdit({ settings, save }: SectionProps) {
 				</div>
 				{defaults.useEnhanced && (
 					<div className="defaults-grid">
+						<label className="s-field">
+							<span className="s-label">降噪模式</span>
+							<div className="segmented" role="radiogroup" aria-label="默认降噪模式">
+								{DENOISE_MODES.map(([id, label, hint]) => {
+									const active = (defaults.enhance.denoiseMode === "deep" ? "deep" : "isolate") === id;
+									return (
+										<button key={id} type="button" title={hint} className={active ? "active" : ""} onClick={() => setEnhance({ denoise: true, denoiseMode: id })}>
+											{label}
+										</button>
+									);
+								})}
+							</div>
+						</label>
 						<label className="s-field">
 							<span className="s-label">音色</span>
 							<div className="segmented" role="radiogroup" aria-label="默认音色">

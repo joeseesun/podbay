@@ -1,18 +1,28 @@
 /**
- * [INPUT]: 依赖 lib/api 的 DialogSettings/DialogStyle；依赖 lib/dialog 的 DIALOG_VOICES；依赖 VoicePicker；依赖 SettingsControls 的 Block/OptionRow/TextField/SectionProps
- * [OUTPUT]: 导出 SettingsDialog 分区与 dialogSettings（补齐缺省字段）
+ * [INPUT]: 依赖 lib/api 的 DialogSettings/DialogStyle；依赖 lib/ai 的 llmReady；依赖 lib/dialog 的 DIALOG_VOICES；依赖 VoicePicker；依赖 SettingsControls 的 Block/Check/OptionRow/TextField/SectionProps
+ * [OUTPUT]: 导出 SettingsDialog 分区与 dialogSettings（补齐缺省字段，含 prep / director）
  * [POS]: 设置页「AI 对谈」分区：AI 主持人的名字与音色、主持风格（预设可改提示词、可新建删除，至少留一个）、
- *        豆包 Key（留空沿用 设置 › 转写 里豆包的 Key）。录制台的「AI 对谈」舞台读同一份设置，那里只换风格和音色
+ *        备课与后台导演开关（借用 设置 › AI 默认大模型）、豆包 Key（留空沿用 设置 › 转写 里豆包的 Key）。
+ *        录制台的「AI 对谈」舞台读同一份设置，那里只换风格和音色
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import type { DialogSettings, DialogStyle, Settings } from "../lib/api";
+import { llmReady } from "../lib/ai";
 import { DIALOG_VOICES } from "../lib/dialog";
 import { VoicePicker } from "./VoicePicker";
-import { Block, OptionRow, type SectionProps, TextField } from "./SettingsControls";
+import { Block, Check, OptionRow, type SectionProps, TextField } from "./SettingsControls";
 
-/** 旧设置没有 dialog 字段时的兜底（真正的默认预设由后端给出） */
+/** 旧设置没有 dialog 或 prep/director 字段时的兜底（真正的默认预设由后端给出） */
 export function dialogSettings(settings: Settings): DialogSettings {
-	const fallback: DialogSettings = { botName: "小泊", voice: DIALOG_VOICES[0].id, style: "", styles: [], key: "" };
+	const fallback: DialogSettings = {
+		botName: "小泊",
+		voice: DIALOG_VOICES[0].id,
+		style: "",
+		styles: [],
+		key: "",
+		prep: true,
+		director: true,
+	};
 	return { ...fallback, ...settings.dialog };
 }
 
@@ -68,6 +78,24 @@ export function SettingsDialog({ settings, save }: SectionProps) {
 				<button type="button" className="secondary small" onClick={addStyle}>
 					新建风格
 				</button>
+			</Block>
+
+			<Block title="备课与后台导演" desc="借用 设置 › AI 里配好的大模型给豆包「当大脑」：不拖慢实时接话，让追问更有深度。没配大模型时自动跳过。">
+				<Check
+					checked={dialog.prep}
+					onChange={(prep) => set({ prep })}
+					label="开录前先备课"
+					note="点「开始对谈」后多等十几秒，结合主题、播客定位与这档播客往期文稿，生成 3–5 条主线、深问题与避坑点放进人设。"
+				/>
+				<Check
+					checked={dialog.director}
+					onChange={(director) => set({ director })}
+					label="对谈中导演提词"
+					note="每次你说完一段，后台大模型读一遍文稿决定深挖、换题或呼应前文，悄悄更新人设不影响实时响应。"
+				/>
+				{!llmReady(settings) && (
+					<p className="s-hint">当前还没有可用的大模型：去 设置 › AI 配好 DeepSeek 或连接 Claude / Codex 后会自动生效。</p>
+				)}
 			</Block>
 
 			<Block title="豆包 API Key" desc="用的是豆包「端到端实时语音大模型」（全双工），按用量计费。">

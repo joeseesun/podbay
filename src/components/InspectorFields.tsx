@@ -70,13 +70,17 @@ interface SliderProps {
 	onChange: (value: number) => void;
 	/** 双击标签复位到这个值 */
 	resetTo?: number;
+	/** 拉到最小值时显示的别名（如「静音」），此时隐藏单位 */
+	minLabel?: string;
 	title?: string;
 	disabled?: boolean;
 }
 
 /** 滑块 + 数值框：拖滑块粗调，数值框直接输入精确值（回车或失焦生效，超出范围自动夹住） */
-export function SliderField({ label, value, min, max, step, unit, digits = 1, onChange, resetTo, title, disabled = false }: SliderProps) {
+export function SliderField({ label, value, min, max, step, unit, digits = 1, onChange, resetTo, minLabel, title, disabled = false }: SliderProps) {
 	const [draft, setDraft] = useState<string | null>(null);
+	const clamped = Math.min(max, Math.max(min, value));
+	const atMinLabel = Boolean(minLabel) && clamped <= min;
 	const clamp = (next: number) => Math.min(max, Math.max(min, next));
 	const commitDraft = () => {
 		if (draft === null) return;
@@ -98,7 +102,7 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 				min={min}
 				max={max}
 				step={step}
-				value={clamp(value)}
+				value={clamped}
 				disabled={disabled}
 				aria-label={label}
 				onChange={onChange}
@@ -108,10 +112,13 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 				<input
 					type="text"
 					inputMode="decimal"
-					value={draft ?? value.toFixed(digits)}
+					value={draft ?? (atMinLabel ? minLabel : clamped.toFixed(digits))}
 					disabled={disabled}
 					aria-label={`${label}（${unit}）`}
-					onFocus={(event) => event.currentTarget.select()}
+					onFocus={(event) => {
+						if (atMinLabel) setDraft(String(clamped));
+						event.currentTarget.select();
+					}}
 					onChange={(event) => setDraft(event.target.value)}
 					onBlur={commitDraft}
 					onKeyDown={(event) => {
@@ -119,7 +126,7 @@ export function SliderField({ label, value, min, max, step, unit, digits = 1, on
 						if (event.key === "Escape") setDraft(null);
 					}}
 				/>
-				<span>{unit}</span>
+				{(!atMinLabel || draft !== null) && <span>{unit}</span>}
 			</label>
 		</div>
 	);
