@@ -29,14 +29,14 @@ const base: BarFacts = {
 const step = { step: "transcribe" as const, label: "转写", index: 3, total: 5, message: "" };
 
 describe("deriveBar", () => {
-	it("剪辑台按阶段依次给出唯一主动作", () => {
-		expect(deriveBar({ ...base, voiceTracks: 0 }, actions).primary?.label).toBe("导入音频");
-		expect(deriveBar(base, actions).primary?.label).toBe("转写文稿");
-		expect(deriveBar({ ...base, transcribing: 43 }, actions)).toMatchObject({ status: "转写 43%", primary: { label: "取消" } });
-		expect(deriveBar({ ...base, transcribed: true, pending: 27 }, actions)).toMatchObject({ status: "27 条建议待审", primary: { label: "开始审阅" } });
-		expect(deriveBar({ ...base, transcribed: true, trimmed: 192 }, actions)).toMatchObject({ status: "已精简 03:12", primary: { label: "去发布" } });
+	it("剪辑台常态留白，不与右侧栏和空状态卡片重复放按钮", () => {
+		expect(deriveBar({ ...base, voiceTracks: 0 }, actions)).toEqual({ status: "", primary: null });
+		expect(deriveBar(base, actions)).toEqual({ status: "", primary: null });
+		expect(deriveBar({ ...base, transcribed: true, pending: 27 }, actions)).toEqual({ status: "", primary: null });
+		expect(deriveBar({ ...base, transcribed: true, trimmed: 192 }, actions)).toEqual({ status: "", primary: null });
 	});
-	it("流水线在跑时显示步骤与进度，停下时给出重试或继续", () => {
+	it("转写与流水线进行中或停住时才显示状态与全局控制", () => {
+		expect(deriveBar({ ...base, transcribing: 43 }, actions)).toMatchObject({ status: "转写 43%", primary: { label: "取消" } });
 		expect(deriveBar({ ...base, pipeline: { ...step, state: "running", progress: 42 } }, actions)).toMatchObject({
 			status: "流水线 3/5 · 转写 42%",
 			primary: { label: "取消" },
@@ -50,10 +50,10 @@ describe("deriveBar", () => {
 		expect(deriveBar({ ...base, pipeline: { ...step, state: "cancelled", progress: null } }, actions).primary?.label).toBe("继续");
 		expect(deriveBar({ ...base, stage: "record", recording: true, pipeline: { ...step, state: "running", progress: 1 } }, actions).status).toBe("正在录音");
 	});
-	it("录制台不在标题栏放主动作；发布台在成片页时不重复导出按钮", () => {
-		expect(deriveBar({ ...base, stage: "record", recording: false }, actions)).toEqual({ status: "准备就绪", primary: null });
+	it("录制台未开录与发布台右侧均留白", () => {
+		expect(deriveBar({ ...base, stage: "record", recording: false }, actions)).toEqual({ status: "", primary: null });
 		expect(deriveBar({ ...base, stage: "record", recording: true }, actions)).toEqual({ status: "正在录音", primary: null });
-		expect(deriveBar({ ...base, stage: "publish", onAudioItem: true }, actions).primary).toBeNull();
-		expect(deriveBar({ ...base, stage: "publish" }, actions).primary?.label).toBe("导出成片");
+		expect(deriveBar({ ...base, stage: "publish", onAudioItem: true }, actions)).toEqual({ status: "", primary: null });
+		expect(deriveBar({ ...base, stage: "publish" }, actions)).toEqual({ status: "", primary: null });
 	});
 });

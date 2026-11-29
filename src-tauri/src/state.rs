@@ -1,9 +1,9 @@
 /**
  * [INPUT]: 依赖 store 的 load/save/now；依赖 podcast_core 的 Project、Timeline、Mixer、AudioAsset、EnergyEnvelope；依赖本地 player/recorder/retro/settings/store/tasks 与 tauri 的 AppHandle
- * [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频资产池、回溯缓冲 Retro、录音/播放会话与试听模式 Monitor
+ * [OUTPUT]: 导出 AppState、Loaded 与 ProjectView，维护项目缓存、音频资产池、回溯缓冲 Retro、录音/播放会话、试听模式 Monitor 及本机助手模型持久化方法（remember_agent_model / sync_working_agent_model）
  * [POS]: 已打开节目的内存真相。update / mutate 都经 commit 落盘；commit 是回写 Project 的唯一入口，
- *        收到空 show_id 时保留原归属（keep_show_id），前端漏传字段不会把节目踢回默认节目。
- *        试听模式（成片/原声/被拿掉的声音）只进播放器的混音器；导出走 build_mixer，固定听成片
+ *        收到空 show_id 或空 cover_copy 时沿用既有值（keep_show_id / keep_cover_copy），前端撤销或局部提交不会丢失归属或 AI 文案缓存；
+ *        另持有进行中的流式视频导出槽位 video_exports。试听模式（成片/原声/被拿掉的声音）只进播放器的混音器；导出走 build_mixer，固定听成片
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use std::collections::HashMap;
@@ -62,6 +62,10 @@ pub struct AppState {
     /// 正在进行的「和 AI 对谈」
     pub dialog: Mutex<Option<crate::dialog::Handle>>,
     pub tasks: Tasks,
+    /// 进行中的流式视频导出会话
+    pub video_exports: Mutex<HashMap<String, crate::video_export::ActiveExport>>,
+    /// 进行中的极速视频合成会话
+    pub turbo_exports: Mutex<HashMap<String, crate::video_turbo::TurboJob>>,
     speed_lock: Mutex<()>,
     /// 播放器当前的试听模式。不落盘：重开节目回到成片
     monitor: Mutex<Monitor>,
@@ -84,6 +88,8 @@ impl AppState {
             follower: Mutex::new(None),
             dialog: Mutex::new(None),
             tasks: Tasks::default(),
+            video_exports: Mutex::new(HashMap::new()),
+            turbo_exports: Mutex::new(HashMap::new()),
             speed_lock: Mutex::new(()),
             monitor: Mutex::new(Monitor::Product),
         })
@@ -91,6 +97,47 @@ impl AppState {
 
     pub fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
+    }
+
+    /// 把本机助手调通的实际模型与最新模型列表写回 settings.json，避免重启后再从报错模型开始试
+    pub fn remember_agent_model(
+        &self,
+        agent_id: &str,
+        model: &str,
+        models: Option<Vec<crate::settings::AgentModel>>,
+    ) {
+        let mut guard = self.settings.lock().unwrap();
+        let Some(conn) = guard.agents.iter_mut().find(|c| c.id == agent_id) else {
+            return;
+        };
+        let mut changed = false;
+        if let Some(list) = models
+            && !list.is_empty()
+            && conn.models != list
+        {
+            conn.models = list;
+            changed = true;
+        }
+        if !model.is_empty()
+            && conn.model != model
+            && (conn.models.is_empty() || conn.models.iter().any(|m| m.id == model))
+        {
+            conn.model = model.to_string();
+            changed = true;
+        }
+        if changed {
+            let _ = settings::save(&self.data_dir, &guard);
+        }
+    }
+
+    /// 若当前默认模型指向本机助手且运行中曾自动切到新模型，同步持久化到 settings.json
+    pub fn sync_working_agent_model(&self, settings: &Settings) {
+        if let Some(crate::llm::Target::Agent { agent, .. }) = crate::llm::target(settings)
+            && let Some(working) = crate::llm::working_model(agent)
+            && !working.is_empty()
+        {
+            self.remember_agent_model(agent, &working, None);
+        }
     }
 
     pub fn root(&self) -> PathBuf {
@@ -261,6 +308,7 @@ impl AppState {
     fn commit(&self, loaded: &mut Loaded, mut project: Project) -> anyhow::Result<()> {
         project.id = loaded.project.id.clone();
         keep_show_id(&mut project, &loaded.project, &loaded.dir);
+        keep_cover_copy(&mut project, &loaded.project);
         project.updated_at = store::now();
         store::save(&loaded.dir, &project)?;
         loaded.project = project;
@@ -383,6 +431,13 @@ fn keep_show_id(incoming: &mut Project, cached: &Project, dir: &Path) {
     } else {
         cached.show_id.clone()
     };
+}
+
+/// 回写的 Project 未携带 cover_copy（如撤销/部分更新）时，沿用已生成的封面文案缓存
+fn keep_cover_copy(incoming: &mut Project, cached: &Project) {
+    if incoming.cover_copy.is_none() {
+        incoming.cover_copy = cached.cover_copy.clone();
+    }
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 serde 序列化；依赖 enhance::{EnhanceOptions, EnhanceReport} 作为说话人的美化处方与每次录音的实测结果
- * [OUTPUT]: 导出 Project、Take、Track、TrackKind、VoiceClip、PartSource、Clip、Word、Span、PauseRule、Marker、Placement 等节目数据模型与 MUTE_DB、db_to_gain
+ * [OUTPUT]: 导出 Project、Take、Track、TrackKind、VoiceClip、PartSource、Clip、Word、Span、PauseRule、Marker、Placement、CoverCopy、CoverCopyOption、HighlightClip 等节目数据模型与 MUTE_DB、db_to_gain
  * [POS]: podcast-core 的节目文件（project.json）结构真相。三个概念各管一件事：
  *        Take = 一次录音或导入的人声文件，带文稿与降噪结果，原始录音永不改写；
  *        Track = 时间线上的一行，带名字、音量、静音与美化处方；任何一行都能同时放录音片段与音乐片段（TrackKind 只是新建时的默认用途）；
@@ -314,6 +314,31 @@ pub struct Marker {
     pub kind: MarkerKind,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CoverCopyOption {
+    pub title: String,
+    pub subtitle: String,
+    pub tag: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HighlightClip {
+    pub title: String,
+    pub start: f64,
+    pub end: f64,
+    pub quote: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CoverCopy {
+    pub options: Vec<CoverCopyOption>,
+    pub highlights: Vec<HighlightClip>,
+    pub generated_at: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Project {
@@ -330,6 +355,9 @@ pub struct Project {
     pub pause_rule: PauseRule,
     pub master_gain_db: f32,
     pub show_notes: Option<String>,
+    /// AI 基于逐字稿生成并持久化的封面文案候选与推荐高光切片
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_copy: Option<CoverCopy>,
     /// Teleprompter text read while recording.
     pub script: String,
     /// User-placed chapters, highlight bookmarks and edit TODOs.
@@ -352,6 +380,7 @@ impl Default for Project {
             pause_rule: PauseRule::default(),
             master_gain_db: 0.0,
             show_notes: None,
+            cover_copy: None,
             script: String::new(),
             markers: Vec::new(),
             show_id: String::new(),

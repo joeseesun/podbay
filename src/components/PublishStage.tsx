@@ -1,28 +1,31 @@
 /**
- * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、Panels 的 ExportPanel 与 NotesPanel、PosterStudio、lib/{api,format,poster,stores,timeline,voiceprint}；依赖 ui/ 的 Checkbox
- * [OUTPUT]: 导出 PublishStage 发布台组件与 PublishItem 类型
- * [POS]: 工作台第三台（DESIGN.md §6）。统一持有当前封面草稿与音频导出配置，使「封面与海报」「成片与字幕（自动嵌入 ID3 封面/元数据）」与左栏「一键导出发布包」完全同步
+ * [INPUT]: 依赖 @tauri-apps/plugin-dialog、@tauri-apps/plugin-opener、Panels 的 ExportPanel 与 NotesPanel、PosterStudio、VideoStudio、lib/{ai,api,format,poster,stores,timeline,voiceprint}；依赖 ui/ 的 Checkbox
+ * [OUTPUT]: 导出 PublishStage 发布台组件与 PublishItem 类型（含 audio / notes / poster / video）
+ * [POS]: 工作台第三台（DESIGN.md §6）。统一持有当前封面草稿、AI 封面文案/高光切片缓存与音频导出配置，使「封面与海报」「分享视频」「音频成片（自动嵌入 ID3 封面/元数据）」与左栏默认收起的「一键导出发布包」完全同步
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type CoverLayout, type CoverStyle, type ExportOptions, type Project, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
+import { api, type CoverCopyOption, type CoverLayout, type CoverStyle, type ExportOptions, type Project, type Settings, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
+import { llmReady } from "../lib/ai";
 import { duration } from "../lib/format";
 import { COVER_LAYOUTS, renderPosterDataUrl, THEMES } from "../lib/poster";
 import { onTask, runningTask, tasks, useStore } from "../lib/stores";
 import { isVoice } from "../lib/timeline";
 import { DEFAULT_VOICEPRINT_STYLE } from "../lib/voiceprint";
-import { IconDownload, IconFileText, IconFolder, IconImage } from "./Icons";
+import { IconDownload, IconFileText, IconFolder, IconImage, IconVideo } from "./Icons";
 import { ExportPanel, NotesPanel } from "./Panels";
 import { type CoverDraft, PosterStudio } from "./PosterStudio";
+import { VideoStudio } from "./VideoStudio";
 import { Checkbox } from "../ui/Checkbox";
 
-export type PublishItem = "audio" | "notes" | "poster";
+export type PublishItem = "audio" | "notes" | "poster" | "video";
 
 interface Props {
 	project: Project;
 	timeline: Timeline;
+	settings: Settings | null;
 	item: PublishItem;
 	notesBusy: boolean;
 	onItem: (item: PublishItem) => void;
@@ -33,7 +36,7 @@ interface Props {
 	onNotesError: (error: unknown) => void;
 }
 
-export function PublishStage({ project, timeline, item, notesBusy, onItem, commit, onSeek, onInfo, onError, onNotesError }: Props) {
+export function PublishStage({ project, timeline, settings, item, notesBusy, onItem, commit, onSeek, onInfo, onError, onNotesError }: Props) {
 	const [show, setShow] = useState<Show | null>(null);
 	const [vpFeatures, setVpFeatures] = useState<VoiceprintFeatures | null>(null);
 	const [embedCover, setEmbedCover] = useState(true);
@@ -55,10 +58,14 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 		transcript: false,
 	});
 	const [bundling, setBundling] = useState(false);
+	const [bundleOpen, setBundleOpen] = useState(false);
 	const [lastBundlePath, setLastBundlePath] = useState<string | null>(null);
 
 	useStore(tasks);
 	const exporting = runningTask(project.id, "export");
+	const coverCopyBusy = Boolean(runningTask(project.id, "cover-copy"));
+	const aiReady = Boolean(settings && llmReady(settings));
+	const autoCopyTriedRef = useRef<Set<string>>(new Set());
 
 	const trackSpeakers = useMemo(
 		() =>
@@ -191,6 +198,36 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 	const hasNotes = Boolean(project.showNotes?.trim());
 	const hasTranscript = project.takes.some((take) => take.words.length > 0);
 
+	// 已配 AI 且有逐字稿时，首次进入发布台静默提炼封面文案与高光切片；结果落盘于 project.coverCopy，不覆盖用户手改文案
+	useEffect(() => {
+		if (!aiReady || !hasTranscript || project.coverCopy || coverCopyBusy) return;
+		if (autoCopyTriedRef.current.has(project.id)) return;
+		autoCopyTriedRef.current.add(project.id);
+		void api.aiCoverCopy(project.id).catch(() => undefined);
+	}, [aiReady, hasTranscript, project.id, project.coverCopy, coverCopyBusy]);
+
+	useEffect(() => {
+		const first = project.coverCopy?.options?.[0];
+		if (!first) return;
+		setCoverDraft((prev) => ({
+			...prev,
+			title: !editedCoverFields.current.has("title") && (prev.title === project.name || !prev.title) ? first.title : prev.title,
+			subtitle: !editedCoverFields.current.has("subtitle") && !prev.subtitle ? first.subtitle : prev.subtitle,
+		}));
+	}, [project.coverCopy, project.name]);
+
+	const applyCoverOption = useCallback((opt: CoverCopyOption) => {
+		setCoverDraft((prev) => ({
+			...prev,
+			title: opt.title,
+			subtitle: opt.subtitle,
+		}));
+	}, []);
+
+	const regenerateCoverCopy = useCallback(() => {
+		void api.aiCoverCopy(project.id).catch(onError);
+	}, [project.id, onError]);
+
 	const exportBundle = async () => {
 		const includeAudio = bundleChecks.audio && hasAudio;
 		const includeCover = bundleChecks.cover;
@@ -241,24 +278,31 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 	const items: Array<{ id: PublishItem; title: string; meta: string; done: boolean; icon: ReactNode }> = [
 		{
 			id: "audio",
-			title: "成片与字幕",
-			meta: hasAudio ? `${duration(timeline.outputDuration)} · 音频、SRT、章节` : "暂无成片音频",
+			title: "音频成片",
+			meta: hasAudio ? "MP3 / M4A · 字幕与章节" : "暂无成片音频",
 			done: hasAudio,
 			icon: <IconDownload size={15} />,
 		},
 		{
-			id: "notes",
-			title: "Show Notes",
-			meta: hasNotes ? "已生成，可编辑或复制" : "基于文稿一键生成文案",
-			done: hasNotes,
-			icon: <IconFileText size={15} />,
-		},
-		{
 			id: "poster",
 			title: "封面与海报",
-			meta: "1:1 封面、3:4 小红书、16:9",
+			meta: "1:1 封面 · 3:4 / 16:9",
 			done: true,
 			icon: <IconImage size={15} />,
+		},
+		{
+			id: "video",
+			title: "分享视频",
+			meta: hasAudio ? "9:16 / 16:9 · 声波字幕 MP4" : "需先有成片音频",
+			done: hasAudio,
+			icon: <IconVideo size={15} />,
+		},
+		{
+			id: "notes",
+			title: "Show Notes",
+			meta: hasNotes ? "已生成，可编辑或复制" : "AI 简介 · 时间轴 · 金句",
+			done: hasNotes,
+			icon: <IconFileText size={15} />,
 		},
 	];
 	const current = items.find((entry) => entry.id === item) ?? items[0];
@@ -295,35 +339,47 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 					</button>
 				))}
 
-				{/* 左栏底部：一键导出发布包 */}
+				{/* 左栏底部：默认收起的一键打包抽屉，避免与当前单页主动作抢视觉焦点 */}
 				<div className="publish-bundle">
-					<p className="publish-caption">一键发布包</p>
-					<div className="bundle-checks">
-						<Checkbox checked={bundleChecks.audio && hasAudio} disabled={!hasAudio} onChange={(on) => setBundleChecks((c) => ({ ...c, audio: on }))} label={<>成片音频（{exportOptions.format.toUpperCase()}）</>} />
-						<Checkbox checked={bundleChecks.cover} onChange={(on) => setBundleChecks((c) => ({ ...c, cover: on }))} label={<>1:1 播客封面 PNG</>} />
-						<Checkbox checked={bundleChecks.notes && hasNotes} disabled={!hasNotes} onChange={(on) => setBundleChecks((c) => ({ ...c, notes: on }))} label={<>Show Notes 文案</>} />
-						<Checkbox checked={bundleChecks.srt && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, srt: on }))} label={<>SRT 字幕</>} />
-						<Checkbox checked={bundleChecks.chapters && chapters > 0} disabled={chapters === 0} onChange={(on) => setBundleChecks((c) => ({ ...c, chapters: on }))} label={<>章节时间轴</>} />
-						<Checkbox checked={bundleChecks.transcript && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, transcript: on }))} label={<>纯文本逐字稿</>} />
-					</div>
 					<button
 						type="button"
-						className="primary bundle-go icon-btn"
-						disabled={bundling || Boolean(exporting)}
-						onClick={() => void exportBundle()}
+						className={`secondary bundle-toggle icon-btn ${bundleOpen ? "on" : ""}`}
+						aria-expanded={bundleOpen}
+						onClick={() => setBundleOpen((openState) => !openState)}
 					>
 						<IconDownload size={14} />
-						{exporting ? `打包中 ${Math.round(exporting.progress * 100)}%` : bundling ? "准备封面…" : "导出发布包"}
+						{exporting ? `打包中 ${Math.round(exporting.progress * 100)}%` : "一键导出发布包"}
 					</button>
+					{bundleOpen && (
+						<div className="bundle-drawer">
+							<div className="bundle-checks">
+								<Checkbox checked={bundleChecks.audio && hasAudio} disabled={!hasAudio} onChange={(on) => setBundleChecks((c) => ({ ...c, audio: on }))} label={<>音频母带（{exportOptions.format.toUpperCase()}）</>} />
+								<Checkbox checked={bundleChecks.cover} onChange={(on) => setBundleChecks((c) => ({ ...c, cover: on }))} label={<>1:1 播客封面 PNG</>} />
+								<Checkbox checked={bundleChecks.notes && hasNotes} disabled={!hasNotes} onChange={(on) => setBundleChecks((c) => ({ ...c, notes: on }))} label={<>Show Notes 文案</>} />
+								<Checkbox checked={bundleChecks.srt && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, srt: on }))} label={<>SRT 字幕</>} />
+								<Checkbox checked={bundleChecks.chapters && chapters > 0} disabled={chapters === 0} onChange={(on) => setBundleChecks((c) => ({ ...c, chapters: on }))} label={<>章节时间轴</>} />
+								<Checkbox checked={bundleChecks.transcript && hasTranscript} disabled={!hasTranscript} onChange={(on) => setBundleChecks((c) => ({ ...c, transcript: on }))} label={<>纯文本逐字稿</>} />
+							</div>
+							<button
+								type="button"
+								className="primary bundle-go icon-btn"
+								disabled={bundling || Boolean(exporting)}
+								onClick={() => void exportBundle()}
+							>
+								<IconDownload size={14} />
+								{exporting ? `打包中 ${Math.round(exporting.progress * 100)}%` : bundling ? "准备封面…" : "开始打包导出"}
+							</button>
+						</div>
+					)}
 					{lastBundlePath && (
 						<button type="button" className="ghost small bundle-reveal icon-btn" onClick={() => void revealItemInDir(lastBundlePath)}>
-							<IconFolder size={12} /> 在访达中打开上次发布包
+							<IconFolder size={12} /> 打开上次发布包
 						</button>
 					)}
 				</div>
 			</nav>
 
-			<section className={`publish-main ${item === "poster" ? "is-studio" : ""}`} aria-label={current.title}>
+			<section className={`publish-main ${item === "poster" || item === "video" ? "is-studio" : ""}`} aria-label={current.title}>
 				{item === "poster" ? (
 					<PosterStudio
 						project={project}
@@ -331,7 +387,28 @@ export function PublishStage({ project, timeline, item, notesBusy, onItem, commi
 						show={show}
 						vpFeatures={vpFeatures}
 						draft={coverDraft}
+						coverCopy={project.coverCopy ?? null}
+						coverCopyBusy={coverCopyBusy}
+						aiReady={aiReady}
+						onApplyCopyOption={applyCoverOption}
+						onRegenerateCopy={regenerateCoverCopy}
 						onPatch={patchCover}
+						onInfo={onInfo}
+						onError={onError}
+					/>
+				) : item === "video" ? (
+					<VideoStudio
+						project={project}
+						timeline={timeline}
+						show={show}
+						vpFeatures={vpFeatures}
+						draft={coverDraft}
+						coverCopy={project.coverCopy ?? null}
+						coverCopyBusy={coverCopyBusy}
+						aiReady={aiReady}
+						onApplyCopyOption={applyCoverOption}
+						onRegenerateCopy={regenerateCoverCopy}
+						onOpenPosterStudio={() => onItem("poster")}
 						onInfo={onInfo}
 						onError={onError}
 					/>

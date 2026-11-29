@@ -1,0 +1,307 @@
+/*
+ * [INPUT]: 依赖 styles/tokens.css 的设计令牌与 styles/publish.css 的检查器视觉语言
+ * [OUTPUT]: 发布台「分享视频」双栏工作室（VideoStudio）全套布局、严格不溢出自适应画布容器与底部固定导出栏样式
+ * [POS]: 分享视频专属视觉层，由 src/styles.css 引入；左侧画布通过绝对定界盒约束 9:16 竖屏完全可见，右侧检查器分区滚动 + 底部固定主动作
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+
+.video-studio {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 336px;
+	flex: 1;
+	min-height: 0;
+}
+
+.video-stage {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	min-height: 0;
+	padding: 14px 20px 16px;
+	background: var(--bg);
+}
+
+.video-stage-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex: none;
+}
+
+.video-stage-meta {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+}
+
+.video-safe-toggle {
+	flex: none;
+	padding-left: 10px;
+	border-left: 1px solid var(--line);
+}
+
+/* 通过 position: relative + inset 绝对定界盒确保 9:16 竖屏在任何窗口高度都完整缩放不遮挡 */
+.video-canvas-wrap {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.video-canvas-inner {
+	position: absolute;
+	inset: 8px 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.video-canvas {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+	width: auto;
+	height: auto;
+	object-fit: contain;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	box-shadow: var(--shadow-lg), 0 18px 40px -24px rgba(0, 0, 0, 0.22);
+}
+
+.video-transport {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--panel);
+}
+
+.video-play-btn {
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	flex: none;
+}
+
+.video-time {
+	font-size: 11.5px;
+	min-width: 40px;
+	text-align: center;
+}
+
+.video-export-progress {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.video-export-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.video-progress-track {
+	height: 5px;
+	border-radius: 999px;
+	background: var(--raise);
+	overflow: hidden;
+}
+
+.video-progress-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--accent);
+	transition: width 120ms linear;
+}
+
+/* 右侧检查器：滚动参数区 + 固定底部主按钮 */
+.video-inspector {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	overflow: hidden;
+	border-left: 1px solid var(--line);
+	background: var(--panel);
+}
+
+.video-inspector-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 16px;
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+
+.video-inspector-foot {
+	flex: none;
+	padding: 12px 16px;
+	border-top: 1px solid var(--line);
+	background: var(--panel);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.video-export-cta {
+	width: 100%;
+	height: 38px;
+	justify-content: center;
+	font-weight: 600;
+}
+
+.video-reveal {
+	width: 100%;
+	justify-content: center;
+	color: var(--muted);
+}
+
+.video-slice-pills,
+.video-copy-pills {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.video-slice-pills .chip,
+.video-copy-pills .chip {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.video-range-inputs {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.video-template-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+}
+
+.video-template-card {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 9px 8px;
+	border: 1px solid var(--line-2);
+	border-radius: var(--radius);
+	background: var(--panel-2);
+	text-align: left;
+	white-space: normal;
+}
+
+.video-template-card:hover:not(.active) {
+	border-color: var(--line-strong);
+}
+
+.video-template-card.active {
+	border-color: var(--text-strong);
+	box-shadow: 0 0 0 1px var(--text-strong);
+}
+
+.video-template-card strong {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-strong);
+}
+
+.video-template-card span {
+	font-size: 10.5px;
+	line-height: 1.3;
+	color: var(--muted);
+}
+
+.video-long-tip {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: var(--radius-sm);
+	background: var(--raise);
+	font-size: 11px;
+	line-height: 1.4;
+	color: var(--muted);
+}
+
+.video-switch-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.video-switch-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	font-size: 12px;
+}
+
+.video-style-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 7px 10px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--line-2);
+	background: var(--panel-2);
+	font-size: 12px;
+}
+
+.video-style-info {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.video-style-dot {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid currentColor;
+	flex: none;
+}
+
+.video-lufs-seg {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.video-lufs-seg button {
+	padding: 4px 6px;
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.tiny-text {
+	font-size: 11px;
+	margin: 0;
+}
+
+@media (max-width: 1120px) {
+	.video-studio {
+		grid-template-columns: minmax(0, 1fr) 292px;
+	}
+}

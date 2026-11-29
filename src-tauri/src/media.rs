@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 podcast_core::ffmpeg、mixer、wav；依赖 crate::recorder::RawTake 与 store::new_id；依赖 base64 解码封面 PNG
- * [OUTPUT]: 导出 import_voice、import_music、drift_effective_rate、finalize_take、ExportOptions、decode_png_base64、format_supports_cover、build_export_args 与 export_audio
+ * [OUTPUT]: 导出 import_voice、import_music、drift_effective_rate、finalize_take、ExportOptions、decode_png_base64、format_supports_cover、build_export_args、loudnorm_filter 与 export_audio
  * [POS]: 音频解码导入、多麦时钟漂移校准与两遍 EBU R128 母带导出层；导出 mp3 / m4a / flac 时自动写入标题、主播、播客专辑与内嵌 1:1 封面图
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -307,12 +307,13 @@ fn stat(stats: &Value, key: &str) -> Option<f64> {
 
 /// Two-pass EBU R128 normalisation in linear mode, so the whole episode gets
 /// one gain change instead of a pumping dynamic one.
-fn loudnorm_filter(
+pub(crate) fn loudnorm_filter(
     ffmpeg_path: &Path,
     input: &Path,
     target: f32,
+    true_peak: f32,
 ) -> anyhow::Result<Option<String>> {
-    let measure = format!("loudnorm=I={target}:TP=-1.5:LRA=11:print_format=json");
+    let measure = format!("loudnorm=I={target}:TP={true_peak}:LRA=11:print_format=json");
     let stderr = ffmpeg::run(
         ffmpeg_path,
         [
@@ -341,7 +342,7 @@ fn loudnorm_filter(
         return Ok(None);
     }
     Ok(Some(format!(
-        "loudnorm=I={target}:TP=-1.5:LRA=11:measured_I={i}:measured_TP={tp}:measured_LRA={lra}:measured_thresh={thresh}:offset={offset}:linear=true"
+        "loudnorm=I={target}:TP={true_peak}:LRA=11:measured_I={i}:measured_TP={tp}:measured_LRA={lra}:measured_thresh={thresh}:offset={offset}:linear=true"
     )))
 }
 
@@ -381,7 +382,7 @@ pub fn export_audio(
         let mut filters = Vec::new();
         if options.normalize {
             progress(0.62, "测量响度");
-            if let Some(filter) = loudnorm_filter(ffmpeg_path, &mix, options.target_lufs)? {
+            if let Some(filter) = loudnorm_filter(ffmpeg_path, &mix, options.target_lufs, -1.5)? {
                 filters.push(filter);
             }
         }

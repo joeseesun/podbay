@@ -8,7 +8,7 @@ src/apple_iso.rs: macOS 系统级 Apple AUSoundIsolation（aufx/vois/appl）离�
 src/gate.rs: 基于 RNNoise VAD + dB 域平滑前瞻的非语音间隙残余底噪门限（420 ms 长保持 + 320 ms 柔和释放 + −72..−74 dBFS 止步下限保护尾音，仅在强力去背景模式串联，过滤 10–20 ms 孤立瞬态敲击）
 src/leveler.rs: 语音感知 + 停顿锁定纯 Rust 电平骑手（温和修正 ±5 dB 音量起伏，句尾停顿期锁住末尾增益 ≥ 500 ms 再平滑过渡，杜绝尾音淡出与静音抽吸）
 src/speed.rs: 整轨非破坏性倍速原语（0.5x–2.0x 规整、cache_key/filename、FFmpeg atempo / 纯 Rust WSOLA 离线渲染）
-src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、锁定 locked、非破坏性倍速 speed、美化处方）、VoiceClip（Take 放在行上的一段，含 muted、length_at/end_at，start 为录音时间）、音乐 Clip（含 muted/length_at/end_at，start 为成片时间）、MUTE_DB(-60 dB 以下归零) 与 db_to_gain、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）；place_take 放新录音时把它占的时间从手动剪切里扣掉（补录要能被听到）
+src/model.rs: 节目数据模型：Take（一次录音：素材、文稿、处理结果）、Track（一行：名字、音量、静音、锁定 locked、非破坏性倍速 speed、美化处方）、VoiceClip（Take 放在行上的一段，含 muted、length_at/end_at，start 为录音时间）、音乐 Clip（含 muted/length_at/end_at，start 为成片时间）、CoverCopy（AI 自动提炼封面文案选项与高光切片缓存）、MUTE_DB(-60 dB 以下归零) 与 db_to_gain、停顿规则与章节标记；Project::place_take 负责录音落点（指定行 → 同名行 → 新行）；place_take 放新录音时把它占的时间从手动剪切里扣掉（补录要能被听到）
 src/timeline.rs: 非破坏性编辑决策表（EDL）计算与剪辑/录音时间双向映射；merged_words 经 VoiceClip 与 Track::effective_speed 把 Take 的字映射到时间轴
 src/mixer.rs: 48 kHz 实时多轨混音器，内置 10 ms 剪辑交叉淡化与背景音乐侧链人声闪避；支持 Track::speed 优先走变速缓存（缺省平滑回退原速）；Monitor 试听模式（成片 / 同响度原声 / 被拿掉的声音），导出固定成片；任何一行都可同时有录音片段（进人声总线，按 VoiceClip 选素材、支持单段 muted/MUTE_DB 真静音、乘片段音量与淡入淡出）与音乐片段（进音乐总线、支持单段 muted/MUTE_DB、按这一行闪避）；只看静音与音量，没有独奏与声像
 src/stretch.rs: 纯 Rust WSOLA 变速不变调立体声时间伸缩器，支撑 0.5x–2.5x 清晰人声倍速播放

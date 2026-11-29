@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 react 与 lib/{api,format,stores} 与 Icons；依赖 ui/ 的 Slider
  * [OUTPUT]: 导出 TransportBar 底部三段居中式精密播控与立体声电平表组件
- * [POS]: Editor 底部播控条，集中管理时间线抽屉开关、居中播控仪表簇、WSOLA 倍速直选菜单、立体声主电平与总音量
+ * [POS]: Editor 底部播控条，集中管理时间线抽屉开关（showTimelineToggle 可隐藏，Show Notes 核对时间戳时复用）、居中播控仪表簇、WSOLA 倍速直选菜单、立体声主电平与总音量
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +18,7 @@ interface Props {
 	timeline: Timeline;
 	masterGainDb: number;
 	timelineOpen: boolean;
+	showTimelineToggle?: boolean;
 	onTogglePlay: () => void;
 	onSeek: (time: number) => void;
 	onSetSpeed: (speed: number) => void;
@@ -49,6 +50,7 @@ export function TransportBar({
 	timeline,
 	masterGainDb,
 	timelineOpen,
+	showTimelineToggle = true,
 	onTogglePlay,
 	onSeek,
 	onSetSpeed,
@@ -83,15 +85,17 @@ export function TransportBar({
 	return (
 		<footer className="transport">
 			<div className="transport-left">
-				<button
-					type="button"
-					className={`ghost small icon-btn ${timelineOpen ? "active" : ""}`}
-					onClick={onToggleTimeline}
-					title="展开/收起波形时间线 (⌘J)"
-				>
-					<IconWaveform size={13} />
-					时间线
-				</button>
+				{showTimelineToggle && (
+					<button
+						type="button"
+						className={`ghost small icon-btn ${timelineOpen ? "active" : ""}`}
+						onClick={onToggleTimeline}
+						title="展开/收起波形时间线 (⌘J)"
+					>
+						<IconWaveform size={13} />
+						时间线
+					</button>
+				)}
 				{original > 0 && (
 					<span className="muted small-text mono transport-delta">
 						{clock(timeline.voiceDuration)}

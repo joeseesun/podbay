@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 @tauri-apps/api/core 的 invoke；与 src-tauri/{commands,record_commands,show_commands,pipeline,recorder,soundcheck,clap_align}.rs 及 podcast_core 模型字段一一对应（camelCase）
- * [OUTPUT]: 导出全套前端数据类型（Project、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、Take、VoiceClip、PartSource、Settings、PipelineRecord、VoiceprintFeatures、录制与拍手对齐载荷等）、api IPC 调用表与 errorText 工具
+ * [OUTPUT]: 导出全套前端数据类型（Project、CoverCopy、CoverCopyOption、HighlightClip、Show、ShowLibrary、CoverStyle、VoiceTimbre、EnhanceOptions、EnhanceReport、MonitorMode、Take、VoiceClip、PartSource、Settings、PipelineRecord、VoiceprintFeatures、视频导出载荷等）、api IPC 调用表与 errorText 工具
  * [POS]: 前后端 IPC 边界的唯一契约文件，供各组件与 store 调用，由 devMock.ts 在浏览器开发环境提供替身
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -110,6 +110,25 @@ export interface Marker {
 
 export type ShowNotesStyle = "xiaoyuzhou" | "deep" | "social" | "brief";
 
+export interface CoverCopyOption {
+	title: string;
+	subtitle: string;
+	tag: string;
+}
+
+export interface HighlightClip {
+	title: string;
+	start: number;
+	end: number;
+	quote: string;
+}
+
+export interface CoverCopy {
+	options: CoverCopyOption[];
+	highlights: HighlightClip[];
+	generatedAt: string;
+}
+
 export interface Project {
 	version: number;
 	id: string;
@@ -123,6 +142,8 @@ export interface Project {
 	pauseRule: PauseRule;
 	masterGainDb: number;
 	showNotes: string | null;
+	/** AI 自动提炼的封面文案选项与高光切片 */
+	coverCopy?: CoverCopy | null;
 	script: string;
 	markers: Marker[];
 	/** 所属节目（Show）的 id。旧数据为空串，后端迁移时归入默认节目 */
@@ -780,12 +801,98 @@ export const api = {
 		invoke<string>("ai_compose", { kind, instruction, current }),
 	aiShowNotes: (projectId: string, style?: ShowNotesStyle) =>
 		invoke<string>("ai_show_notes", { projectId, style: style ?? null }),
+	aiCoverCopy: (projectId: string) => invoke<string>("ai_cover_copy", { projectId }),
 	enhanceTrack: (projectId: string, trackId: string, options: EnhanceOptions) =>
 		invoke<string>("enhance_track", { projectId, trackId, options }),
 	exportAudio: (projectId: string, options: ExportOptions) => invoke<string>("export_audio", { projectId, options }),
 	exportPublishBundle: (request: PublishBundleRequest) => invoke<string>("export_publish_bundle", { request }),
 	exportTranscript: (projectId: string, path: string, format: "srt" | "vtt" | "txt" | "md" | "chapters") =>
 		invoke<string>("export_transcript", { projectId, path, format }),
+	videoEnvelope: (projectId: string, startSec: number, endSec: number, fps: number) =>
+		invoke<number[]>("video_envelope", { projectId, startSec, endSec, fps }),
+	videoExportStatic: (request: {
+		projectId: string;
+		path: string;
+		startSec: number;
+		endSec: number;
+		posterPngBase64: string;
+		normalize: boolean;
+		targetLufs: number;
+		title?: string;
+		artist?: string;
+		album?: string;
+	}) => invoke<string>("video_export_static", { request }),
+	videoExportStart: (request: {
+		projectId: string;
+		path: string;
+		width: number;
+		height: number;
+		fps: number;
+		startSec: number;
+		endSec: number;
+		normalize: boolean;
+		targetLufs: number;
+		title?: string;
+		artist?: string;
+		album?: string;
+	}) =>
+		invoke<{ jobId: string; totalFrames: number; duration: number; envelope: number[]; encoder: string }>("video_export_start", { request }),
+	videoExportPush: (jobId: string, rgba: Uint8Array) =>
+		invoke<void>("video_export_push", rgba, { headers: { "x-job-id": jobId } }),
+	videoExportFinish: (jobId: string) => invoke<string>("video_export_finish", { jobId }),
+	videoExportCancel: (jobId: string) => invoke<void>("video_export_cancel", { jobId }),
+	videoTurboStart: (request: {
+		projectId: string;
+		path: string;
+		width: number;
+		height: number;
+		fps: number;
+		startSec: number;
+		endSec: number;
+		normalize: boolean;
+		targetLufs: number;
+		mode: "turbo" | "quality";
+		waveform: {
+			x: number;
+			centerY: number;
+			width: number;
+			maxBarHeight: number;
+			barCount: number;
+			accent: [number, number, number, number];
+			muted: [number, number, number, number];
+		} | null;
+		progress: {
+			x: number;
+			y: number;
+			width: number;
+			accent: [number, number, number, number];
+			track: [number, number, number, number];
+			text: [number, number, number, number];
+		} | null;
+		title?: string;
+		artist?: string;
+		album?: string;
+	}) => invoke<{ jobId: string; totalFrames: number; duration: number; envelope: number[] }>("video_turbo_start", { request }),
+	videoTurboSetBase: (jobId: string, rgba: Uint8Array) =>
+		invoke<void>("video_turbo_set_base", rgba, { headers: { "x-job-id": jobId } }),
+	videoTurboAddSprite: (
+		jobId: string,
+		meta: { startFrame: number; endFrame: number; x: number; y: number; w: number; h: number },
+		rgba: Uint8Array,
+	) =>
+		invoke<void>("video_turbo_add_sprite", rgba, {
+			headers: {
+				"x-job-id": jobId,
+				"x-start-frame": String(meta.startFrame),
+				"x-end-frame": String(meta.endFrame),
+				"x-x": String(Math.round(meta.x)),
+				"x-y": String(Math.round(meta.y)),
+				"x-w": String(Math.round(meta.w)),
+				"x-h": String(Math.round(meta.h)),
+			},
+		}),
+	videoTurboRun: (jobId: string) => invoke<string>("video_turbo_run", { jobId }),
+	videoTurboCancel: (jobId: string) => invoke<void>("video_turbo_cancel", { jobId }),
 	listModels: () => invoke<ModelInfo[]>("list_models"),
 	rescanModels: () => invoke<ModelInfo[]>("rescan_models"),
 	downloadModel: (id: string) => invoke<string>("download_model", { id }),
