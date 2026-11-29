@@ -67,7 +67,7 @@ lib/review.test.ts: 建议队列、接受、拒绝、按类批量单测
 lib/format.ts: 时间码、口语化日期 friendlyDate、深夜问候 isLateNight/studioGreeting、dB 换算与人声轨配色（首轨蓝色，避开朱红）
 lib/format.test.ts: friendlyDate 与 studioGreeting（23 点后深夜问候）单测
 lib/peaks.ts: 波形峰值二进制 IPC 缓存与异步重绘订阅
-components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示
+components/Home.tsx: 节目库：侧栏切换与管理播客（右键与悬停 ⋯ 原生菜单：新建一期、播客设置、原地重命名、复制设置、访达显示、删除；「新播客」只在侧栏问名字）与阶段筛选，列表只含当前播客的节目；新建四卡、继续上次、48×34 声纹画作品墙缩略图（弹窗切画风）、删除进「最近删除」并可撤销；节目列表（悬停出重命名/删除/更多，右键支持跨播客移动）与深夜问候；环境问题只在异常时提示；点播客或新建播客会离开「最近删除」，最近删除里不显示搜索与排序
 components/VoiceprintModal.tsx: 背景纹理缩略图缓存渲染组件 VoiceprintThumb 与 1600px PNG 预览导出弹窗 VoiceprintModal
 components/Editor.tsx: 工作台外壳：持有节目、当前台与全部选中状态（审阅、音乐片段、人声片段、人声行），按「审阅 → 音乐片段 → 人声片段 → 行 → 本期」推导检查器内容；编排录制台、剪辑台（有音轨就展开底时间线）、发布台与概览条；接上 useAutoEnhance（自动补处理）与 useQuickRecord（剪辑台里随时录音）；Esc 一次退一层；推导标题栏状态并注册菜单命令
 components/Icons.tsx: 零依赖线性 SVG 图标集（含对话气泡 IconChat、向左/向右裁 IconTrimLeft/IconTrimRight、目录列表 IconList、静音 IconVolume/IconVolumeOff）
@@ -81,7 +81,7 @@ components/RecordTracks.tsx: 录制台底部音轨区：左边音轨头（色点
 components/PublishStage.tsx: 发布台：左侧单集摘要、发布清单与「一键发布包」勾选导出；统一托管封面草稿与导出配置，使封面工作室、ID3 嵌入封面导出与一键发布包完全同步
 components/PosterStudio.tsx: 播客封面与社媒海报双栏工作室（左侧 1:1 / 3:4 / 16:9 展台与 55px 手机小图实测，右侧 9 版式 SVG 缩略卡 / 8 套色板 + 自定义取色器 / 字体 / 纯色·背景纹理·上传图片底图与柔化遮罩滑块 / 文案检查器），封面草稿托管于 PublishStage，调用 lib/poster 渲染并导出高清 PNG
 components/SettingsShow.tsx: 播客分区：编辑当前播客（Show）的播客名、期号前缀、简介定位、主播、默认封面视觉（8 套预览卡 + 9 种版式）、固定 Show Notes 尾注、口播模板、术语表与「声音标识」四件套；自持 Show，不进 Settings
-components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词；「修改」按选区编辑：几个字一个输入框，长段落换成多行框，新文字落在首字、其余清空；paragraphs 把夹在同一人话中间的短插话（≤3 字词、≤1.5 秒）并进段落，用对方颜色加括号内联
+components/TranscriptView.tsx: 文本驱动剪辑视图，支持 rAF 墨迹跟随高亮（渐进填充 + 滑动底色块 + 跃迁）、隐藏已删字、搜索高亮、章节内联徽章与拖拽选词；「修改」按选区编辑：几个字一个输入框，长段落换成多行框，新文字落在首字、其余清空；paragraphs 把夹在同一人话中间的短插话（≤3 字词、≤1.5 秒）并进段落，用对方颜色加括号内联；删掉的字不决定分段（归到前一个保留字的说话人，停顿只量保留字之间），外放录进又被剔除的 AI 声音不会把用户的话切成一字一段
 components/TranscriptView.test.ts: 分段单测：短插话不另起一段、真正换人仍分段
 components/TranscriptToolbar.tsx: 文稿视图工具条（章节目录开关、字数统计、显示删改/纯享终稿、Aa 所见即所得排版弹层、查找、加标记），仅在有文稿时出现
 components/TranscriptSearch.tsx: 文稿查找替换钩子 useTranscriptSearch 与搜索条

@@ -191,7 +191,11 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		return count;
 	}, [allProjects]);
 
+	/** 点播客、新建播客都回到这档播客的节目列表：在「最近删除」里也要切回来（最近删除不分播客） */
+	const leaveTrash = () => setFilter((current) => (current === "trash" ? "all" : current));
+
 	const switchShow = async (id: string) => {
+		leaveTrash();
 		if (id === currentId) return;
 		try {
 			setLibrary(await api.setCurrentShow(id));
@@ -208,6 +212,7 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 		if (!name) return;
 		try {
 			await api.createShow(name);
+			leaveTrash();
 			await refresh();
 		} catch (failure) {
 			fail(failure);
@@ -523,13 +528,13 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 						) : (
 							<div
 								key={show.id}
-								className={`sidebar-show-row ${show.id === currentId ? "active" : ""}`}
+								className={`sidebar-show-row ${show.id === currentId && filter !== "trash" ? "active" : ""}`}
 								onContextMenu={(event) => showContextMenu(event, show)}
 							>
 								<button
 									type="button"
-									className={`sidebar-nav-item ${show.id === currentId ? "active" : ""}`}
-									aria-current={show.id === currentId ? "true" : undefined}
+									className={`sidebar-nav-item ${show.id === currentId && filter !== "trash" ? "active" : ""}`}
+									aria-current={show.id === currentId && filter !== "trash" ? "true" : undefined}
 									onClick={() => void switchShow(show.id)}
 									onDoubleClick={() => startShowRename(show)}
 								>
@@ -633,15 +638,20 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 					{/* 深夜的一句问候放在节目库，不打扰录制台 */}
 					{isLateNight(new Date()) && <span className="home-greeting muted small-text">夜深了，慢慢说</span>}
 					<div className="spacer" data-tauri-drag-region />
-					<label className="search-field">
-						<IconSearch size={13} />
-						<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索节目" aria-label="搜索节目" />
-					</label>
-					<select className="home-sort" value={sortBy} onChange={(event) => setSortBy(event.target.value as SortKey)} aria-label="排序方式">
-						<option value="updated">最近编辑</option>
-						<option value="name">按名称</option>
-						<option value="duration">按时长</option>
-					</select>
+					{/* 搜索与排序只管节目列表；最近删除里不显示，免得输了没反应 */}
+					{filter !== "trash" && (
+						<>
+							<label className="search-field">
+								<IconSearch size={13} />
+								<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索节目" aria-label="搜索节目" />
+							</label>
+							<select className="home-sort" value={sortBy} onChange={(event) => setSortBy(event.target.value as SortKey)} aria-label="排序方式">
+								<option value="updated">最近编辑</option>
+								<option value="name">按名称</option>
+								<option value="duration">按时长</option>
+							</select>
+						</>
+					)}
 					{info && (
 						<button type="button" className="ghost icon" onClick={() => void revealItemInDir(info.projectsDir)} title="在访达中打开节目目录" aria-label="打开节目目录">
 							<IconFolder size={15} />
