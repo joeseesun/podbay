@@ -4,7 +4,7 @@
 //! [POS]: 「和 AI 对谈」的入口（PRODUCT 新功能，第一期：AI 当主持人、只给主题、豆包端到端实时语音全双工）。
 //!        先连上豆包开好会话再开录，掩盖连接耗时；开录后同时开始放音，两边的 t=0 对齐。
 //!        停止不另设命令：stop_recording 先调 finish 收 AI 音轨，再收麦克风，一次 mutate 放进两行。
-//!        finish 在普通线程里等对谈任务（命令跑在异步运行时里，不能 block_on）；排查日志写 数据目录/logs/dialog.log。
+//!        finish 先 block_in_place 交出工作线程、再在普通线程里等对谈任务（命令跑在异步运行时的工作线程上，直接等会死锁）；排查日志写 数据目录/logs/dialog.log。
 //!        子模块：protocol（事件形状）、speaker（放音即时钟）、session（编排与重连）
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 
@@ -138,9 +138,15 @@ pub fn finish(state: &AppState) -> Option<Finished> {
     let handle = state.dialog.lock().unwrap().take()?;
     state.tap.listen(None);
     let _ = handle.commands.send(Command::Stop);
-    // stop_recording 跑在 Tauri 的异步运行时里，那里不能 block_on（tokio 会 panic，停止就卡死）：换一条普通线程去等
+    // stop_recording 跑在 Tauri 异步运行时的工作线程上。直接 block_on 会 panic；只把等待挪到别的线程也不行：
+    // 对谈任务可能就排在这个工作线程的本地槽里（别的线程偷不走），工作线程一卡，对谈任务永远轮不到 → 停止卡死。
+    // block_in_place 先把这个工作线程手上的任务交给别的线程，再去等
     let task = handle.task;
-    let joined = std::thread::spawn(move || tauri::async_runtime::block_on(task)).join();
+    let wait = move || std::thread::spawn(move || tauri::async_runtime::block_on(task)).join();
+    let joined = match tokio::runtime::Handle::try_current().map(|runtime| runtime.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
+        _ => wait(),
+    };
     let outcome = match joined {
         Ok(Ok(Ok(outcome))) => Ok(outcome),
         Ok(Ok(Err(error))) => Err(format!("{error:#}")),
