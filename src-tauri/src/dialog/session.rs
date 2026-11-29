@@ -159,7 +159,8 @@ pub async fn run(
                         }
                         let Some((socket, id)) = reconnected else {
                             emit(Feed::State { state: "ended", message: Some("重连失败，AI 先离开了；录音还在继续".into()) });
-                            // 不再连，但继续把声音放完、等用户停止
+                            // 不再连：关掉麦克风转发（Tap 那头发送失败即忽略），免得一两个小时的声音堆在内存里；等用户停止
+                            drop(mic);
                             while let Some(command) = commands.recv().await {
                                 if matches!(command, Command::Stop) { break; }
                             }

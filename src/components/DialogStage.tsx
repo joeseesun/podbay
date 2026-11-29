@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 react；依赖 lib/api 的 api 与 Settings；依赖 lib/dialog 的 DIALOG_VOICES、voiceName、DialogFeed；依赖 SettingsDialog 的 dialogSettings；依赖 lib/notify
  * [OUTPUT]: 导出 DialogStage：录制台「AI 对谈」舞台
  * [POS]: RecordStudio 的第四个舞台。准备态：这期聊什么、主持风格、声音（改了直接存进设置），以及戴耳机、Key 的提示；
- *        录音态：AI 与你的一问一答滚动显示（AI 说的话实时出字），状态（AI 在说 / 在听你说 / 重连中）与「让 AI 接话」。
+ *        录音态：AI 与你的一问一答滚动显示（AI 说的话实时出字），状态（AI 在说 / 在听你说 / 重连中）、本场已用 token 与「让 AI 接话」。
  *        开录、停止仍由 RecordStudio 负责，这里不碰录音
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
@@ -62,6 +62,11 @@ export function DialogStage({ recording, topic, onTopic, feed, onCommit, onSetti
 					<span>{STATE_LABEL[feed.state]}</span>
 					{feed.message && <span className="muted small-text">· {feed.message}</span>}
 					<span className="spacer" />
+					{feed.tokens > 0 && (
+						<span className="muted small-text mono" title="豆包实时语音本场已用的 token（含声音）">
+							已用 {Math.round(feed.tokens / 1000)}k tokens
+						</span>
+					)}
 					<button type="button" className="secondary small" onClick={onCommit} disabled={feed.state === "ai" || feed.state === "ended"} title="我说完了，让 AI 马上接话（空格）">
 						让 AI 接话 <kbd>Space</kbd>
 					</button>

@@ -181,3 +181,21 @@ impl Finished {
         }))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::asr::align::{Segment, segments_to_words};
+
+    /// AI 的话没有逐字时间：按字数铺满它在 AI 音轨里的起止，剪辑和墨迹跟随才能用
+    #[test]
+    fn ai_words_spread_across_their_segment() {
+        let segments = [Segment { start: 2.0, end: 6.0, text: "大家好，欢迎收听本期节目。".into() }];
+        let words = segments_to_words(&segments, &[]);
+        assert!(words.len() >= 4);
+        for pair in words.windows(2) {
+            assert!(pair[0].end <= pair[1].start + 1e-9);
+        }
+        assert!(words.iter().all(|word| word.start < word.end && word.start >= 2.0 && word.end <= 6.0 + 1e-9));
+        assert!(words.first().unwrap().start < 2.5 && words.last().unwrap().end > 5.5);
+    }
+}
