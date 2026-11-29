@@ -936,3 +936,13 @@
 .dialog-row-head .link:hover {
 	color: var(--text-strong);
 }
+
+/* 蓝牙当麦的提醒：琥珀色底，只在需要时出现 */
+.dialog-warn {
+	margin: 0;
+	padding: 8px 12px;
+	border-radius: var(--radius-sm);
+	background: var(--amber-soft);
+	color: var(--text-strong);
+	line-height: 1.6;
+}

@@ -928,6 +928,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							feed={dialogFeed}
 							onCommit={() => void api.dialogCommit()}
 							onSettings={onDialogSettings ?? onSettings}
+							bluetoothMic={devices.find((item) => item.name === sources[0]?.device && item.isBluetooth)?.name ?? null}
 						/>
 					) : editing && stageTab !== "wave" ? (
 						<div className="script-edit">

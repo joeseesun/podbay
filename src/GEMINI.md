@@ -25,7 +25,7 @@ lib/chapters.ts: AI Show Notes 时间轴解析器（extractChaptersFromNotes）�
 lib/chapters.test.ts: AI 章节提取单测（mm:ss、h:mm:ss、Markdown 前缀与时间戳去重）
 lib/stores.ts: 轻量 Store 原语与后端 playback / task / pipeline 事件桥
 lib/ai.ts: AI 设置的判定层：服务目录缓存 useAiCatalog、llmReady/asrReady、默认模型候选 llmChoices（服务商 + 每个本机助手）
-lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）
+lib/defaults.ts: 「默认处理」前端唯一读取点：Settings 载入/保存时记一份；新建音轨、录制台自动整理开关、快速录音、自动降噪都从这里读；DEFAULT_ENHANCE 定义在这里（tracks.ts 转出，避免循环引用）；出厂默认保留原声（不自动美化、新行用原声），与后端 ProcessingDefaults 一致
 lib/sources.ts: 录制台音源纯函数：autoSources（有几支麦配几条，按 probe 跳过静音设备、合并相同声道）、withNewDevices（新插的麦）、addSourceTo / splitStereo（双声道拆左右）、channelLabel、MirrorWatch（两条声音一样的检测）
 lib/sources.test.ts: 音源纯函数单测
 lib/dialog.ts: 和 AI 对谈的前端读模型：12 个试通的豆包全双工音色、applyDialogEvent 把 dialog-event 折成一行一句的对话记录、useDialogFeed（开录前就订阅，reset 清空上一场）
@@ -91,7 +91,7 @@ components/EditorTimeline.tsx: 底部可拖拽高度时间线面板：剪辑工�
 components/TransportBar.tsx: 底部播控条：时间线开关、播控簇、弹出直选倍速菜单与立体声电平
 components/TimelineCanvas.tsx: Canvas 多轨波形引擎：每一行同时画录音片段与音乐片段（圆角块，选中强调色描边与两端手柄）；拖片段挪位置（音乐片段在原始录音视图也能点选和拖，两端各自换到视图轴，跨过剪切区也首尾相接）（可跨行，靠近片段两端、播放头、0 时吸附）、拖两端裁剪；光标随位置变；录音中画红色增长块；标记旗帜、点击恢复剪辑
 components/InputPopover.tsx: 「这一行补录用哪支麦」弹层：设备、声道、录音音量，改了写回 lib/inputs；录音中只能调音量并实时生效；固定定位贴在音轨头右边
-components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态只有三样——这期主题、风格 chip、声音（VoicePicker），一行提示；录音态滚动显示一问一答与状态（AI 在说 / 在听 / 重连），「让 AI 接话」
+components/DialogStage.tsx: 录制台第四个舞台「AI 对谈」：准备态只有三样——这期主题、风格 chip、声音（VoicePicker），一行提示；录音态滚动显示一问一答与状态（AI 在说 / 在听 / 重连），「让 AI 接话」；主麦是蓝牙（AirPods 当麦）时琥珀色提醒通话音质
 components/VoicePicker.tsx: AI 对谈的声音卡片（名字 + 特点 + ▶ 试听），默认露 4 个、其余在「更多声音」；试听走 api.dialogPreview（第一次生成后缓存）。舞台与设置共用
 components/TrackHeaders.tsx: 音轨控制头（+ 新建音轨不分人声音乐、色点、命名、● 从播放头录进这一行（右键 ● 打开 InputPopover 选补录用的麦）、静音、音量、录音与音乐段数）；⋯ 向上弹、右键原地弹系统原生菜单（补录用的麦、插入录音文件、插入音乐或音效、转成文字、降噪与音色、拍手对齐、闪避、上移下移、删除这条音轨），只列看得懂的动作；点行空白处选中这一行
 components/ClipInspector.tsx: 音乐片段检查器（标题带拆分、删除；基础：音量、淡入、淡出滑块 + 数值框；所在音轨：说话时压低）

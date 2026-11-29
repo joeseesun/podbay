@@ -2,6 +2,7 @@
  * [INPUT]: 依赖 react；依赖 lib/api 的 api 与 Settings；依赖 lib/dialog 的 DialogFeed；依赖 SettingsDialog 的 dialogSettings、VoicePicker；依赖 lib/notify
  * [OUTPUT]: 导出 DialogStage：录制台「AI 对谈」舞台
  * [POS]: RecordStudio 的第四个舞台。准备态只放三样：这期聊什么、风格（chip）、声音（VoicePicker 卡片可试听），改了直接存进设置，底下一行提示；
+ *        主麦是蓝牙（AirPods 当麦）时多一行琥珀色提醒：蓝牙收音是通话音质；
  *        录音态：AI 与你的一问一答滚动显示（AI 说的话实时出字），状态（AI 在说 / 在听你说 / 重连中）、本场已用 token 与「让 AI 接话」。
  *        开录、停止仍由 RecordStudio 负责，这里不碰录音
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -20,6 +21,8 @@ interface Props {
 	feed: DialogFeed;
 	onCommit: () => void;
 	onSettings: () => void;
+	/** 主麦是蓝牙设备（AirPods 等）时的设备名：蓝牙当麦会降成通话音质，要提醒 */
+	bluetoothMic?: string | null;
 }
 
 const STATE_LABEL: Record<DialogFeed["state"], string> = {
@@ -31,7 +34,7 @@ const STATE_LABEL: Record<DialogFeed["state"], string> = {
 	ended: "AI 已离开",
 };
 
-export function DialogStage({ recording, topic, onTopic, feed, onCommit, onSettings }: Props) {
+export function DialogStage({ recording, topic, onTopic, feed, onCommit, onSettings, bluetoothMic }: Props) {
 	const [settings, setSettings] = useState<Settings | null>(null);
 	const list = useRef<HTMLDivElement>(null);
 
@@ -132,6 +135,11 @@ export function DialogStage({ recording, topic, onTopic, feed, onCommit, onSetti
 							<VoicePicker value={dialog.voice} onChange={(voice) => void update({ voice })} />
 						</section>
 					</>
+				)}
+				{bluetoothMic && (
+					<p className="dialog-warn small-text">
+						正在用「{bluetoothMic}」当麦克风：蓝牙收音会降成通话音质，AI 的声音也会跟着变差。麦克风换成电脑或外接麦，{bluetoothMic} 只用来听。
+					</p>
 				)}
 				<p className="dialog-tip muted small-text">建议戴耳机 · 停顿一下 AI 就接话，按空格让它马上接</p>
 			</div>

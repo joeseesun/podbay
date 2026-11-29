@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 podcast_core::fillers::DEFAULT_FILLERS 作口水词默认表；依赖 llm 的服务商目录与 asr::cloud 的豆包地址做迁移；依赖 serde 落盘
- * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、ProcessingDefaults（默认处理，row_template 给新行）、PipelinePolicy、DialogSettings/DialogStyle（和 AI 对谈：名字、音色、五种风格预设、可选单独 Key）与 load/save/migrate
+ * [OUTPUT]: 导出 Settings、Endpoint、ServiceStore、AgentConnection/AgentModel、ProcessingDefaults（默认处理，出厂保留原声，row_template 给新行）、PipelinePolicy、DialogSettings/DialogStyle（和 AI 对谈：名字、音色、五种风格预设、可选单独 Key）与 load/save/migrate
  * [POS]: 应用级设置的唯一读写层，写在数据目录的 settings.json（0600 权限）。大模型与云端转写都按服务 id 存地址、模型与 Key；
  *        旧版单一大模型配置与豆包 App ID 读入时迁移一次（认地址靠 llm::provider_for_address）。PipelinePolicy 由 pipeline 读取
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
@@ -113,8 +113,9 @@ impl Default for ProcessingDefaults {
     fn default() -> Self {
         Self {
             auto_transcribe: true,
-            auto_enhance: true,
-            use_enhanced: true,
+            // 默认保留原声：不自动降噪美化，新行成片用原声。要处理的人在「默认处理」或「声音」标签里自己开
+            auto_enhance: false,
+            use_enhanced: false,
             enhance: EnhanceOptions::default(),
             duck: true,
             duck_db: -14.0,
