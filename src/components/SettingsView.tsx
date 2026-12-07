@@ -9,11 +9,12 @@ import { rememberDefaults } from "../lib/defaults";
 import { type ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { type AppInfo, api, errorText, type ModelInfo, type Settings } from "../lib/api";
 import { onTask } from "../lib/stores";
-import { IconChat, IconChevronLeft, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconSparkles, IconWaveform } from "./Icons";
+import { IconChat, IconChevronLeft, IconCpu, IconHardDrive, IconInfo, IconMic, IconMusic, IconPalette, IconScissors, IconTerminal, IconWaveform } from "./Icons";
 import { asrReady, llmReady } from "../lib/ai";
 import { SettingsAi } from "./SettingsAi";
 import { SettingsAppearance } from "./SettingsAppearance";
 import { SettingsAsr } from "./SettingsAsr";
+import { SettingsCli } from "./SettingsCli";
 import { SettingsDialog } from "./SettingsDialog";
 import { Saved, type SectionProps } from "./SettingsControls";
 import { SettingsAbout } from "./SettingsAbout";
@@ -21,7 +22,7 @@ import { SettingsEdit, SettingsStorage } from "./SettingsGeneral";
 import { SettingsShow } from "./SettingsShow";
 import { SettingsSounds } from "./SettingsSounds";
 
-export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "dialog" | "edit" | "sounds" | "storage" | "about";
+export type SettingsSection = "show" | "appearance" | "asr" | "ai" | "dialog" | "edit" | "sounds" | "cli" | "storage" | "about";
 /** 旧版分区名仍可深链，落到新家 */
 export type SettingsLink = SettingsSection | "models" | "llm";
 
@@ -35,6 +36,7 @@ const LEGACY: Record<SettingsLink, SettingsSection> = {
 	dialog: "dialog",
 	edit: "edit",
 	sounds: "sounds",
+	cli: "cli",
 	storage: "storage",
 	about: "about",
 };
@@ -43,10 +45,11 @@ const NAV: Array<{ id: SettingsSection; label: string; icon: ComponentType<{ siz
 	{ id: "show", label: "播客", icon: IconMic },
 	{ id: "appearance", label: "外观", icon: IconPalette },
 	{ id: "asr", label: "转写", icon: IconWaveform },
-	{ id: "ai", label: "AI", icon: IconSparkles },
+	{ id: "ai", label: "AI", icon: IconCpu },
 	{ id: "dialog", label: "AI 对谈", icon: IconChat },
 	{ id: "edit", label: "默认处理", icon: IconScissors },
 	{ id: "sounds", label: "音效", icon: IconMusic },
+	{ id: "cli", label: "命令行", icon: IconTerminal },
 	{ id: "storage", label: "存储", icon: IconHardDrive },
 	{ id: "about", label: "关于", icon: IconInfo },
 ];
@@ -195,6 +198,7 @@ export function SettingsView({ info, initialSection = "appearance", onSaved, onS
 								{section === "ai" && <SettingsAi {...props} />}
 								{section === "dialog" && <SettingsDialog {...props} />}
 								{section === "edit" && <SettingsEdit {...props} />}
+								{section === "cli" && <SettingsCli {...props} />}
 								{section === "storage" && <SettingsStorage {...props} />}
 							</>
 						) : (

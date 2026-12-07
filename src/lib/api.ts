@@ -164,6 +164,10 @@ export interface Timeline {
 	outputDuration: number;
 }
 
+export type ProjectPatch =
+	| { kind: "wordsDeleted"; changes: Array<[number, number, boolean]> }
+	| { kind: "tracks"; tracks: Track[] };
+
 export interface ProjectView {
 	project: Project;
 	timeline: Timeline;
@@ -289,6 +293,29 @@ export interface Settings {
 	defaults: ProcessingDefaults;
 	/** 和 AI 对谈：AI 的名字、音色、主持风格；key 留空用转写里豆包的 Key */
 	dialog: DialogSettings;
+	/** 允许命令行工具（podbay）通过本机套接字操控泊声 */
+	cliEnabled?: boolean;
+}
+
+export type CliInstallState =
+	| { kind: "notInstalled" }
+	| { kind: "installed" }
+	| { kind: "pointsElsewhere"; destination: string }
+	| { kind: "blockedByFile" }
+	| { kind: "temporaryLocation" }
+	| { kind: "binaryMissing" };
+
+export interface CliInstallInfo {
+	commandName: string;
+	linkPath: string;
+	binaryPath: string | null;
+	socketPath: string;
+	inPath: boolean;
+	isDebug: boolean;
+	state: CliInstallState;
+	cliEnabled: boolean;
+	serverRunning: boolean;
+	pathExportLine: string;
 }
 
 /** 和 AI 对谈的一种主持风格（提示词可改） */
@@ -708,6 +735,7 @@ export const api = {
 	openProject: (id: string) => invoke<ProjectView>("open_project", { id }),
 	closeProject: (id: string) => invoke<void>("close_project", { id }),
 	updateProject: (project: Project) => invoke<Timeline>("update_project", { project }),
+	patchProject: (id: string, patch: ProjectPatch) => invoke<Timeline>("patch_project", { id, patch }),
 	/** 移到「最近删除」，30 天内可恢复 */
 	deleteProject: (id: string) => invoke<void>("delete_project", { id }),
 	listTrash: () => invoke<TrashedProject[]>("list_trash"),
@@ -917,6 +945,10 @@ export const api = {
 	pipelineRerun: (projectId: string, step: PipelineStepId) => invoke<PipelineRecord>("pipeline_rerun", { projectId, step }),
 	pipelineCancel: (projectId: string) => invoke<void>("pipeline_cancel", { projectId }),
 	pipelineDecideLikely: (projectId: string, auto: boolean) => invoke<PipelineRecord>("pipeline_decide_likely", { projectId, auto }),
+	/* ---------- 命令行工具（cli） ---------- */
+	cliStatus: () => invoke<CliInstallInfo>("cli_status"),
+	cliInstall: () => invoke<CliInstallInfo>("cli_install"),
+	cliUninstall: () => invoke<CliInstallInfo>("cli_uninstall"),
 };
 
 export function errorText(error: unknown): string {

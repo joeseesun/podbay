@@ -10,11 +10,13 @@ mod ai_commands;
 mod asr;
 mod channel_probe;
 mod clap_align;
+mod cli;
 mod commands;
 mod compose;
 mod dialog;
 mod ffmpeg_mgr;
 mod follower;
+mod http;
 mod llm;
 mod media;
 mod models;
@@ -49,6 +51,16 @@ fn main() {
             let state = state::AppState::new(app.handle())?;
             app.manage(state);
             app.manage(pipeline::Runs::default());
+            app.manage(cli::CliServer::default());
+            // 若由命令行后台拉起（--launched-by-cli），启动时保持主窗口隐藏，避免打断终端
+            let launched_by_cli = std::env::args()
+                .any(|arg| arg == podbay_cli_protocol::LAUNCHED_BY_CLI_ARG);
+            if launched_by_cli
+                && let Some(win) = app.get_webview_window("main")
+            {
+                let _ = win.hide();
+            }
+            cli::boot(app.handle());
             // 上次被杀掉时正在跑的流水线，从中断的步骤继续
             let handle = app.handle().clone();
             std::thread::spawn(move || pipeline::recover_all(&handle));
@@ -71,6 +83,7 @@ fn main() {
             commands::open_project,
             commands::close_project,
             commands::update_project,
+            commands::patch_project,
             trash::delete_project,
             trash::list_trash,
             trash::restore_project,
@@ -164,7 +177,25 @@ fn main() {
             pipeline::pipeline_rerun,
             pipeline::pipeline_cancel,
             pipeline::pipeline_decide_likely,
+            cli::cli_status,
+            cli::cli_install,
+            cli::cli_uninstall,
         ])
-        .run(tauri::generate_context!())
-        .expect("启动泊声失败");
+        .build(tauri::generate_context!())
+        .expect("构建泊声失败")
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+            tauri::RunEvent::Exit => {
+                if let Some(cli) = app.try_state::<cli::CliServer>() {
+                    cli.stop();
+                }
+            }
+            _ => {}
+        });
 }

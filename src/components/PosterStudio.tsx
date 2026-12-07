@@ -21,7 +21,7 @@ import {
 	THEMES,
 } from "../lib/poster";
 import { VOICEPRINT_STYLES, type VoiceprintStyle } from "../lib/voiceprint";
-import { IconDownload, IconFolder, IconImage, IconRefresh, IconSparkles, IconUpload, IconX } from "./Icons";
+import { IconDownload, IconFeather, IconFolder, IconImage, IconRefresh, IconUpload, IconX } from "./Icons";
 import { Slider } from "../ui/Slider";
 
 export { THEMES };
@@ -564,7 +564,7 @@ export function PosterStudio({
 										title={`${opt.title}\n${opt.subtitle}`}
 										onClick={() => onApplyCopyOption(opt)}
 									>
-										<IconSparkles size={11} /> 方案 {idx + 1}：{opt.title.slice(0, 8)}{opt.title.length > 8 ? "…" : ""}
+										<IconFeather size={11} /> 方案 {idx + 1}：{opt.title.slice(0, 8)}{opt.title.length > 8 ? "…" : ""}
 									</button>
 								);
 							})}

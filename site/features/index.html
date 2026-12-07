@@ -121,6 +121,19 @@
 
 <section class="feature"><div class="container"><div class="feature-card feature-card--text">
   <div class="feature-text">
+    <span class="mark-icon"><svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg></span>
+    <h2>podbay 命令行工具与 Agent 自动化</h2>
+    <p class="lead">内嵌 1.5 MB 纯 Rust 客户端，通过同用户 0600 权限 Unix 域套接字直连泊声桌面端，未运行时自动后台静默拉起。</p>
+    <ul class="points">
+      <li>自动软链 <code>~/.local/bin/podbay</code>（免管理员密码），支持在「设置 › 命令行」一键装卸与启停服务。</li>
+      <li>覆盖 <code>status</code> / <code>doctor</code> / <code>show</code> / <code>project</code> / <code>import</code> / <code>align</code> / <code>record</code> / <code>transcribe</code> / <code>enhance</code> / <code>pipeline</code> / <code>ai</code> / <code>export</code> / <code>models</code> 全流程命令。</li>
+      <li>非 TTY 自动输出紧凑 JSON 与稳定退出码（0–7），附带官方 Agent 技能说明 <code>skills/podbay/SKILL.md</code> 与 <code>docs/CLI.md</code>。</li>
+    </ul>
+  </div>
+</div></div></section>
+
+<section class="feature"><div class="container"><div class="feature-card feature-card--text">
+  <div class="feature-text">
     <h2>高频快捷键一览</h2>
     <table class="keys">
       <tbody>

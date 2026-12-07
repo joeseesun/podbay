@@ -6,7 +6,7 @@
  */
 import { open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type CoverCopyOption, type CoverLayout, type CoverStyle, type ExportOptions, type Project, type Settings, type Show, type Timeline, type VoiceprintFeatures } from "../lib/api";
 import { llmReady } from "../lib/ai";
 import { duration } from "../lib/format";
@@ -16,9 +16,11 @@ import { isVoice } from "../lib/timeline";
 import { DEFAULT_VOICEPRINT_STYLE } from "../lib/voiceprint";
 import { IconDownload, IconFileText, IconFolder, IconImage, IconVideo } from "./Icons";
 import { ExportPanel, NotesPanel } from "./Panels";
-import { type CoverDraft, PosterStudio } from "./PosterStudio";
-import { VideoStudio } from "./VideoStudio";
+import type { CoverDraft } from "./PosterStudio";
 import { Checkbox } from "../ui/Checkbox";
+
+const PosterStudio = lazy(() => import("./PosterStudio").then((m) => ({ default: m.PosterStudio })));
+const VideoStudio = lazy(() => import("./VideoStudio").then((m) => ({ default: m.VideoStudio })));
 
 export type PublishItem = "audio" | "notes" | "poster" | "video";
 
@@ -381,37 +383,41 @@ export function PublishStage({ project, timeline, settings, item, notesBusy, onI
 
 			<section className={`publish-main ${item === "poster" || item === "video" ? "is-studio" : ""}`} aria-label={current.title}>
 				{item === "poster" ? (
-					<PosterStudio
-						project={project}
-						timeline={timeline}
-						show={show}
-						vpFeatures={vpFeatures}
-						draft={coverDraft}
-						coverCopy={project.coverCopy ?? null}
-						coverCopyBusy={coverCopyBusy}
-						aiReady={aiReady}
-						onApplyCopyOption={applyCoverOption}
-						onRegenerateCopy={regenerateCoverCopy}
-						onPatch={patchCover}
-						onInfo={onInfo}
-						onError={onError}
-					/>
+					<Suspense fallback={null}>
+						<PosterStudio
+							project={project}
+							timeline={timeline}
+							show={show}
+							vpFeatures={vpFeatures}
+							draft={coverDraft}
+							coverCopy={project.coverCopy ?? null}
+							coverCopyBusy={coverCopyBusy}
+							aiReady={aiReady}
+							onApplyCopyOption={applyCoverOption}
+							onRegenerateCopy={regenerateCoverCopy}
+							onPatch={patchCover}
+							onInfo={onInfo}
+							onError={onError}
+						/>
+					</Suspense>
 				) : item === "video" ? (
-					<VideoStudio
-						project={project}
-						timeline={timeline}
-						show={show}
-						vpFeatures={vpFeatures}
-						draft={coverDraft}
-						coverCopy={project.coverCopy ?? null}
-						coverCopyBusy={coverCopyBusy}
-						aiReady={aiReady}
-						onApplyCopyOption={applyCoverOption}
-						onRegenerateCopy={regenerateCoverCopy}
-						onOpenPosterStudio={() => onItem("poster")}
-						onInfo={onInfo}
-						onError={onError}
-					/>
+					<Suspense fallback={null}>
+						<VideoStudio
+							project={project}
+							timeline={timeline}
+							show={show}
+							vpFeatures={vpFeatures}
+							draft={coverDraft}
+							coverCopy={project.coverCopy ?? null}
+							coverCopyBusy={coverCopyBusy}
+							aiReady={aiReady}
+							onApplyCopyOption={applyCoverOption}
+							onRegenerateCopy={regenerateCoverCopy}
+							onOpenPosterStudio={() => onItem("poster")}
+							onInfo={onInfo}
+							onError={onError}
+						/>
+					</Suspense>
 				) : (
 					<div className="publish-sheet">
 						<header className="publish-sheet-head">

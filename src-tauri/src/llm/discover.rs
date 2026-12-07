@@ -4,7 +4,6 @@
 //!        逐页读取、去重、限大小（照 Capwise 移植）。大模型与 OpenAI 兼容的转写服务共用
 //! [PROTOCOL]: Update this header on change, then check GEMINI.md
 use std::collections::HashSet;
-use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -117,11 +116,7 @@ async fn body(mut response: reqwest::Response) -> Result<Value, String> {
 }
 
 pub async fn discover(protocol: Protocol, url: reqwest::Url, key: &str) -> Result<Vec<DiscoveredModel>, String> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|error| error.to_string())?;
+    let client = crate::http::no_redirect_client();
     let mut found = Vec::new();
     let mut ids = HashSet::new();
     let mut cursor: Option<String> = None;

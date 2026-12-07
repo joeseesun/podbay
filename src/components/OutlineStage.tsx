@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { clock } from "../lib/format";
 import { inline } from "../lib/markdown";
-import { IconBookmark, IconCheck, IconPlus, IconSparkles, IconTrash } from "./Icons";
+import { IconBookmark, IconCheck, IconFeather, IconPlus, IconTrash } from "./Icons";
 
 export interface TopicCard {
 	title: string;
@@ -180,7 +180,7 @@ export function OutlineStage({
 				</p>
 				<div className="row">
 					<button type="button" className="primary icon-btn" onClick={onCompose}>
-						<IconSparkles size={14} /> AI 生成提纲
+						<IconFeather size={14} /> AI 生成提纲
 					</button>
 					<button type="button" className="secondary icon-btn" onClick={() => onInsertTemplate(OUTLINE_TEMPLATE)}>
 						<IconPlus size={14} /> 套用访谈模板
@@ -229,7 +229,7 @@ export function OutlineStage({
 							<IconPlus size={13} /> 添加话题
 						</button>
 						<button type="button" className="ghost small icon-btn" onClick={onCompose}>
-							<IconSparkles size={13} /> AI 补充
+							<IconFeather size={13} /> AI 补充
 						</button>
 					</div>
 				)}

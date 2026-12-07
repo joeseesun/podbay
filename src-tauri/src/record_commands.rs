@@ -30,21 +30,21 @@ pub fn list_input_devices() -> CmdResult<Vec<InputDevice>> {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordRequest {
-    project_id: String,
-    sources: Vec<SourceSpec>,
+    pub(crate) project_id: String,
+    pub(crate) sources: Vec<SourceSpec>,
     #[serde(default)]
-    at: f64,
+    pub(crate) at: f64,
     #[serde(default)]
-    play_along: bool,
+    pub(crate) play_along: bool,
     #[serde(default)]
-    monitor: bool,
+    pub(crate) monitor: bool,
     #[serde(default)]
-    prompt_source: usize,
+    pub(crate) prompt_source: usize,
     #[serde(default)]
-    include_retro: bool,
+    pub(crate) include_retro: bool,
     /// 录进哪一行；None = 按音源名放到同名行
     #[serde(default)]
-    track_id: Option<String>,
+    pub(crate) track_id: Option<String>,
 }
 
 /// 开始多轨录音或零写盘试音监听；`include_retro` 把试音期间的最近 60 秒带到录音开头

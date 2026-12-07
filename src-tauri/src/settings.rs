@@ -189,6 +189,12 @@ pub struct Settings {
     pub pipeline: PipelinePolicy,
     pub defaults: ProcessingDefaults,
     pub dialog: DialogSettings,
+    /// 允许命令行工具（podbay）通过本机套接字操控泊声；默认开启
+    #[serde(default = "default_true")]
+    pub cli_enabled: bool,
+    /// 用户主动在设置里卸载命令行链接后置 true，下次启动不再自动补装
+    #[serde(default)]
+    pub cli_link_opt_out: bool,
 }
 
 /// 「和 AI 对谈」的一种主持风格：名字 + 提示词，用户可改、可新建
@@ -276,6 +282,8 @@ impl Default for Settings {
             pipeline: PipelinePolicy::default(),
             defaults: ProcessingDefaults::default(),
             dialog: DialogSettings::default(),
+            cli_enabled: true,
+            cli_link_opt_out: false,
         }
     }
 }

@@ -10,6 +10,7 @@ Select.tsx: 自绘下拉，取代 <select>：按钮 + 挂在 body 上的面板�
 Switch.tsx: 开关，取代单个 checkbox 与互斥 radio 的「开/关」：role="switch"，带 label 时整行可点
 Slider.tsx: 自绘滑杆，取代 range：走过的部分墨色、可拖、点轨道跳、方向键步进（Shift 十步）、Home/End、双击 onReset 复位
 Checkbox.tsx: 清单多选（「从一组里勾几项」，如发布包），单个开关一律用 Switch
-ui.css: 以上原语与文本输入框的样式；由 src/styles.css 最后引入
+TooltipLayer.tsx: 全局事件委托自定义 Tooltip 浮层，零包裹节点自动接管 data-tip 与原生 title 属性，避让视口且零抖动
+ui.css: 以上原语、文本输入框与全局 Tooltip 的样式；由 src/styles.css 最后引入
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

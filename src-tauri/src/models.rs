@@ -383,9 +383,7 @@ pub async fn download(
     tokio::fs::create_dir_all(&dir).await?;
     let target = dir.join(file_name(&id));
     let partial = dir.join(format!("{}.part", file_name(&id)));
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .build()?;
+    let client = crate::http::client();
     let response = client
         .get(&url)
         .send()

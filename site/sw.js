@@ -1,4 +1,4 @@
-const CACHE = 'podbay-site-bb920c09-8d9659af-0d31f149';
+const CACHE = 'podbay-site-bb920c09-8d9659af-df632fa5';
 const PRECACHE = ['/', '/features/', '/download/', '/faq/', '/styles.css?v=bb920c09', '/site.js?v=8d9659af', '/brand/mark.png'];
 
 self.addEventListener('install', (event) => {

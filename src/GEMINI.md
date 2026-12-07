@@ -5,7 +5,7 @@
 界面词：「节目」= 一期（代码 Project），「播客」= 一档节目（代码 Show）。
 
 Member list
-App.tsx: 顶层状态容器，切换节目库与工作台；设置页作为覆盖层叠在上方，不卸载工作台；注册「设置」命令
+App.tsx: 顶层状态容器，按需懒加载 Editor 与 SettingsView；设置页作为覆盖层叠在上方，不卸载工作台；挂载全局单实例 TooltipLayer 与 TaskToasts；注册「设置」命令
 main.tsx: 启动入口，依次加载 DEV mock（仅浏览器）、屏蔽非输入区默认 WebView 右键菜单、外观、事件桥、原生菜单，再渲染
 fonts.ts: 本地打包字体的唯一来源（文楷、思源宋体/黑体、JetBrains Mono），断网不跳字
 styles.css: 样式入口，按 tokens / modals / home / workbench / publish / workspace / edit-panels / timeline / studio / settings / settings-appearance 引入
@@ -54,7 +54,7 @@ lib/videoCaptions.test.ts: 分享视频字幕过剪辑区间映射、换人分�
 lib/videoRender.ts: 分享视频双模态 Canvas 渲染引擎（4 种画幅 × 3 套版式：杂志封面卡/大字金句卡/极简长视频；预烘底图含比例/版式标记防止跨比例切换白屏、提供 Turbo 纯底图 renderTurboBaseRgba 与字幕小贴图 renderCaptionSpriteRgba 导出接口）
 lib/videoLayout.test.ts: 分享视频 4 种画幅 × 3 套版式布局坐标合法性、Turbo 字幕关键帧合批与跨比例资产隔离防崩单测
 lib/poster.test.ts: 封面中文避头点折行、自适应字号、9 版式/8 色板契约与自定义配色对比度单测
-lib/useProject.ts: 带 200 步撤销/重做与防抖合并的乐观提交项目状态 Hook
+lib/useProject.ts: 带结构共享（复用未变更 Take 引用以大幅降内存）的 120 步撤销/重做与 120ms 连续操作防抖合并的乐观提交项目状态 Hook
 lib/useClipEdits.ts: 选中音乐片段的信息、在播放头分割、裁到播放头（Q/W，音乐不收拢时间）与删除；导出 newId
 lib/voiceClips.ts: 人声片段纯函数（按录音时间找段、拆分、裁到播放头 trimClip（= 拆分再删一边，独占的时间随 removeClip 收拢）、改属性、挪到同行或别的行、拖动吸附、删除并在无人声时收拢、「第 n / m 段」）
 lib/useVoiceClipEdits.ts: 选中人声片段的信息、在播放头拆分、裁到播放头（Q/W）、删除这一段
@@ -125,7 +125,8 @@ components/StudioMeter.tsx: 广电级黄金区电平表（按真实 dB 百分比
 components/StudioSourcesPane.tsx: 录制台准备态音源面板：设备、单轨静音、-24~+18 dB 录音音量、多轨试音选择、折叠「录制选项」（录完自动整理、接着录 / 从播放头录）；双声道设备按「左声道 · 发射器 1」命名，可一键拆成左右两条，两条电平一直一样时提示接收器在单声道模式
 components/SoundboardBar.tsx: 录制台「音效」栏：10 格，快捷键 1–9、0（收起时仍可用），「管理」跳设置「音效」分区
 components/RecoveryModal.tsx: 崩溃防丢档自动恢复弹窗
-components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库；含「AI 对谈」分区
+components/SettingsView.tsx: 全屏设置页（参照 SubCast）：左侧图标导航与就绪点，持有 Settings 并即改即存；旧分区名可深链；播客分区保存后经 onShowSaved 通知节目库；含「AI 对谈」与「命令行」分区
+components/SettingsCli.tsx: 设置「命令行」分区：启停本机 Unix 套接字服务、无密码一键安装/卸载 ~/.local/bin/podbay 软链、PATH 配置提示与常用命令速查
 components/SettingsControls.tsx: 设置页控件原语（Block、TextField（rows 时多行）、ListField、Check、EngineCard、OptionRow（radio=false 时只是一行状态 + 动作）、Disclosure、Saved）
 components/SettingsSounds.tsx: 设置「音效」分区：10 格逐个改名、试听、换成自己的音频、恢复内置；数据存在数据目录 soundboard/，所有播客通用
 components/SettingsAppearance.tsx: 外观分区：主题卡（SVG 迷你工作台，固定色值表达那个主题，跟随系统沿对角线分浅深）与强调色
@@ -138,5 +139,6 @@ components/SettingsGeneral.tsx: 默认处理（录完之后的自动动作、新
 components/SettingsAbout.tsx: 关于分区（参照 SubCast）：版本与隐私声明、项目开源地址与乔木主页链接、软件内提 Bug/建议表单（自动附无密钥环境诊断）、关注公众号与打赏赞赏双二维码卡（点击放大）
 components/ShortcutsModal.tsx: 全局键盘快捷键速查弹窗
 components/TaskToasts.tsx: 右下角统一反馈层：进行中的任务合成一张活动卡，完成与取消自动收起，失败单独成卡；notify 只留最新一条（可带撤销），错误全部保留；流水线步骤只在失败时出吐司
+ui/TooltipLayer.tsx: 全局事件委托自定义 Tooltip 浮层（零包裹 DOM 节点），自动接管 data-tip 与原生 title 属性，按主题渲染且自动避让视口边缘
 
 [PROTOCOL]: Update this header on change, then check GEMINI.md

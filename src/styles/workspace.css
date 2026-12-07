@@ -211,6 +211,8 @@
 	z-index: 1;
 	max-width: 680px;
 	margin: 0 auto 26px;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 96px;
 }
 
 .para-head-row {

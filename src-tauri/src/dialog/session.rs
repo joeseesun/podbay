@@ -53,6 +53,20 @@ pub enum Feed {
 
 /// AI 说完后再挡这么久的麦克风：外放的尾音和房间混响也别让 AI 听见
 const ECHO_TAIL: Duration = Duration::from_millis(600);
+/// WebSocket 心跳探测周期与无响应超时，及时发现 Wi-Fi 假死连接
+const PING_INTERVAL: Duration = Duration::from_secs(15);
+const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(40);
+/// 重连最大次数与重连窗口内保留的最近麦克风语音（2 秒 @ 16 kHz）
+const MAX_RECONNECT_ATTEMPTS: u32 = 6;
+const RECONNECT_BUFFER_SAMPLES: usize = 32_000;
+
+fn reconnect_delay(attempt: u32) -> Duration {
+    let base_ms = 500u64.saturating_mul(1u64 << attempt.saturating_sub(1).min(4)).min(8_000);
+    let jitter_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| (d.subsec_millis() % 400) as u64);
+    Duration::from_millis(base_ms + jitter_ms)
+}
 
 pub enum Command {
     /// 用户说完了，让 AI 马上接话
@@ -168,14 +182,27 @@ pub async fn run(
     let (mut mic_chunks, mut frames_sent, mut gated, mut events) = (0u64, 0u64, 0u64, 0u64);
     let mut report = tokio::time::interval(Duration::from_secs(10));
     report.tick().await;
+    let mut ping = tokio::time::interval(PING_INTERVAL);
+    ping.tick().await;
+    let mut last_rx = tokio::time::Instant::now();
     sink.send(Message::text(protocol::say(&config.opening))).await?;
     emit(Feed::Log(format!("session {session_id} started, opening sent")));
     emit(Feed::State { state: "listening", message: None });
 
     'session: loop {
+        let mut trigger_reconnect = false;
         tokio::select! {
             _ = report.tick() => {
                 emit(Feed::Log(format!("mic chunks {mic_chunks}, frames sent {frames_sent} (gated {gated}), events {events}")));
+            }
+            _ = ping.tick() => {
+                if last_rx.elapsed() > HEARTBEAT_TIMEOUT {
+                    emit(Feed::Log("heartbeat timeout, reconnecting".into()));
+                    trigger_reconnect = true;
+                } else if let Err(error) = sink.send(Message::Ping(Vec::new().into())).await {
+                    emit(Feed::Log(format!("ping send failed: {error}")));
+                    trigger_reconnect = true;
+                }
             }
             msg = dir_rx.recv(), if director_active => match msg {
                 Some(DirectorMessage::Cue { action, cue }) => {
@@ -246,6 +273,7 @@ pub async fn run(
             message = stream.next() => {
                 let event = match message {
                     Some(Ok(Message::Text(text))) => {
+                        last_rx = tokio::time::Instant::now();
                         events += 1;
                         let event = protocol::parse(&text);
                         if !matches!(event, Incoming::AiAudio(_) | Incoming::AiTextDelta { .. } | Incoming::UserPartial(_)) {
@@ -253,45 +281,26 @@ pub async fn run(
                         }
                         event
                     }
-                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
-                        emit(Feed::Log(format!("connection lost: {message:?}")));
-                        // 断线：带上会话 id 重连，最多三次；重连期间也能停止
-                        emit(Feed::State { state: "reconnecting", message: Some("连接断了，正在重连…".into()) });
-                        speaker.clear();
-                        let mut reconnected = None;
-                        for attempt in 1..=3u64 {
-                            tokio::select! {
-                                _ = tokio::time::sleep(Duration::from_secs(attempt)) => {}
-                                Some(Command::Stop) = commands.recv() => break 'session,
-                            }
-                            tokio::select! {
-                                result = connect(&config, Some(&session_id)) => match result {
-                                    Ok(pair) => { reconnected = Some(pair); break; }
-                                    Err(error) => emit(Feed::Log(format!("reconnect {attempt} failed: {error:#}"))),
-                                },
-                                Some(Command::Stop) = commands.recv() => break 'session,
-                            }
-                        }
-                        let Some((socket, id)) = reconnected else {
-                            emit(Feed::State { state: "ended", message: Some("重连失败，AI 先离开了；录音还在继续".into()) });
-                            // 不再连：关掉麦克风转发（Tap 那头发送失败即忽略），免得一两个小时的声音堆在内存里；等用户停止
-                            drop(mic);
-                            while let Some(command) = commands.recv().await {
-                                if matches!(command, Command::Stop) { break; }
-                            }
-                            break 'session;
-                        };
-                        session_id = id;
-                        (sink, stream) = socket.split();
-                        ai_speaking = false;
-                        pending_update = None;
-                        while mic.try_recv().is_ok() {}
-                        carry.clear();
-                        emit(Feed::State { state: "listening", message: Some("AI 重新连上了".into()) });
+                    Some(Ok(Message::Ping(payload))) => {
+                        last_rx = tokio::time::Instant::now();
+                        let _ = sink.send(Message::Pong(payload)).await;
                         continue;
                     }
-                    Some(Ok(_)) => continue,
+                    Some(Ok(Message::Pong(_))) => {
+                        last_rx = tokio::time::Instant::now();
+                        continue;
+                    }
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                        emit(Feed::Log(format!("connection lost: {message:?}")));
+                        trigger_reconnect = true;
+                        Incoming::Other
+                    }
+                    Some(Ok(_)) => {
+                        last_rx = tokio::time::Instant::now();
+                        continue;
+                    }
                 };
+                if !trigger_reconnect {
                 match event {
                     Incoming::UserStarted => emit(Feed::State { state: "user", message: None }),
                     Incoming::UserPartial(text) => emit(Feed::User { text, done: false }),
@@ -374,7 +383,66 @@ pub async fn run(
                     }
                     _ => {}
                 }
+                }
             }
+        }
+        if trigger_reconnect {
+            // 断线或心跳超时：带上会话 id 指数退避重连（最多 6 次），重连窗口保留最近 2 秒麦克风缓冲不丢尾音
+            emit(Feed::State { state: "reconnecting", message: Some("连接断了，正在重连…".into()) });
+            speaker.clear();
+            let mut reconnected = None;
+            let mut tail_buf: std::collections::VecDeque<f32> = std::collections::VecDeque::with_capacity(RECONNECT_BUFFER_SAMPLES);
+            let push_tail = |buf: &mut std::collections::VecDeque<f32>, chunk: Vec<f32>| {
+                buf.extend(chunk);
+                while buf.len() > RECONNECT_BUFFER_SAMPLES {
+                    buf.pop_front();
+                }
+            };
+            for attempt in 1..=MAX_RECONNECT_ATTEMPTS {
+                let wait = tokio::time::sleep(reconnect_delay(attempt));
+                tokio::pin!(wait);
+                loop {
+                    tokio::select! {
+                        _ = &mut wait => break,
+                        Some(chunk) = mic.recv() => push_tail(&mut tail_buf, chunk),
+                        Some(Command::Stop) = commands.recv() => break 'session,
+                    }
+                }
+                let attempt_connect = connect(&config, Some(&session_id));
+                tokio::pin!(attempt_connect);
+                loop {
+                    tokio::select! {
+                        result = &mut attempt_connect => match result {
+                            Ok(pair) => { reconnected = Some(pair); break; }
+                            Err(error) => {
+                                emit(Feed::Log(format!("reconnect {attempt}/{MAX_RECONNECT_ATTEMPTS} failed: {error:#}")));
+                                break;
+                            }
+                        },
+                        Some(chunk) = mic.recv() => push_tail(&mut tail_buf, chunk),
+                        Some(Command::Stop) = commands.recv() => break 'session,
+                    }
+                }
+                if reconnected.is_some() {
+                    break;
+                }
+            }
+            let Some((socket, id)) = reconnected else {
+                emit(Feed::State { state: "ended", message: Some("重连失败，AI 先离开了；录音还在继续".into()) });
+                drop(mic);
+                while let Some(command) = commands.recv().await {
+                    if matches!(command, Command::Stop) { break; }
+                }
+                break 'session;
+            };
+            session_id = id;
+            (sink, stream) = socket.split();
+            last_rx = tokio::time::Instant::now();
+            ai_speaking = false;
+            pending_update = None;
+            carry.clear();
+            carry.extend(tail_buf);
+            emit(Feed::State { state: "listening", message: Some("AI 重新连上了".into()) });
         }
     }
 

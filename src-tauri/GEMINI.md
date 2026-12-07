@@ -3,7 +3,12 @@
 
 Member list
 src/fixtures.rs: 单元测试共用夹具 one_take（一行一段录音），仅 cfg(test) 编译
-src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands、ai_commands、trash、video_export、video_turbo、compose 与 pipeline）；托管 AppState 与 pipeline::Runs，启动时在后台续跑上次被中断的流水线、自动连接本机 AI 助手
+src/main.rs: Tauri 应用入口与全量 IPC 命令注册表（聚合 commands、record_commands、show_commands、ai_commands、trash、video_export、video_turbo、compose、pipeline 与 cli）；托管 AppState、pipeline::Runs 与 cli::CliServer，启动时按需软链 ~/.local/bin/podbay 并启动 Unix 套接字监听、处理 --launched-by-cli 静默后台拉起与 macOS Reopen 恢复窗口、续跑中断的流水线、自动连接本机 AI 助手
+src/cli/mod.rs: 桌面端 CLI 模块入口，托管 CliServer 启停与设置页 cli_status / cli_install / cli_uninstall IPC 命令
+src/cli/installer.rs: 将内嵌的 泊声.app/Contents/Helpers/podbay（开发模式为 target/debug/podbay-cli）无密码软链到 ~/.local/bin/podbay（Debug 为 podbay-debug），只建删指向本应用的链接
+src/cli/server.rs: Unix 域套接字异步监听（0700 目录、0600 套接字、getpeereid 同用户校验、hello 握手、最多 8 并发、按 bound_inode 安全清理）
+src/cli/router.rs: CLI RPC 方法路由器，把方法名映射到 handlers 并将业务错误统一编码为 CliError
+src/cli/handlers.rs: 全量 CLI 业务处理器（system/show/project/import/align/record/transcribe/enhance/fillers/pipeline/ai/export/models），复用 AppState 与后台 Tasks::wait，连接断开时自动取消长任务
 src/commands.rs: 前端 IPC 命令实现（项目管理、导入触发拍手对齐、转写与串音剔除/口头指令、声纹画特征与缓存、海报 PNG 导出、倍速、整轨变速缓存 prepare_track_speed、多风格文案、AI 封面文案与高光切片 ai_cover_copy、自动补全播客元数据的母带导出 export_audio 与一键发布包 export_publish_bundle）；list_projects / open_project 触发旧节目迁移，转写（一个录音文件一个任务；本机或 transcribe_cloud）与 enhance_voice（美化一段录音并写回 Take，并同步所属变速轨的变速缓存）以 pub(crate) 开放给流水线；import_audio 可把人声插入指定行的播放头处；set_monitor 切换试听模式。录制命令已拆出
 src/video_export.rs: 发布台「分享视频」MP4 导出管道：音频切片渲染（含 0.5s 预滚防闪避跳变）与每帧响度包络采样、两遍 EBU R128 (−14/-16 LUFS, −1 dBTP) 响度对齐与静态高清图 MP4 编码（2 fps + VideoToolbox/x264）
 src/video_export_tests.rs: video_export 配套单测（FFmpeg 参数、音频切片包络与真实 MP4 编码及 ffprobe 流特征校验）
@@ -21,8 +26,9 @@ src/dialog/mod.rs: 「和 AI 对谈」入口（AI 当主持人、豆包端到端
 src/dialog/director.rs: 「和 AI 对谈」的两层智能大脑：第一层开录前扫描同播客往期文稿（最多 5 期）与 Show Notes，调大模型生成采访提纲（3–5 条主线、深问题、避坑点）；第二层对谈中在嘉宾说完一段后读一遍文稿（长对谈自动切为累计备忘 + 最近原话），输出单条耳麦提词交给 session 经 session.update 悄悄更新人设
 src/dialog/protocol.rs: 豆包全双工 Seeduplex 的 JSON 事件纯函数（wss …/api/v3/duplex/realtime/dialogue，支持 session.create / session.update / session.updated；只用 X-Api-Key；字段名以真机探测为准）、真人感系统提示（身份 + 本期 + 播客定位 + 风格 + 真人追问规则 + 4 组好坏对照示例 + 可选备课提纲）、导演耳麦拼接 with_director_cue 与开场白
 src/dialog/speaker.rs: 放音即时钟：声卡回调按硬件节奏从队列取 24 kHz 样本（没有就补静音），原样升到 48 kHz 写 AI 音轨，所以 AI 文件与麦克风文件按时间对齐；记每段回复的起止；插话时 clear
-src/dialog/session.rs: 一场对谈一个 tokio 任务：select 麦克风（Tap 转发的 16 kHz，按 20 ms 包发）、服务端事件、前端命令与后台导演提词（AI 未开口时经 session.update 更新人设，AI 在说时暂存并在说完后冲刷）；AI 说话时（加 600 ms 尾巴）发静音不发麦克风，外放时 AI 不会听见自己；断线带会话 id 与最新人设重连三次，重连中也能停止；排查日志经 Feed::Log 写 logs/dialog.log；动态经 emit 回调推 dialog-event；带真连豆包的 #[ignore] 端到端与 session.update 探针测试
+src/dialog/session.rs: 一场对谈一个 tokio 任务：select 麦克风（Tap 转发的 16 kHz，按 20 ms 包发）、服务端事件、前端命令、WebSocket 15s Ping/Pong 假死探测与后台导演提词（AI 未开口时经 session.update 更新人设，AI 在说时暂存并在说完后冲刷）；AI 说话时（加 600 ms 尾巴）发静音不发麦克风，外放时 AI 不会听见自己；断线或心跳超时带会话 id 抖动指数退避重连最多 6 次，重连窗口保留 2 秒麦克风尾音缓冲不丢话，重连中也能停止；排查日志经 Feed::Log 写 logs/dialog.log；动态经 emit 回调推 dialog-event；带真连豆包的 #[ignore] 端到端与 session.update 探针测试
 src/compose.rs: ai_compose 命令：按稿子或提纲两套系统提示，带上当前播客名、主播与术语表，一问一答不进任务队列
+src/http.rs: 进程级复用的全局 reqwest HTTP/2 长连接池（client / no_redirect_client），开启 TCP/HTTP2 Keep-Alive 与主机连接复用，供 llm、asr、models、ffmpeg_mgr、agents/managed 共用
 src/ffmpeg_mgr.rs: FFmpeg 托管探测、体检与一键安装/更新层（环境变量 → 自定义路径 → 内置 → 泊声托管 → 复用 SubCast 等其他应用 → Homebrew/PATH）；按 (路径, mtime) 缓存版本与编码器体检，安装自动清 macOS quarantine 属性并冒烟校验
 src/show_commands.rs: 播客 IPC 命令（list_shows、save_show、create_show、rename_show、duplicate_show、delete_show、show_dir、set_current_show、move_project_to_show），独立于 commands.rs
 src/player.rs: cpal 实时音频输出流，集成 WSOLA 倍速不变调播放与 30 fps 立体声峰值电平推送
@@ -39,9 +45,9 @@ src/llm/discover.rs: 「获取模型列表」：请求地址推出 /models、/ap
 src/models.rs: 转写模型目录（Qwen3-ASR GGUF + Whisper ggml）：扫描本机其他软件已下载的模型原地复用（SubCast 与 Application Support 优先、不扫「下载」等受隐私保护的文件夹、每个软件独立预算、验文件头、结果缓存一分钟，超时且没找到不缓存），自动选择时有 Qwen 就优先，下载 Qwen 时顺带装识别程序
 src/music_library.rs: 内置 Capwise 20 首商用配乐曲库（resources/music/*.mp3）：分类清单、字节流试听与一键解码加入节目时间线（自动开启人声压低音乐）
 src/settings.rs: settings.json（0600）持久化；大模型与云端转写按服务 id 存地址/模型/Key，默认模型与本机助手连接也在这里；旧版单一配置与豆包 App ID 读入时迁移；ProcessingDefaults 存「默认处理」（自动整理、自动降噪、新音轨用处理后/原声与处方、配乐闪避、自动 AI 精修；出厂默认保留原声：不自动降噪、新行用原声），row_template 是新人声行的模板；PipelinePolicy 存分级自动策略；DialogSettings 存和 AI 对谈的名字、音色、五种可改的主持风格、备课与导演开关（prep / director 默认开启）与可选单独 Key（留空用转写里豆包的 Key）
-src/state.rs: 全局共享项目缓存、音频内存映射资产池（支持 cache/speed/ 变速缓存解析与 speed_lock 串行化的 ensure_speed_assets 渲染）、回溯缓冲 Retro、能量包络懒刷新协调器与 video_exports/turbo_exports 并发任务表；commit 是回写 Project 的唯一入口，空 show_id / cover_copy 沿用原值；提供 remember_agent_model / sync_working_agent_model 持久化调通的模型；持有播放器的试听模式（不落盘），build_mixer 导出前强制补齐变速缓存并固定成片；dialog 槽位放正在进行的对谈
-src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
-src/tasks.rs: 可取消异步/阻塞后台任务管理器与节流进度事件分发
+src/state.rs: 全局共享项目缓存（非打开后台/CLI 项目按 LRU 最多常驻 2 个，超限自动淘汰并释放 mmap 音频资产）、音频内存映射资产池（支持 cache/speed/ 变速缓存解析与 speed_lock 串行化的 ensure_speed_assets 渲染）、回溯缓冲 Retro、能量包络懒刷新协调器与 video_exports/turbo_exports 并发任务表；commit 是回写 Project 的唯一入口，空 show_id / cover_copy 沿用原值；提供 remember_agent_model / sync_working_agent_model 持久化调通的模型；持有播放器的试听模式（不落盘），build_mixer 导出前强制补齐变速缓存并固定成片；dialog 槽位放正在进行的对谈
+src/store.rs: 节目目录原子读写与列表摘要扫描（摘要带 showId，借助 .index.json 按 mtime+size 跳过未改动节目的全量 JSON 解析）；write_atomic 是全部 JSON 落盘的唯一做法（同目录 .tmp + 改名）；默认根目录 ~/Music/泊声，首次启动把旧「乔木播客助手」目录改名迁入
+src/tasks.rs: 可取消异步/阻塞后台任务管理器、节流进度事件分发与供 CLI 服务端使用的终态订阅 Tasks::subscribe
 src/pipeline/mod.rs: 一键成片流水线（PRODUCT.md §2.1、§2.2）的模块入口与六个 IPC 命令（status/start/resume/rerun/cancel/decide_likely）
 src/pipeline/plan.rs: 纯状态机与节目目录 pipeline.json 原子落盘：步骤顺序、开始/重跑/取消/失败/续跑规则与每步的修复方法；残留的「运行中」= 进程被杀，重开时回到待运行；两步之间取消 = 下一步记为已取消
 src/pipeline/run.rs: 执行层：一步 = 一个 kind 为 pipeline 的后台任务，跑完写盘、发 pipeline 事件、起下一步；失败消息 = 原因 + 修复方法；不调用 LLM；对齐只核对，转写复用 commands 的三条转写路径；声音修复逐段录音调 enhance_voice（处方取所在行），单段失败记进结果不中断；包装是空步骤

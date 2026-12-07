@@ -1225,3 +1225,11 @@
 .s-field .ui-slider {
 	margin: 4px 0;
 }
+
+/* 设置 › 命令行：PATH 配置提示 */
+.cli-path-tip {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 12px;
+}

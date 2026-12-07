@@ -1,6 +1,6 @@
 [package]
 name = "podbay"
-version = "0.3.0"
+version = "0.4.0"
 description = "泊声 Podbay：录音、多轨剪辑、声音美化与 AI 去口水词"
 edition.workspace = true
 license.workspace = true
@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 podcast-core = { path = "../crates/podcast-core" }
+podbay-cli-protocol = { path = "../crates/podbay-cli-protocol" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -27,7 +28,7 @@ cpal = "0.15"
 whisper-rs = { version = "0.14", features = ["metal"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["rt", "sync", "time", "macros", "fs", "io-util", "process"] }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "fs", "io-util", "process", "net"] }
 base64 = "0.22"
 dirs = "6"
 url = "2"

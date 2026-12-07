@@ -917,20 +917,20 @@ kbd,
 	font-variant-numeric: tabular-nums;
 }
 
-/* Geist 材质：可点的卡片悬停时轻微抬起，靠阴影而不是加粗边框 */
+/* 克制材质：可点卡片悬停仅做描边与柔和阴影过渡，零位移抖动 */
 .new-card,
 .continue-card.clickable,
 .theme-card {
 	transition:
 		border-color 0.15s var(--ease),
 		box-shadow 0.15s var(--ease),
-		transform 0.15s var(--ease);
+		background-color 0.15s var(--ease);
 }
 
 .new-card:hover:not(:disabled),
 .continue-card.clickable:hover,
 .theme-card:hover:not(.on) {
-	transform: translateY(-1px);
+	border-color: var(--line-strong);
 	box-shadow: var(--shadow-md);
 }
 

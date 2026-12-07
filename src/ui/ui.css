@@ -305,3 +305,35 @@ textarea {
 	width: 84px;
 	min-width: 84px;
 }
+
+/* ============================== 全局自定义 Tooltip ============================== */
+.ui-tooltip {
+	position: fixed;
+	z-index: 9999;
+	max-width: 280px;
+	padding: 6px 10px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--line-strong);
+	background: var(--text-strong);
+	color: var(--bg);
+	font-size: 12px;
+	line-height: 1.45;
+	letter-spacing: 0.01em;
+	box-shadow: var(--shadow-md);
+	pointer-events: none;
+	user-select: none;
+	white-space: pre-wrap;
+	word-break: break-word;
+	opacity: 0;
+	transition: opacity 0.12s var(--ease);
+}
+
+.ui-tooltip.show {
+	opacity: 1;
+}
+
+[data-theme="dark"] .ui-tooltip {
+	background: var(--panel-2);
+	color: var(--text-strong);
+	border-color: var(--line-2);
+}

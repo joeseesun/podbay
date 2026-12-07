@@ -13,9 +13,9 @@ import {
 
 const DMG_DIRECT_URL = `${ORIGIN}/download/latest/Podbay-mac-apple-silicon.dmg`;
 const DMG_GH_URL = `${REPO_URL}/releases/latest/download/Podbay-mac-apple-silicon.dmg`;
-const RELEASE_VER = "0.3.0";
-const DMG_SIZE_LABEL = "109.5 MB";
-const DMG_SHA256 = "0d31f149bda0d01fcebda28c34aeda238123dff2229aaf7e4598cbb02c8af8e5";
+const RELEASE_VER = "0.4.0";
+const DMG_SIZE_LABEL = "110.4 MB";
+const DMG_SHA256 = "df632fa513e57e0691db949619832569a38b9d037ca40416082079741cc80842";
 const TODAY = new Date().toISOString().slice(0, 10);
 
 /* ============================== 中文页面 ============================== */
@@ -32,6 +32,7 @@ const zhHomeBody = `
         <a class="chip" href="#move-voice">${ICONS.spark}<span>声音医生</span></a>
         <a class="chip" href="#move-cover">${ICONS.image}<span>封面与纹理</span></a>
         <a class="chip" href="#move-publish">${ICONS.package}<span>一键发布包</span></a>
+        <a class="chip" href="#move-cli">${ICONS.terminal}<span>podbay CLI</span></a>
       </div>
       <div class="actions">
         <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>下载 macOS 版（Apple 芯片）</span></a>
@@ -94,6 +95,21 @@ const zhHomeBody = `
         <p>侧栏右键直接管理多档节目：重命名、复制播客设置、跨播客移动单集、30 天最近删除找回；每档播客独立记住默认封面视觉、期号前缀、术语表与固定 Show Notes 尾注。</p>
       </div>
       <div class="visual"><img src="/img/stage-home.jpg" alt="泊声节目库首页：多档播客侧栏管理、新建卡片与背景纹理缩略图" width="1400" height="880" loading="lazy"></div>
+    </article>
+
+    <article class="block" id="move-cli">
+      <div class="block-text">
+        <span class="mark-icon">${ICONS.terminal}</span>
+        <h3>内置 podbay 命令行，交给终端与 AI Agent 跑全流程</h3>
+        <p>参考 Rockshot 的瘦客户端架构，<code>podbay</code> 内嵌在应用包中并在首次启动自动无密码软链至 <code>~/.local/bin/podbay</code>。终端输出可读文本、管道与 Agent 调用默认输出结构化 JSON 与稳定退出码，一条流水线完成新建、导入对齐、录音、转写、声音医生、AI Show Notes 与母带导出。</p>
+      </div>
+      <div class="visual"><pre class="code-block" style="margin:0;height:100%;display:flex;align-items:center"># 新建节目 → 导入双人多轨（自动拍手对齐）→ 一键成片 → 导出母带与字幕
+podbay project create "EP.42 AI 工作流复盘"
+podbay import latest ./host.wav ./guest.wav
+podbay pipeline start latest --auto-likely
+podbay ai notes latest --style xiaoyuzhou -o ./notes.md
+podbay export audio latest -o ./ep42.mp3 --lufs -16
+podbay export transcript latest --format srt -o ./ep42.srt</pre></div>
     </article>
   </div>
 </section>
@@ -245,6 +261,19 @@ const zhFeaturesBody = `
 
 <section class="feature"><div class="container"><div class="feature-card feature-card--text">
   <div class="feature-text">
+    <span class="mark-icon">${ICONS.terminal}</span>
+    <h2>podbay 命令行工具与 Agent 自动化</h2>
+    <p class="lead">内嵌 1.5 MB 纯 Rust 客户端，通过同用户 0600 权限 Unix 域套接字直连泊声桌面端，未运行时自动后台静默拉起。</p>
+    <ul class="points">
+      <li>自动软链 <code>~/.local/bin/podbay</code>（免管理员密码），支持在「设置 › 命令行」一键装卸与启停服务。</li>
+      <li>覆盖 <code>status</code> / <code>doctor</code> / <code>show</code> / <code>project</code> / <code>import</code> / <code>align</code> / <code>record</code> / <code>transcribe</code> / <code>enhance</code> / <code>pipeline</code> / <code>ai</code> / <code>export</code> / <code>models</code> 全流程命令。</li>
+      <li>非 TTY 自动输出紧凑 JSON 与稳定退出码（0–7），附带官方 Agent 技能说明 <code>skills/podbay/SKILL.md</code> 与 <code>docs/CLI.md</code>。</li>
+    </ul>
+  </div>
+</div></div></section>
+
+<section class="feature"><div class="container"><div class="feature-card feature-card--text">
+  <div class="feature-text">
     <h2>高频快捷键一览</h2>
     <table class="keys">
       <tbody>
@@ -348,6 +377,7 @@ const enHomeBody = `
         <a class="chip" href="#move-voice">${ICONS.spark}<span>Voice Doctor</span></a>
         <a class="chip" href="#move-cover">${ICONS.image}<span>Covers</span></a>
         <a class="chip" href="#move-publish">${ICONS.package}<span>Publish Bundle</span></a>
+        <a class="chip" href="#move-cli">${ICONS.terminal}<span>podbay CLI</span></a>
       </div>
       <div class="actions">
         <a class="btn" href="${DMG_DIRECT_URL}" data-dmg-link>${ICONS.download}<span>Download for macOS (Apple Silicon)</span></a>
@@ -397,6 +427,18 @@ const enHomeBody = `
         <p>Generate structured Show Notes, sync timestamps to chapters, automatically embed 1:1 cover artwork and ID3 metadata into MP3/M4A/FLAC via FFmpeg, and export a complete release folder in one click.</p>
       </div>
       <div class="visual"><img src="/img/stage-publish-export.jpg" alt="Podbay Publish Bundle export panel" width="1400" height="880" loading="lazy"></div>
+    </article>
+    <article class="block" id="move-cli">
+      <div class="block-text">
+        <span class="mark-icon">${ICONS.terminal}</span>
+        <h3>Built-in podbay CLI for terminals &amp; AI Agents</h3>
+        <p>Shipped inside <code>泊声.app/Contents/Helpers/podbay</code> and auto-linked to <code>~/.local/bin/podbay</code> without sudo. Auto-outputs compact JSON when piped, launches Podbay silently in the background over a same-user Unix socket, and drives recording, import, pipeline, AI notes, and exports end to end.</p>
+      </div>
+      <div class="visual"><pre class="code-block" style="margin:0;height:100%;display:flex;align-items:center">podbay project create "EP.42 Workflow Review"
+podbay import latest ./host.wav ./guest.wav
+podbay pipeline start latest --auto-likely
+podbay ai notes latest --style xiaoyuzhou -o ./notes.md
+podbay export audio latest -o ./ep42.mp3 --lufs -16</pre></div>
     </article>
   </div>
 </section>
@@ -684,6 +726,8 @@ write(
 - [Features](${ORIGIN}/features/): Record Studio, Edit Workspace, Voice Doctor, Cover Studio, and Publish Bundle
 - [Download](${ORIGIN}/download/): Direct macOS DMG download, SHA-256 manifest, and agent handoff prompt
 - [Release Manifest](${ORIGIN}/download/latest.json): Machine-readable latest version, file size, and SHA-256
+- [CLI Documentation](${REPO_URL}/blob/main/docs/CLI.md): Complete \`podbay\` command line reference & exit codes
+- [Agent Skill](${REPO_URL}/blob/main/skills/podbay/SKILL.md): Ready-to-use agent instructions for driving Podbay via \`podbay\` CLI
 - [FAQ](${ORIGIN}/faq/): Licensing, privacy, local denoising, and FFmpeg management
 - [App Repository](${REPO_URL}): Full source code (GNU AGPL-3.0)
 - [Website Repository](${SITE_REPO_URL}): Static website source code

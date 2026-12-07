@@ -7,6 +7,7 @@
  *        列表只含当前播客的节目，新建的节目由后端归入当前播客。先取节目库再取列表：两条命令都会触发旧节目迁移，串行避免并发写同一文件。
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+import { listen } from "@tauri-apps/api/event";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
@@ -180,6 +181,24 @@ export function Home({ info, settingsVersion, onOpen, onCreated, onSettings }: P
 	useEffect(() => {
 		void refresh();
 	}, [refresh, settingsVersion]);
+
+	// CLI 创建/改名/移动/删除节目或播客时实时刷新节目库
+	useEffect(() => {
+		let unlisten: (() => void) | null = null;
+		let alive = true;
+		void listen("library-changed", () => {
+			if (alive) void refresh();
+		})
+			.then((fn) => {
+				if (alive) unlisten = fn;
+				else fn();
+			})
+			.catch(() => undefined);
+		return () => {
+			alive = false;
+			unlisten?.();
+		};
+	}, [refresh]);
 
 	/* ---------- 播客：切换、新建、原地重命名、复制、删除 ---------- */
 	const currentId = library?.currentId ?? null;

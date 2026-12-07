@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../lib/api";
 import { Markdown } from "../lib/markdown";
-import { IconRefresh, IconSparkles, IconX } from "./Icons";
+import { IconFeather, IconRefresh, IconX } from "./Icons";
 import { Switch } from "../ui/Switch";
 
 export type ComposeKind = "script" | "outline";
@@ -87,7 +87,7 @@ export function AiComposeDialog({ kind, current, onApply, onClose }: Props) {
 		<div className="modal-backdrop" onPointerDown={(event) => event.target === event.currentTarget && onClose()}>
 			<div className="modal compose-modal" role="dialog" aria-modal="true" aria-labelledby="compose-title">
 				<header className="modal-head">
-					<IconSparkles size={18} />
+					<IconFeather size={18} />
 					<h2 id="compose-title">AI 写{noun}</h2>
 					<div className="spacer" />
 					<button type="button" className="ghost icon" aria-label="关闭" onClick={onClose}>
@@ -121,7 +121,7 @@ export function AiComposeDialog({ kind, current, onApply, onClose }: Props) {
 					)}
 					<div className="spacer" />
 					<button type="button" className="primary icon-btn" disabled={!instruction.trim() || busy} onClick={() => void generate()}>
-						{result ? <IconRefresh size={13} /> : <IconSparkles size={13} />}
+						{result ? <IconRefresh size={13} /> : <IconFeather size={13} />}
 						{busy ? "正在写…" : result ? "重新生成" : "生成"}
 					</button>
 				</div>

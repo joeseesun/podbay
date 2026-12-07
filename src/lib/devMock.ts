@@ -110,6 +110,7 @@ let settings: Settings = {
 	agentsDisconnected: [],
 	defaults: { ...FALLBACK_DEFAULTS },
 	hfMirror: true,
+	cliEnabled: true,
 	dialog: {
 		botName: "小泊",
 		voice: "zh_female_vv_uranus_bigtts",
@@ -395,6 +396,7 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 	open_project: (args) => project(String(args.id)),
 	create_project: () => project("p0"),
 	update_project: (args) => project((args.project as Project).id).timeline,
+	patch_project: (args) => project(String(args.id)).timeline,
 	asset_peaks: () => peaks(),
 	voiceprint: (args) => mockVoiceprint(String(args.projectId)),
 	save_poster_png: (args) => String(args.path ?? "voiceprint.png"),
@@ -533,6 +535,23 @@ const routes: Record<string, (args: Record<string, unknown>) => unknown> = {
 		settings = { ...settings, agents: settings.agents.filter((a) => a.id !== args.id) };
 		return settings;
 	},
+	cli_status: () => ({
+		commandName: "podbay",
+		linkPath: "~/.local/bin/podbay",
+		binaryPath: "/Applications/泊声.app/Contents/Helpers/podbay",
+		socketPath: "~/Library/Application Support/ai.qiaomu.podcast/cli/podbay.sock",
+		inPath: true,
+		isDebug: false,
+		state: { kind: "installed" },
+		cliEnabled: settings.cliEnabled ?? true,
+		serverRunning: settings.cliEnabled ?? true,
+		pathExportLine: 'export PATH="$HOME/.local/bin:$PATH"',
+	}),
+	cli_install: () => routes.cli_status({}),
+	cli_uninstall: () => ({
+		...((routes.cli_status({}) as Record<string, unknown>) ?? {}),
+		state: { kind: "notInstalled" },
+	}),
 };
 
 export function installDevMock() {

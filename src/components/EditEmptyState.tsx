@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 import { clock } from "../lib/format";
-import { IconMic, IconSparkles, IconUpload } from "./Icons";
+import { IconMic, IconUpload, IconWaveform } from "./Icons";
 
 interface Props {
 	voiceTracks: number;
@@ -61,7 +61,7 @@ export function EditEmptyState({ voiceTracks, duration, engine, transcribing, on
 				</div>
 			) : (
 				<button type="button" className="primary icon-btn" onClick={onTranscribe}>
-					<IconSparkles size={14} /> 转写文稿
+					<IconWaveform size={14} /> 转写文稿
 				</button>
 			)}
 			<p className="muted small-text">转写后单击字词定位播放，拖选按退格键无损剪掉，双击或按 C 修改。</p>

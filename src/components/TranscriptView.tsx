@@ -41,10 +41,12 @@ export function paragraphs(project: Project, merged: MergedWord[]): Paragraph[] 
 		if (kept[index]) last = owner[index];
 		else if (last !== null) owner[index] = last;
 	});
-	let next: number | null = null;
-	for (let index = merged.length - 1; index >= 0; index--) {
-		if (kept[index]) next = owner[index];
-		else if (next !== null && !kept.slice(0, index).some(Boolean)) owner[index] = next;
+	const firstKept = kept.indexOf(true);
+	if (firstKept > 0) {
+		const leadingOwner = owner[firstKept];
+		for (let index = 0; index < firstKept; index++) {
+			owner[index] = leadingOwner;
+		}
 	}
 	const runs: Paragraph[] = [];
 	merged.forEach((_, index) => {

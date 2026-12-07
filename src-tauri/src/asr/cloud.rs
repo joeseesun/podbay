@@ -347,7 +347,7 @@ pub async fn recognize_segments(
     let count = chunks.len();
     let prompt = Arc::new(prompt(service, hints));
     let shared = Arc::new((endpoint, key));
-    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).build()?;
+    let client = crate::http::client().clone();
     let semaphore = Arc::new(tokio::sync::Semaphore::new(CONCURRENCY));
     let done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let progress = Arc::new(progress);
@@ -387,9 +387,9 @@ pub async fn test(service: &'static Service, endpoint: &Endpoint, key: &str) -> 
     let tone: Vec<f32> = (0..SAMPLE_RATE * 2)
         .map(|index| (index as f32 * 440.0 * std::f32::consts::TAU / SAMPLE_RATE as f32).sin() * 0.2)
         .collect();
-    let client = reqwest::Client::new();
+    let client = crate::http::client();
     let request = Request { service, endpoint, key: key.trim(), prompt: "" };
-    with_retry(&client, &request, &tone, 0.0).await?;
+    with_retry(client, &request, &tone, 0.0).await?;
     Ok(format!("可用 · {} 毫秒", started.elapsed().as_millis()))
 }
 

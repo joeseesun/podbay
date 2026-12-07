@@ -46,4 +46,24 @@ describe("paragraphs", () => {
 		const merged = [at(0, 0, 0, 0, 0.2), at(0, 0, 1, 0.3, 0.5), at(0, 0, 2, 1.0, 1.2), at(0, 0, 3, 1.4, 1.6), at(0, 0, 4, 1.8, 2.0)];
 		expect(paragraphs(gap, merged)).toHaveLength(1);
 	});
+
+	it("stays O(N) on 20,000 words with thousands of leading deleted words", () => {
+		const total = 20_000;
+		const leadingDeleted = 4_000;
+		const takeWords = Array.from({ length: total }, (_, i) => ({
+			text: i % 20 === 19 ? "。" : "字",
+			start: i * 0.2,
+			end: i * 0.2 + 0.18,
+			deleted: i < leadingDeleted,
+			filler: null,
+		}));
+		const big = { takes: [{ words: takeWords }] } as unknown as Project;
+		const merged = takeWords.map((w, i) => at(i < leadingDeleted ? 1 : 0, 0, i, w.start, w.end));
+		const t0 = performance.now();
+		const result = paragraphs(big, merged);
+		const elapsed = performance.now() - t0;
+		expect(result.length).toBeGreaterThan(0);
+		expect(result[0].track).toBe(0);
+		expect(elapsed).toBeLessThan(200);
+	});
 });

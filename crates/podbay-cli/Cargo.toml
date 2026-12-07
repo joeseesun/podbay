@@ -1,0 +1,22 @@
+[package]
+name = "podbay-cli"
+version = "0.4.0"
+description = "泊声 Podbay 命令行工具"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "podbay-cli"
+path = "src/main.rs"
+
+[dependencies]
+podbay-cli-protocol = { path = "../podbay-cli-protocol" }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+libc = "0.2"
+
+[lints]
+workspace = true

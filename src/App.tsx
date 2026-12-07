@@ -4,16 +4,19 @@
  * [POS]: 前端顶层状态容器，协调 Home 与 Editor 的切换及后台播放生命周期；设置页叠在上层，不卸载 Editor
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
-import { useCallback, useEffect, useState } from "react";
-import { Editor } from "./components/Editor";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Home } from "./components/Home";
-import { type SettingsLink, SettingsView } from "./components/SettingsView";
+import type { SettingsLink } from "./components/SettingsView";
 import type { Stage } from "./components/WorkbenchBar";
 import { TaskToasts } from "./components/TaskToasts";
+import { TooltipLayer } from "./ui/TooltipLayer";
 import { type AppInfo, api, errorText, type ProjectView } from "./lib/api";
 import { useCommand } from "./lib/commands";
 import { notify } from "./lib/notify";
 import { onTask } from "./lib/stores";
+
+const Editor = lazy(() => import("./components/Editor").then((m) => ({ default: m.Editor })));
+const SettingsView = lazy(() => import("./components/SettingsView").then((m) => ({ default: m.SettingsView })));
 
 export default function App() {
 	const [view, setView] = useState<ProjectView | null>(null);
@@ -75,14 +78,16 @@ export default function App() {
 	return (
 		<div className="app">
 			{view ? (
-				<Editor
-					key={view.project.id}
-					initial={view}
-					initialStage={initialStage}
-					settingsVersion={settingsVersion}
-					onBack={handleBack}
-					onSettings={openSettings}
-				/>
+				<Suspense fallback={null}>
+					<Editor
+						key={view.project.id}
+						initial={view}
+						initialStage={initialStage}
+						settingsVersion={settingsVersion}
+						onBack={handleBack}
+						onSettings={openSettings}
+					/>
+				</Suspense>
 			) : (
 				<Home
 					info={info}
@@ -93,15 +98,18 @@ export default function App() {
 				/>
 			)}
 			{settingsSection && (
-				<SettingsView
-					info={info}
-					initialSection={settingsSection}
-					onSaved={() => setSettingsVersion((v) => v + 1)}
-					onShowSaved={() => setSettingsVersion((v) => v + 1)}
-					onClose={() => setSettingsSection(null)}
-				/>
+				<Suspense fallback={null}>
+					<SettingsView
+						info={info}
+						initialSection={settingsSection}
+						onSaved={() => setSettingsVersion((v) => v + 1)}
+						onShowSaved={() => setSettingsVersion((v) => v + 1)}
+						onClose={() => setSettingsSection(null)}
+					/>
+				</Suspense>
 			)}
 			<TaskToasts />
+			<TooltipLayer />
 		</div>
 	);
 }

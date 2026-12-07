@@ -115,15 +115,20 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 }
 
 #[tauri::command]
-pub fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> CmdResult<Settings> {
-    // 助手连接只由 ai_commands 写：前端快照可能比后台自动连接旧
+pub fn save_settings(app: AppHandle, mut settings: Settings) -> CmdResult<Settings> {
+    let state = app.state::<AppState>();
+    // 助手连接只由 ai_commands 写，命令行卸载偏好只由 cli::uninstall/install 写
     {
         let current = state.settings.lock().unwrap();
         settings.agents = current.agents.clone();
         settings.agents_disconnected = current.agents_disconnected.clone();
+        settings.cli_link_opt_out = current.cli_link_opt_out;
     }
     settings::save(&state.data_dir, &settings).or_fail()?;
     *state.settings.lock().unwrap() = settings.clone();
+    if let Some(cli) = app.try_state::<crate::cli::CliServer>() {
+        cli.sync_enabled(&app, settings.cli_enabled);
+    }
     Ok(settings)
 }
 
@@ -163,6 +168,15 @@ pub fn close_project(state: State<'_, AppState>, id: String) {
 #[tauri::command(async)]
 pub fn update_project(state: State<'_, AppState>, project: Project) -> CmdResult<Timeline> {
     state.update(project).or_fail()
+}
+
+#[tauri::command(async)]
+pub fn patch_project(
+    state: State<'_, AppState>,
+    id: String,
+    patch: crate::state::ProjectPatch,
+) -> CmdResult<Timeline> {
+    state.patch(&id, patch).or_fail()
 }
 
 /// 改节目名。节目开着就经 mutate 落盘并通知窗口，没开就直接改磁盘上的 project.json
@@ -278,13 +292,13 @@ pub fn voiceprint(
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRequest {
-    project_id: String,
-    paths: Vec<String>,
-    kind: TrackKind,
-    track_id: Option<String>,
-    at: Option<f64>,
+    pub(crate) project_id: String,
+    pub(crate) paths: Vec<String>,
+    pub(crate) kind: TrackKind,
+    pub(crate) track_id: Option<String>,
+    pub(crate) at: Option<f64>,
     #[serde(default)]
-    split_channels: bool,
+    pub(crate) split_channels: bool,
 }
 
 #[tauri::command]

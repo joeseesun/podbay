@@ -26,6 +26,8 @@
 - [Features](https://podbay.qiaomu.ai/features/): Record Studio, Edit Workspace, Voice Doctor, Cover Studio, and Publish Bundle
 - [Download](https://podbay.qiaomu.ai/download/): Direct macOS DMG download, SHA-256 manifest, and agent handoff prompt
 - [Release Manifest](https://podbay.qiaomu.ai/download/latest.json): Machine-readable latest version, file size, and SHA-256
+- [CLI Documentation](https://github.com/joeseesun/podbay/blob/main/docs/CLI.md): Complete `podbay` command line reference & exit codes
+- [Agent Skill](https://github.com/joeseesun/podbay/blob/main/skills/podbay/SKILL.md): Ready-to-use agent instructions for driving Podbay via `podbay` CLI
 - [FAQ](https://podbay.qiaomu.ai/faq/): Licensing, privacy, local denoising, and FFmpeg management
 - [App Repository](https://github.com/joeseesun/podbay): Full source code (GNU AGPL-3.0)
 - [Website Repository](https://github.com/joeseesun/podbay-site): Static website source code

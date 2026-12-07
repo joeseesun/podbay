@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖 podcast_core::model::Project；依赖 dirs 定位系统「音乐」目录
- * [OUTPUT]: 导出 default_root、create/load/save/list、write_atomic 与 assets_dir/cache_dir 等节目目录工具
+ * [OUTPUT]: 导出 default_root、create/load/save/list（含按 mtime/size 校验的 .index.json 摘要缓存）、write_atomic 与 assets_dir/cache_dir 等节目目录工具
  * [POS]: 节目在磁盘上的唯一读写层。state.rs 在用户未设目录时回落到 default_root
  *        default_root 负责改名迁移：旧根目录只改名，不复制，失败则继续用旧目录
- *        write_atomic 是磁盘写入的唯一做法，show.rs 的 show.json 也走它
+ *        write_atomic 是磁盘写入的唯一做法，show.rs 的 show.json 也走它；list 借 .index.json 跳过未改动节目的全量 JSON 解析
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use podcast_core::model::Project;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub const PROJECT_FILE: &str = "project.json";
+const INDEX_FILE: &str = ".index.json";
 
 /* ============================== 节目根目录 ============================== */
 
@@ -100,7 +103,7 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
     pub id: String,
@@ -111,6 +114,42 @@ pub struct ProjectSummary {
     pub tracks: usize,
     pub transcribed: bool,
     pub show_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct FileStamp {
+    secs: u64,
+    nanos: u32,
+    size: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct CachedEntry {
+    stamp: FileStamp,
+    summary: ProjectSummary,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    Some(FileStamp {
+        secs: modified.as_secs(),
+        nanos: modified.subsec_nanos(),
+        size: meta.len(),
+    })
+}
+
+fn load_index(root: &Path) -> HashMap<String, CachedEntry> {
+    std::fs::read(root.join(INDEX_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_index(root: &Path, entries: &HashMap<String, CachedEntry>) {
+    if let Ok(bytes) = serde_json::to_vec(entries) {
+        let _ = write_atomic(&root.join(INDEX_FILE), &bytes);
+    }
 }
 
 /// 一个节目目录的摘要；目录里没有 project.json 或读不出就是 None
@@ -128,16 +167,51 @@ pub fn summary(dir: &Path) -> Option<ProjectSummary> {
     })
 }
 
-/// 节目库根目录下的全部节目。`.trash` 等没有 project.json 的目录自然被跳过
+/// 节目库根目录下的全部节目。使用 `.index.json` 按 mtime+size 跳过未改动的 `project.json` 全量反序列化
 pub fn list(root: &Path) -> Vec<ProjectSummary> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return Vec::new();
     };
-    let mut out: Vec<ProjectSummary> = entries
-        .flatten()
-        .filter(|entry| entry.path().join(PROJECT_FILE).is_file())
-        .filter_map(|entry| summary(&entry.path()))
-        .collect();
+    let mut cached = load_index(root);
+    let mut next_index = HashMap::with_capacity(cached.len());
+    let mut dirty = false;
+    let mut out = Vec::new();
+
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let file = dir.join(PROJECT_FILE);
+        if !file.is_file() {
+            continue;
+        }
+        let Some(id) = dir.file_name().and_then(|s| s.to_str()).map(str::to_string) else {
+            continue;
+        };
+        let stamp = file_stamp(&file);
+        if let (Some(stamp), Some(hit)) = (&stamp, cached.remove(&id))
+            && &hit.stamp == stamp
+        {
+            out.push(hit.summary.clone());
+            next_index.insert(id, hit);
+            continue;
+        }
+        dirty = true;
+        if let Some(item) = summary(&dir) {
+            if let Some(stamp) = stamp {
+                next_index.insert(
+                    id,
+                    CachedEntry {
+                        stamp,
+                        summary: item.clone(),
+                    },
+                );
+            }
+            out.push(item);
+        }
+    }
+
+    if dirty || !cached.is_empty() {
+        save_index(root, &next_index);
+    }
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     out
 }
@@ -179,5 +253,27 @@ mod tests {
         assert_eq!(resolve_root(&base), base.join(ROOT_NAME));
         assert!(!base.join(ROOT_NAME).exists());
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn index_cache_persists_and_invalidates_on_project_change() {
+        let root = scratch("index-cache");
+        let (mut project, dir) = create(&root, "第一期", "default").unwrap();
+        let first = list(&root);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].name, "第一期");
+        assert!(root.join(INDEX_FILE).is_file());
+
+        // 二次读取命中缓存
+        let second = list(&root);
+        assert_eq!(second, first);
+
+        // 修改项目内容后 size/mtime 变化，缓存自动刷新
+        project.name = "第一期（已改名）".into();
+        save(&dir, &project).unwrap();
+        let third = list(&root);
+        assert_eq!(third[0].name, "第一期（已改名）");
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

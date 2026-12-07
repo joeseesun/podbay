@@ -11,7 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ask, open } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorText, type MarkerKind, type ProjectView, type RecoveryInfo, type Settings, type Span, type TrackClapResult, type TrackKind } from "../lib/api";
 import { clock } from "../lib/format";
 import { holdOriginal, resetMonitor } from "../lib/monitor";
@@ -57,8 +57,11 @@ import { EditorTimeline } from "./EditorTimeline";
 import { IconUpload } from "./Icons";
 import { OutlinePane } from "./OutlinePane";
 import { OverviewStrip } from "./OverviewStrip";
-import { type PublishItem, PublishStage } from "./PublishStage";
-import { type RecordPhase, RecordStudio } from "./RecordStudio";
+import type { PublishItem } from "./PublishStage";
+import type { RecordPhase } from "./RecordStudio";
+
+const PublishStage = lazy(() => import("./PublishStage").then((m) => ({ default: m.PublishStage })));
+const RecordStudio = lazy(() => import("./RecordStudio").then((m) => ({ default: m.RecordStudio })));
 import { RecoveryModal } from "./RecoveryModal";
 import { Inspector, type InspectorContext } from "./Inspector";
 import { SelectionPill } from "./SelectionPill";
@@ -839,46 +842,50 @@ export function Editor({ initial, initialStage, settingsVersion, onBack, onSetti
 			/>
 
 			{stage === "record" && (
-				<RecordStudio
-					project={project}
-					timeline={timeline}
-					commit={commit}
-					onPhase={onPhase}
-					onSettings={() => onSettings("asr")}
-					onDialogSettings={() => onSettings("dialog")}
-					onManageSounds={() => onSettings("sounds")}
-					onClose={() => setStage("edit")}
-					onRecorded={(view, options) => {
-						setTimelineOpen(true);
-						const addedTracks = view.project.tracks.slice(project.tracks.length);
-						const addedIds = addedTracks.filter(isVoice).map((t) => t.id);
-						if (options.autoTranscribe && addedIds.length > 0) {
-							say(`录好了 ${addedIds.length} 条音轨，正在自动整理：对齐、转写、精简…`);
-							pipeline.start();
-						} else {
-							say(`录好了 ${Math.max(1, addedTracks.length)} 条音轨。接下来可以转写文稿。`);
-						}
-					}}
-				/>
+				<Suspense fallback={null}>
+					<RecordStudio
+						project={project}
+						timeline={timeline}
+						commit={commit}
+						onPhase={onPhase}
+						onSettings={() => onSettings("asr")}
+						onDialogSettings={() => onSettings("dialog")}
+						onManageSounds={() => onSettings("sounds")}
+						onClose={() => setStage("edit")}
+						onRecorded={(view, options) => {
+							setTimelineOpen(true);
+							const addedTracks = view.project.tracks.slice(project.tracks.length);
+							const addedIds = addedTracks.filter(isVoice).map((t) => t.id);
+							if (options.autoTranscribe && addedIds.length > 0) {
+								say(`录好了 ${addedIds.length} 条音轨，正在自动整理：对齐、转写、精简…`);
+								pipeline.start();
+							} else {
+								say(`录好了 ${Math.max(1, addedTracks.length)} 条音轨。接下来可以转写文稿。`);
+							}
+						}}
+					/>
+				</Suspense>
 			)}
 
 			{stage === "publish" && (
-				<PublishStage
-					project={project}
-					timeline={timeline}
-					settings={settings}
-					item={publishItem}
-					notesBusy={busy("notes")}
-					onItem={setPublishItem}
-					commit={commit}
-					onSeek={seek}
-					onInfo={say}
-					onError={fail}
-					onNotesError={(err) => {
-						fail(err);
-						onSettings("ai");
-					}}
-				/>
+				<Suspense fallback={null}>
+					<PublishStage
+						project={project}
+						timeline={timeline}
+						settings={settings}
+						item={publishItem}
+						notesBusy={busy("notes")}
+						onItem={setPublishItem}
+						commit={commit}
+						onSeek={seek}
+						onInfo={say}
+						onError={fail}
+						onNotesError={(err) => {
+							fail(err);
+							onSettings("ai");
+						}}
+					/>
+				</Suspense>
 			)}
 
 			{stage === "edit" && (

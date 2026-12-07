@@ -41,7 +41,8 @@ cd podbay && bun install && bun run tauri dev
 | **剪辑台** | 文稿驱动剪辑、口水词与口误重录审阅队列、AI 精修、多轨波形时间线（拆分/裁剪/吸附/补录/拍手对齐）、20 首内置配乐与说话自动闪避 | 本地 Whisper (Metal) / Qwen3-ASR / 云端转写 + 非破坏性时间线 |
 | **声音医生** | DeepFilterNet3 神经降噪、RNNoise 轻量降噪、音色预设、统一响度（-16 LUFS）、真峰值限幅、三模式同响度 A/B/Noise 试听 | `deep_filter` (tract) + `cap-rnnoise` + 纯 Rust DSP |
 | **发布台** | AI 多风格 Show Notes 生成与时间轴一键同步章节、9 版式封面工作室（1:1 / 3:4 / 16:9）、自定义取色与上传图片底图、MP3/M4A/FLAC 封面嵌入、一键发布包 | Canvas 2D（本地打包开源中文字体）+ FFmpeg 封装 |
-| **设置与运维** | 浅色「宣纸」/ 深色「碳黑」双主题、FFmpeg 托管体检与一键安装、软件内无密钥诊断反馈（直达 GitHub Issue） | Tauri IPC + 原生标题栏联动 |
+| **命令行与 Agent** | 内嵌 `podbay` CLI（自动软链 `~/.local/bin/podbay`）、同用户 Unix 域套接字后台静默拉起、自动 JSON/TTY 双模输出与全流程子命令 | `podbay-cli` + `podbay-cli-protocol` + [CLI 文档](docs/CLI.md) / [Agent Skill](skills/podbay/SKILL.md) |
+| **设置与运维** | 浅色「宣纸」/ 深色「碳黑」双主题、全局自定义 Tooltip、FFmpeg 托管体检与一键安装、设置 › 命令行、软件内无密钥诊断反馈（直达 GitHub Issue） | Tauri IPC + 原生标题栏联动 |
 
 ---
 

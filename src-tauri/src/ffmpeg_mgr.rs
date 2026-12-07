@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use anyhow::{Context, anyhow};
 use futures_util::StreamExt;
@@ -312,10 +312,7 @@ fn download_sources() -> Vec<DownloadSource> {
 
 async fn download_one(source: &DownloadSource, stage: &Path, ctx: &TaskCtx) -> anyhow::Result<PathBuf> {
     ctx.progress(0.05, &format!("连接下载源：{}", source.label));
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .user_agent("Podbay/0.1 (macOS)")
-        .build()?;
+    let client = crate::http::client();
     let response = client
         .get(source.url)
         .send()

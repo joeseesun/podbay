@@ -39,7 +39,7 @@ import {
 } from "../lib/videoRender";
 import { Slider } from "../ui/Slider";
 import { Switch } from "../ui/Switch";
-import { IconDownload, IconFolder, IconPalette, IconPause, IconPlay, IconRefresh, IconSparkles, IconX } from "./Icons";
+import { IconDownload, IconFolder, IconHighlighter, IconPalette, IconPause, IconPlay, IconRefresh, IconX } from "./Icons";
 import type { CoverDraft } from "./PosterStudio";
 
 interface Props {
@@ -633,7 +633,7 @@ export function VideoStudio({
 										title={`${hl.title}：${hl.quote}`}
 										onClick={() => setBoundedRange(hl.start, hl.end)}
 									>
-										<IconSparkles size={11} /> {hl.title} · {Math.round(hl.end - hl.start)}s
+										<IconHighlighter size={11} /> {hl.title} · {Math.round(hl.end - hl.start)}s
 									</button>
 								);
 							})}

@@ -315,6 +315,8 @@ pub struct Session {
     pub play_along: bool,
     pub monitor: bool,
     pub manifest_path: Option<PathBuf>,
+    pub started_at: Instant,
+    pub source_names: Vec<String>,
     stop: Arc<AtomicBool>,
     pub paused: Arc<AtomicBool>,
     mutes: Arc<Vec<AtomicBool>>,
@@ -473,6 +475,7 @@ pub fn start(
     let app = app.clone();
     let manifest_clone = manifest_path.clone();
     let project_clone = project_id.clone();
+    let source_names: Vec<String> = specs.iter().map(|s| s.name.clone()).collect();
     let thread = {
         let stop = stop.clone();
         let paused = paused.clone();
@@ -512,6 +515,8 @@ pub fn start(
             play_along,
             monitor,
             manifest_path,
+            started_at: Instant::now(),
+            source_names,
             stop,
             paused,
             mutes,

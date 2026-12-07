@@ -9,7 +9,7 @@ import { api, type Marker, type Project, type Show, type ShowNotesStyle, type Ti
 import { extractChaptersFromNotes } from "../lib/chapters";
 import { outputToSession } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconBookmark, IconCheck, IconCopy, IconPlus, IconSparkles } from "./Icons";
+import { IconBookmark, IconCheck, IconCopy, IconFeather, IconPlus } from "./Icons";
 
 const NOTES_STYLES: Array<{ id: ShowNotesStyle; label: string }> = [
 	{ id: "xiaoyuzhou", label: "小宇宙标准" },
@@ -112,7 +112,7 @@ export function NotesPanel({
 					disabled={busy || !transcribed}
 					onClick={() => api.aiShowNotes(project.id, style).catch(onError)}
 				>
-					<IconSparkles size={13} />
+					<IconFeather size={13} />
 					{busy ? "生成中…" : content ? "重新生成" : "生成文案"}
 				</button>
 				<button

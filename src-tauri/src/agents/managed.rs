@@ -82,7 +82,7 @@ async fn install_node(root: &Path) -> anyhow::Result<()> {
     let stage = tempfile::tempdir_in(root)?;
     let archive = stage.path().join("node.tar.gz");
     let mut file = tokio::fs::File::create(&archive).await?;
-    let mut response = reqwest::Client::new()
+    let mut response = crate::http::client()
         .get(NODE_URL)
         .send()
         .await?

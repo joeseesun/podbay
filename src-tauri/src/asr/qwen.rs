@@ -79,9 +79,7 @@ pub async fn install_crispasr(data_dir: &Path, ctx: &TaskCtx) -> anyhow::Result<
     tokio::fs::create_dir_all(&bin).await?;
     let archive = bin.join(asset);
     let url = format!("https://github.com/CrispStrobe/CrispASR/releases/download/{CRISPASR_VERSION}/{asset}");
-    let response = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .build()?
+    let response = crate::http::client()
         .get(&url)
         .send()
         .await

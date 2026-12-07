@@ -441,7 +441,7 @@ pub async fn transcribe(
     let chunks = plan_chunks(&silence_midpoints(&samples), total, CHUNK_TARGET, CHUNK_MAX);
     let samples = Arc::new(samples);
     let request = Arc::new(Request { base: base.into(), key: key.into(), context: context(hints) });
-    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).build()?;
+    let client = crate::http::client().clone();
     let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(cancelled);
     let progress = Arc::new(progress);
     let count = chunks.len();

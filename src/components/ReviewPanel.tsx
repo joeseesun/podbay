@@ -14,7 +14,7 @@ import { acceptKind, acceptSuggestion, buildQueue, rejectSuggestion, SUGGESTION_
 import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
 import type { ProjectHandle } from "../lib/useProject";
-import { IconChevronDown, IconRefresh, IconSparkles } from "./Icons";
+import { IconChevronDown, IconFeather, IconRefresh } from "./Icons";
 import { Section } from "./InspectorFields";
 import { Switch } from "../ui/Switch";
 import { Slider } from "../ui/Slider";
@@ -290,7 +290,7 @@ export function TrimSummary({ project, timeline, commit, reviewing, onAiReview, 
 
 			<div className="row">
 				<button type="button" className="secondary grow icon-btn" disabled={reviewing} onClick={onAiReview}>
-					<IconSparkles size={13} />
+					<IconFeather size={13} />
 					{reviewing ? "AI 精修中…" : "AI 精修（语义判断与纠错）"}
 				</button>
 				<button type="button" className="ghost icon" onClick={onRedetect} title="按设置里的口水词表重新检测" aria-label="重新检测">

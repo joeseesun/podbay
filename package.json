@@ -1,13 +1,18 @@
 {
 	"name": "podbay",
 	"private": true,
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
 		"build": "tsc --noEmit && vite build",
+		"build:cli": "bun -e 'const { spawnSync } = require(\"node:child_process\"); const fs = require(\"node:fs\"); const env = { ...process.env, PATH: `${process.env.HOME}/.cargo/bin:${process.env.PATH ?? \"\"}` }; const build = spawnSync(\"cargo\", [\"build\", \"--release\", \"-p\", \"podbay-cli\"], { stdio: \"inherit\", env }); if (build.status !== 0) process.exit(build.status ?? 1); const meta = JSON.parse(spawnSync(\"cargo\", [\"metadata\", \"--no-deps\", \"--format-version\", \"1\"], { encoding: \"utf8\", env }).stdout); fs.mkdirSync(\"src-tauri/gen\", { recursive: true }); fs.copyFileSync(`${meta.target_directory}/release/podbay-cli`, \"src-tauri/gen/podbay-cli\"); fs.chmodSync(\"src-tauri/gen/podbay-cli\", 0o755);'",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
+		"test:fast": "vitest run --changed",
+		"test:gentle": "taskpolicy -b nice -n 15 vitest run --pool=threads --maxWorkers=2",
+		"test:rust:fast": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test -p podcast-core -p podbay-cli-protocol -p podbay-cli",
+		"test:rust:gentle": "PATH=\"$HOME/.cargo/bin:$PATH\" taskpolicy -b nice -n 15 env CARGO_BUILD_JOBS=4 cargo test --workspace -- --test-threads=4",
 		"tauri": "tauri"
 	},
 	"dependencies": {

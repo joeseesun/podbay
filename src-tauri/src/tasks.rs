@@ -1,4 +1,10 @@
-use std::collections::HashMap;
+/**
+ * [INPUT]: 依赖 tauri 的 AppHandle/Emitter/Manager 与 AppState；依赖 tokio::sync::oneshot 供 CLI 服务端异步等待任务完成
+ * [OUTPUT]: 导出 Tasks（运行中任务取消表、活跃任务数与异步等待 wait）、TaskCtx（节流进度回报与收尾）与 spawn_blocking / spawn_async
+ * [POS]: 后台长任务统一调度器。所有导入、转写、声音美化、AI 与导出任务都经此执行，前端靠 "task" 事件展示进度，CLI 服务端靠 Tasks::wait 等候终态
+ * [PROTOCOL]: Update this header on change, then check GEMINI.md
+ */
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::oneshot;
 
 use crate::state::AppState;
 
@@ -24,15 +31,67 @@ pub struct TaskEvent {
     pub error: Option<String>,
 }
 
+const MAX_RECENT_FINISHED: usize = 64;
+
+#[derive(Default)]
+struct TaskRegistry {
+    running: HashMap<String, Arc<AtomicBool>>,
+    waiters: HashMap<String, Vec<oneshot::Sender<TaskEvent>>>,
+    finished: HashMap<String, TaskEvent>,
+    finished_order: VecDeque<String>,
+}
+
 #[derive(Default)]
 pub struct Tasks {
-    running: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    inner: Mutex<TaskRegistry>,
 }
 
 impl Tasks {
     pub fn cancel(&self, id: &str) {
-        if let Some(flag) = self.running.lock().unwrap().get(id) {
+        if let Some(flag) = self.inner.lock().unwrap().running.get(id) {
             flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.inner.lock().unwrap().running.len()
+    }
+
+    /// 订阅指定任务的终态；若任务在调用前已结束，立刻返回其终态快照
+    pub fn subscribe(&self, id: &str) -> Option<oneshot::Receiver<TaskEvent>> {
+        let mut reg = self.inner.lock().unwrap();
+        if let Some(done) = reg.finished.get(id).cloned() {
+            let (tx, rx) = oneshot::channel();
+            let _ = tx.send(done);
+            return Some(rx);
+        }
+        if !reg.running.contains_key(id) {
+            return None;
+        }
+        let (tx, rx) = oneshot::channel();
+        reg.waiters.entry(id.to_string()).or_default().push(tx);
+        Some(rx)
+    }
+
+    fn register(&self, id: String, cancel: Arc<AtomicBool>) {
+        let mut reg = self.inner.lock().unwrap();
+        reg.running.insert(id, cancel);
+    }
+
+    fn complete(&self, event: &TaskEvent) {
+        let mut reg = self.inner.lock().unwrap();
+        reg.running.remove(&event.id);
+        let waiters = reg.waiters.remove(&event.id).unwrap_or_default();
+        reg.finished.insert(event.id.clone(), event.clone());
+        reg.finished_order.push_back(event.id.clone());
+        while reg.finished_order.len() > MAX_RECENT_FINISHED {
+            if let Some(oldest) = reg.finished_order.pop_front() {
+                reg.finished.remove(&oldest);
+            }
+        }
+        drop(reg);
+        for tx in waiters {
+            let _ = tx.send(event.clone());
         }
     }
 }
@@ -83,7 +142,7 @@ impl TaskCtx {
             }
         }
         if let Some(state) = self.app.try_state::<AppState>() {
-            state.tasks.running.lock().unwrap().remove(&event.id);
+            state.tasks.complete(&event);
         }
         let _ = self.app.emit("task", event);
     }
@@ -98,12 +157,7 @@ fn context(
     let id = crate::store::new_id();
     let cancel = Arc::new(AtomicBool::new(false));
     if let Some(state) = app.try_state::<AppState>() {
-        state
-            .tasks
-            .running
-            .lock()
-            .unwrap()
-            .insert(id.clone(), cancel.clone());
+        state.tasks.register(id.clone(), cancel.clone());
     }
     let base = TaskEvent {
         id,

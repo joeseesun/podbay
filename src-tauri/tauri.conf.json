@@ -1,13 +1,13 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
 	"productName": "泊声",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"identifier": "ai.qiaomu.podcast",
 	"build": {
 		"frontendDist": "../dist",
 		"devUrl": "http://localhost:1420",
 		"beforeDevCommand": "bun run dev",
-		"beforeBuildCommand": "bun run build"
+		"beforeBuildCommand": "bun run build && bun run build:cli"
 	},
 	"app": {
 		"windows": [
@@ -35,7 +35,10 @@
 		"icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
 		"macOS": {
 			"minimumSystemVersion": "12.0",
-			"entitlements": "Entitlements.plist"
+			"entitlements": "Entitlements.plist",
+			"files": {
+				"Helpers/podbay": "gen/podbay-cli"
+			}
 		}
 	}
 }

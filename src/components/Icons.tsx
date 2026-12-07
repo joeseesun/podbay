@@ -117,9 +117,20 @@ export const IconChat = (p: IconProps) => (
 	</Svg>
 );
 
-export const IconSparkles = (p: IconProps) => (
+/** 羽毛笔：克制的编辑/写作/AI 创作图标 */
+export const IconFeather = (p: IconProps) => (
 	<Svg {...p}>
-		<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z" />
+		<path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z" />
+		<line x1="16" x2="2" y1="8" y2="22" />
+		<line x1="17.5" x2="9" y1="15" y2="15" />
+	</Svg>
+);
+
+/** 荧光笔：划重点/高光切片 */
+export const IconHighlighter = (p: IconProps) => (
+	<Svg {...p}>
+		<path d="m9 11-6 6v3h9l3-3" />
+		<path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
 	</Svg>
 );
 
@@ -472,5 +483,12 @@ export const IconVideo = (p: IconProps) => (
 	<Svg {...p}>
 		<rect x="2" y="5" width="15" height="14" rx="2.2" />
 		<path d="m17 10 5-3v10l-5-3Z" />
+	</Svg>
+);
+
+export const IconTerminal = (p: IconProps) => (
+	<Svg {...p}>
+		<polyline points="4 17 10 11 4 5" />
+		<line x1="12" x2="20" y1="19" y2="19" />
 	</Svg>
 );

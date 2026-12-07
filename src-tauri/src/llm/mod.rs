@@ -216,11 +216,11 @@ pub async fn chat_provider(provider: &Provider, endpoint: &Endpoint, key: &str, 
     if provider.needs_key() && key.is_empty() {
         bail!("请先填写 {} 的 API Key", provider.name);
     }
-    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(20)).build()?;
+    let client = crate::http::client();
     let name = provider.name;
     let mut last = String::new();
     for attempt in 0..=RETRIES {
-        let sent = request(&client, provider, endpoint, key, system, user, json_mode)
+        let sent = request(client, provider, endpoint, key, system, user, json_mode)
             .header(reqwest::header::USER_AGENT, concat!("Podbay/", env!("CARGO_PKG_VERSION")))
             .timeout(REQUEST_TIMEOUT)
             .send()

@@ -37,7 +37,7 @@ import { notify } from "../lib/notify";
 import { playback } from "../lib/stores";
 import { sessionToOutput } from "../lib/timeline";
 import { rememberInputs } from "../lib/inputs";
-import { IconBookmark, IconChevronDown, IconMic, IconMore, IconMusic, IconSparkles, IconStop, IconVolume, IconX } from "./Icons";
+import { IconBookmark, IconChevronDown, IconFeather, IconMic, IconMore, IconMusic, IconStop, IconVolume, IconX } from "./Icons";
 import { type LiveMarker, type LiveSample, LiveWaveformStage } from "./LiveWaveformStage";
 import { Markdown } from "../lib/markdown";
 import { AiComposeDialog } from "./AiComposeDialog";
@@ -899,7 +899,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 						{stageTab !== "wave" && !dialogMode && (
 							<>
 								<button type="button" className="ghost small icon-btn" onClick={() => setComposing(true)}>
-									<IconSparkles size={13} /> {stageTab === "outline" ? "AI 写提纲" : "AI 写稿"}
+									<IconFeather size={13} /> {stageTab === "outline" ? "AI 写提纲" : "AI 写稿"}
 								</button>
 								<button type="button" className="secondary small" onClick={() => (editing ? finishEditing() : setEditing(true))}>
 									{editing ? "完成编辑" : "编辑稿/提纲"}
@@ -1003,7 +1003,7 @@ export function RecordStudio({ project, timeline, commit, onClose, onRecorded, o
 							<p className="muted">有稿子可以开 AI 跟读提词；只想自由聊，直接点「开始录音」。下方音轨区能看到每支麦有没有进声。</p>
 							<div className="row">
 								<button type="button" className="primary icon-btn" onClick={() => setComposing(true)}>
-									<IconSparkles size={14} /> AI 写稿
+									<IconFeather size={14} /> AI 写稿
 								</button>
 								<button type="button" className="secondary" onClick={() => setEditing(true)}>
 									自己写

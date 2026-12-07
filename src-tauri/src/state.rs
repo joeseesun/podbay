@@ -9,15 +9,25 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::Context;
 use podcast_core::energy::EnergyEnvelope;
 use podcast_core::mixer::{Mixer, Monitor};
-use podcast_core::model::Project;
+use podcast_core::model::{Project, Track};
 use podcast_core::timeline::{self, Timeline};
 use podcast_core::wav::AudioAsset;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ProjectPatch {
+    /// `(takeIndex, wordIndex, deleted)` 批量改字删除态
+    WordsDeleted { changes: Vec<(usize, usize, bool)> },
+    /// 仅音轨列表变化（音量/静音/倍速/片段裁剪等），跳过全部逐字稿序列化
+    Tracks { tracks: Vec<Track> },
+}
 
 use crate::player::Player;
 use crate::recorder;
@@ -41,12 +51,17 @@ impl ProjectView {
     }
 }
 
+/// 非打开（后台/CLI/声纹）节目最多常驻内存数，超出按 LRU 淘汰并释放 mmap 音频资产
+const MAX_BACKGROUND_PROJECTS: usize = 2;
+
 pub struct Loaded {
     pub project: Project,
     pub dir: PathBuf,
     pub timeline: Timeline,
     pub energy: Option<Arc<EnergyEnvelope>>,
     energy_key: String,
+    pinned: bool,
+    last_used: Instant,
 }
 
 pub struct AppState {
@@ -265,6 +280,24 @@ impl AppState {
         }
     }
 
+    fn evict_background(&self, projects: &mut HashMap<String, Loaded>, keep_id: &str) {
+        let mut candidates: Vec<(String, Instant)> = projects
+            .iter()
+            .filter(|(id, item)| !item.pinned && id.as_str() != keep_id)
+            .map(|(id, item)| (id.clone(), item.last_used))
+            .collect();
+        if candidates.len() <= MAX_BACKGROUND_PROJECTS {
+            return;
+        }
+        candidates.sort_by_key(|(_, used)| *used);
+        let to_drop = candidates.len() - MAX_BACKGROUND_PROJECTS;
+        for (id, _) in candidates.into_iter().take(to_drop) {
+            if let Some(evicted) = projects.remove(&id) {
+                self.forget_assets_under(&evicted.dir);
+            }
+        }
+    }
+
     fn load<'a>(
         &self,
         projects: &'a mut HashMap<String, Loaded>,
@@ -282,17 +315,23 @@ impl AppState {
                     timeline: Timeline::default(),
                     energy: None,
                     energy_key: String::from("\0"),
+                    pinned: false,
+                    last_used: Instant::now(),
                 },
             );
             let loaded = projects.get_mut(id).unwrap();
             self.refresh(loaded);
+            self.evict_background(projects, id);
         }
-        Ok(projects.get_mut(id).unwrap())
+        let loaded = projects.get_mut(id).unwrap();
+        loaded.last_used = Instant::now();
+        Ok(loaded)
     }
 
     pub fn open(&self, id: &str) -> anyhow::Result<ProjectView> {
         let mut projects = self.projects.lock().unwrap();
         let loaded = self.load(&mut projects, id)?;
+        loaded.pinned = true;
         *self.monitor.lock().unwrap() = Monitor::Product;
         self.player.attach(id, Arc::new(self.mixer_for(loaded)));
         Ok(ProjectView::of(loaded))
@@ -322,6 +361,31 @@ impl AppState {
         let mut projects = self.projects.lock().unwrap();
         let loaded = projects.get_mut(&project.id).context("项目尚未打开")?;
         self.commit(loaded, project)?;
+        Ok(loaded.timeline.clone())
+    }
+
+    /// 细粒度增量更新：只传变动的字词删除态或音轨属性，避免超长节目每次编辑序列化整份逐字稿
+    pub fn patch(&self, id: &str, patch: ProjectPatch) -> anyhow::Result<Timeline> {
+        let mut projects = self.projects.lock().unwrap();
+        let loaded = projects.get_mut(id).context("项目尚未打开")?;
+        let mut next = loaded.project.clone();
+        match patch {
+            ProjectPatch::WordsDeleted { changes } => {
+                for (take_idx, word_idx, deleted) in changes {
+                    if let Some(word) = next
+                        .takes
+                        .get_mut(take_idx)
+                        .and_then(|take| take.words.get_mut(word_idx))
+                    {
+                        word.deleted = deleted;
+                    }
+                }
+            }
+            ProjectPatch::Tracks { tracks } => {
+                next.tracks = tracks;
+            }
+        }
+        self.commit(loaded, next)?;
         Ok(loaded.timeline.clone())
     }
 
