@@ -50,6 +50,14 @@ cd podbay && bun install && bun run tauri dev
 
 ### 直接下载安装包（macOS Apple Silicon）
 
+通过 Homebrew 一行安装（自动链接内置 `podbay` CLI 到 `PATH`）：
+
+```bash
+brew install --cask joeseesun/tap/podbay
+```
+
+或手动下载 DMG：
+
 - 官网直连下载（国内推荐）：https://podbay.qiaomu.ai/download/
 - 固定最新 DMG 链接：https://podbay.qiaomu.ai/download/latest/Podbay-mac-apple-silicon.dmg
 - GitHub Releases 镜像：https://github.com/joeseesun/podbay/releases/latest
@@ -215,7 +223,13 @@ ditto target/release/bundle/macos/泊声.app /Applications/泊声.app
 
 ## Quick Start (macOS)
 
-On Apple Silicon, download the Apple-notarized DMG, open it, then drag Podbay into Applications. [Download Podbay](https://podbay.qiaomu.ai/en/download/)
+On Apple Silicon, install via Homebrew (also links the embedded `podbay` CLI):
+
+```bash
+brew install --cask joeseesun/tap/podbay
+```
+
+Or download the Apple-notarized DMG, open it, then drag Podbay into Applications. [Download Podbay](https://podbay.qiaomu.ai/en/download/)
 
 To build from source, install these prerequisites: macOS, Rust (Edition 2024), [Bun](https://bun.sh/), Xcode Command Line Tools.
 
